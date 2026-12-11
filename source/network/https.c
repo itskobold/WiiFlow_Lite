@@ -176,8 +176,8 @@ bool read_chunked(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos
             gprintf("Increased buffer size\n");
 #endif
             capacity *= 2;
-            buffer->data = MEM2_realloc(buffer->data, capacity);
-            if (!buffer->data) // A custom theme is using too much memory
+            char *grown = MEM2_realloc(buffer->data, capacity);
+            if (!grown) // A custom theme is using too much memory (caller frees the old buffer)
             {
 #ifdef DEBUG_NETWORK
                 gprintf("Out of memory!\n");
@@ -185,6 +185,7 @@ bool read_chunked(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos
                 errno = ENOMEM;
                 return false;
             }
+            buffer->data = grown;
         }
         if ((ret = https_read(httpinfo, &buffer->data[start_pos], capacity - start_pos, false)) < 1)
             return false;
@@ -200,7 +201,12 @@ bool read_chunked(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos
         start_pos += rsize;
     } while (pret == -2);
     buffer->size = start_pos;
-    buffer->data = MEM2_realloc(buffer->data, buffer->size);
+    if (buffer->size > 0)
+    {
+        char *shrunk = MEM2_realloc(buffer->data, buffer->size);
+        if (shrunk) // keep the larger buffer if shrinking fails
+            buffer->data = shrunk;
+    }
     return true;
 }
 
@@ -219,8 +225,8 @@ bool read_all(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos)
             gprintf("Increased buffer size\n");
 #endif
             capacity *= 2;
-            buffer->data = MEM2_realloc(buffer->data, capacity);
-            if (!buffer->data) // A custom theme is using too much memory
+            char *grown = MEM2_realloc(buffer->data, capacity);
+            if (!grown) // A custom theme is using too much memory (caller frees the old buffer)
             {
 #ifdef DEBUG_NETWORK
                 gprintf("Out of memory!\n");
@@ -228,6 +234,7 @@ bool read_all(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos)
                 errno = ENOMEM;
                 return false;
             }
+            buffer->data = grown;
         }
         if ((ret = https_read(httpinfo, &buffer->data[start_pos], capacity - start_pos, false)) == 0)
             break;
@@ -236,7 +243,12 @@ bool read_all(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos)
         start_pos += ret;
     };
     buffer->size = start_pos;
-    buffer->data = MEM2_realloc(buffer->data, buffer->size);
+    if (buffer->size > 0)
+    {
+        char *shrunk = MEM2_realloc(buffer->data, buffer->size);
+        if (shrunk) // keep the larger buffer if shrinking fails
+            buffer->data = shrunk;
+    }
     return (buffer->content_length > 0 && buffer->content_length == start_pos);
 }
 
@@ -356,7 +368,16 @@ int connect(char *host, u16 port)
     return -ETIMEDOUT;
 }
 
+static void downloadfile_r(const char *url, struct download *buffer);
+
 void downloadfile(const char *url, struct download *buffer)
+{
+    // A new download: earlier redirect chains (finished or failed) don't count against this one
+    loop = 0;
+    downloadfile_r(url, buffer);
+}
+
+static void downloadfile_r(const char *url, struct download *buffer)
 {
     HTTP_INFO httpinfo = {0};
     // Always reset the size due to the image downloader looping
@@ -555,7 +576,7 @@ void downloadfile(const char *url, struct download *buffer)
 #ifdef DEBUG_NETWORK
         gprintf("Redirect #%i - %s\n", loop, location);
 #endif
-        downloadfile(location, buffer);
+        downloadfile_r(location, buffer);
         return;
     }
     // It's not 301 or 302, so reset the loop
@@ -564,6 +585,11 @@ void downloadfile(const char *url, struct download *buffer)
     if (response.status == 200)
     {
         buffer->data = MEM2_alloc(4096);
+        if (buffer->data == NULL)
+        {
+            https_close(&httpinfo);
+            return;
+        }
         memcpy(buffer->data, &response.data[response.pret], response.buflen - response.pret);
         // Determine how to read the data
         bool dl_valid;

@@ -23,8 +23,7 @@ typedef union
 	struct 
 	{
 		u32 checksum;
-		u16 name[0x28];
-		u32 padding1;
+		u16 name[0x2a];// 42 UTF-16 chars (84 bytes), as on the NAND (was name[0x28] + a padding1 that held the last 2 chars)
 		u64 ticks_boot;
 		u64 ticks_last;
 		char title_id[6];
@@ -36,6 +35,7 @@ typedef union
 		u32 data[0x1f];
 	};
 } ATTRIBUTE_PACKED playtime_t;
+_Static_assert(sizeof(playtime_t) == 128, "play_rec.dat record is 128 bytes");
 
 playtime_t playrec_buf;
 
@@ -76,7 +76,7 @@ int Playlog_Update(const char ID[6], const u8 title[84])
 
 	//Update channel name and ID
 	memcpy(playrec_buf.name, title, 84);
-	strcpy(playrec_buf.title_id, ID);
+	strncpy(playrec_buf.title_id, ID, sizeof(playrec_buf.title_id));// field is 6 bytes, no NUL
 
 	memset(playrec_buf.padding2, 0, 18);
 

@@ -68,6 +68,8 @@ u64 fsop_GetFolderBytes(const char *source)
 	u64 bytes = 0;
 
 	pdir = opendir(source);
+	if(pdir == NULL)
+		return 0;
 
 	while((pent = readdir(pdir)) != NULL) 
 	{
@@ -80,7 +82,7 @@ u64 fsop_GetFolderBytes(const char *source)
 			bytes += fsop_GetFolderBytes(newSource);
 		else	// It is a file !
 		{
-			u32 s;
+			u32 s = 0;
 			fsop_GetFileSizeBytes(newSource, &s);
 			bytes += s;
 		}
@@ -168,7 +170,12 @@ bool fsop_CopyFile(const char *source, const char *target, progress_callback_t s
 
 	buff = malloc(block * 2);
 	if(buff == NULL)
+	{
+		fclose(fs);
+		fclose(ft);
+		unlink(target);
 		return false;
+	}
 
 	blockIdx = 0;
 	blockReady = 0;
@@ -180,10 +187,22 @@ bool fsop_CopyFile(const char *source, const char *target, progress_callback_t s
 	if(threadStack == NULL)
 	{
 		free(buff);
+		fclose(fs);
+		fclose(ft);
+		unlink(target);
 		return false;
 	}
 
-	LWP_CreateThread(&hthread, thread_CopyFileReader, NULL, threadStack, STACKSIZE, 30);
+	if(LWP_CreateThread(&hthread, thread_CopyFileReader, NULL, threadStack, STACKSIZE, 30) < 0)
+	{
+		/* without the reader thread the wait below would never end */
+		free(threadStack);
+		free(buff);
+		fclose(fs);
+		fclose(ft);
+		unlink(target);
+		return false;
+	}
 
 	while(stopThread != 0)
 		usleep(5);
@@ -255,6 +274,8 @@ static bool doCopyFolder(const char *source, const char *target, progress_callba
 	fsop_MakeFolder(target);
 
 	pdir = opendir(source);
+	if(pdir == NULL)
+		return false;
 
 	while((pent = readdir(pdir)) != NULL && ret == true) 
 	{
@@ -352,11 +373,14 @@ bool fsop_FileExist(const char *fn)
 	return false;
 }
 
-void fsop_ReadFileLoc(const char *path, const u32 size, void *loc)
+bool fsop_ReadFileLoc(const char *path, const u32 size, void *loc)
 {
 	FILE *f = fopen(path, "rb");
-	fread(loc, size, 1, f);
+	if(f == NULL)
+		return false;
+	bool ok = (fread(loc, size, 1, f) == 1);
 	fclose(f);
+	return ok;
 }
 
 u8 *fsop_ReadFile(const char *path, u32 *size)
@@ -371,7 +395,11 @@ u8 *fsop_ReadFile(const char *path, u32 *size)
 		if(mem != NULL)
 		{
 			//gprintf("Reading file: %s\n", path);
-			fsop_ReadFileLoc(path, filesize, mem);
+			if(!fsop_ReadFileLoc(path, filesize, mem))
+			{
+				MEM2_free(mem);
+				return NULL;
+			}
 			*size = filesize;
 		}
 	}
@@ -426,11 +454,14 @@ bool fsop_MakeFolder(const char *fullpath)
 
 	bool result  = false;
 
+	if(fullpath[0] == '\0')
+		return false;
+
 	char dirnoslash[strlen(fullpath)+1];
 	strcpy(dirnoslash, fullpath);
 
 	int pos = strlen(dirnoslash)-1;
-	while(dirnoslash[pos] == '/')
+	while(pos > 0 && dirnoslash[pos] == '/')
 	{
 		dirnoslash[pos] = '\0';
 		pos--;

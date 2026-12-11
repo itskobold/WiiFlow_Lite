@@ -383,6 +383,17 @@ s8 PartitionHandle::CheckGPT()
 	gpt_header->part_entry_size = le32(gpt_header->part_entry_size);
 	gpt_header->part_entry_checksum = le32(gpt_header->part_entry_checksum);
 
+	/* a corrupt header could divide by zero or make us read billions of sectors */
+	if(gpt_header->part_entry_size < sizeof(GUID_PART_ENTRY) || gpt_header->part_entry_size > BYTES_PER_SECTOR
+		|| gpt_header->part_entries == 0)
+	{
+		MEM2_free(gpt_header);
+		return -1;
+	}
+	if(gpt_header->part_entries > MAX_GPT_ENTRIES)
+		gpt_header->part_entries = MAX_GPT_ENTRIES;
+	const u32 entries_per_sector = BYTES_PER_SECTOR / gpt_header->part_entry_size;
+
 	u8 *sector_buf = (u8*)MEM2_alloc(MAX_BYTES_PER_SECTOR);
 	if(sector_buf == NULL)
 	{
@@ -390,12 +401,14 @@ s8 PartitionHandle::CheckGPT()
 		return -1;
 	}
 	u64 next_lba = gpt_header->part_table_lba;
-	for(u32 i = 0; i < gpt_header->part_entries; ++i)
+	/* i counts entries: it is advanced only by the inner loop (it used to be advanced by both
+	   loops, which skipped the last entries of the table) */
+	for(u32 i = 0; i < gpt_header->part_entries; next_lba++)
 	{
 		if(!interface->readSectors(next_lba, 1, sector_buf))
 			break;
 
-		for(u32 n = 0; n < BYTES_PER_SECTOR/gpt_header->part_entry_size; ++n, ++i)
+		for(u32 n = 0; n < entries_per_sector && i < gpt_header->part_entries; ++n, ++i)
 		{
 			GUID_PART_ENTRY *part_entry = (GUID_PART_ENTRY*)(sector_buf+gpt_header->part_entry_size*n);
 
@@ -409,7 +422,6 @@ s8 PartitionHandle::CheckGPT()
 
 			AddPartition("GUID-Entry", le64(part_entry->part_first_lba), le64(part_entry->part_last_lba)-le64(part_entry->part_first_lba), bootable, PARTITION_TYPE_GPT, i);
 		}
-		next_lba++;
 	}
 	MEM2_free(sector_buf);
 	MEM2_free(gpt_header);

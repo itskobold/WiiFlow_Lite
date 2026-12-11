@@ -58,7 +58,10 @@ int load_wip_patches(u8 *dir, u8 *gameid)
 		WIP_Code *tmp = MEM2_realloc(CodeList, (CodesCount+1)*sizeof(WIP_Code));
 		if(!tmp)
 		{
+			/* clear the list too: get_wip_list() would otherwise hand the freed list to the booter */
 			free(CodeList);
+			CodeList = NULL;
+			CodesCount = 0;
 			fclose(fp);
 			return -1;
 		}

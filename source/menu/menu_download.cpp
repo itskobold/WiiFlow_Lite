@@ -1593,6 +1593,7 @@ int CMenu::_gametdbDownloaderAsync()
 		m_thrdMessage = _t("dlmsg11", L"Downloading...");
 		m_thrdMessageAdded = true;
 		struct download file = {};
+		errno = 0;// only an out-of-memory error from this download counts
 		downloadfile(fmt(gametdb_url.c_str(), langCode.c_str()), &file);
 		if(errno == ENOMEM)
 			return -1;
@@ -1723,10 +1724,12 @@ int CMenu::_bannerDownloader()
 
 		struct download file = {};
 		downloadfile(banner_url, &file);
-		if(file.size < 0x5000)
+		/* not a usable banner (the same test as below): try the ID3 name instead */
+		if(file.size <= 51200 || file.data[0] == '<')
 		{
 			if(file.size > 0)
-				MEM2_free(file.data); // More than 0 bytes and less than 50kb
+				MEM2_free(file.data); // More than 0 bytes and less than 50kb, or an html page
+			memset(&file, 0, sizeof(file));
 			downloadfile(banner_url_id3, &file);
 		}
 

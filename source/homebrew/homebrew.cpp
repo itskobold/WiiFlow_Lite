@@ -91,7 +91,8 @@ bool LoadHomebrew(const char *filepath)
 
 	if(filesize <= ((u32)BOOTER_ADDR - (u32)EXECUTE_ADDR))
 	{
-		fsop_ReadFileLoc(filepath, filesize, EXECUTE_ADDR);
+		if(!fsop_ReadFileLoc(filepath, filesize, EXECUTE_ADDR))
+			return false;// don't boot a partly read dol
 		DCFlushRange(EXECUTE_ADDR, filesize);
 		homebrew_ptr = (char*)EXECUTE_ADDR;
 		homebrew_size = filesize;

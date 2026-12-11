@@ -203,11 +203,14 @@ static void Add_Homebrew_Dol(char *FullPath)
 		return;
 	memset((void*)&ListElement, 0, sizeof(dir_discHdr));
 	ListElement.index = m_cacheList.size();
-	*strrchr(FullPath, '/') = '\0';
+	char *slash = strrchr(FullPath, '/');
+	if(slash != NULL)
+		*slash = '\0';
 	strncpy(ListElement.path, FullPath, sizeof(ListElement.path) - 1);
 	memcpy(ListElement.id, "HB_APP", 6);
 
-	const char *FolderTitle = strrchr(FullPath, '/') + 1;
+	const char *FolderTitle = strrchr(FullPath, '/');
+	FolderTitle = (FolderTitle != NULL) ? FolderTitle + 1 : FullPath;
 	ListElement.casecolor = CustomTitles.getColor("COVERS", FolderTitle, 0xFFFFFF).intVal();
 	const string &CustomTitle = CustomTitles.getString("TITLES", FolderTitle);
 	if(CustomTitle.size() > 0)
@@ -273,7 +276,8 @@ static void Create_Channel_List()
 static void Add_Plugin_Game(char *FullPath)
 {
 	/* only add disc 1 of multi disc games */
-	const char *RomFilename = strrchr(FullPath, '/') + 1;
+	const char *RomFilename = strrchr(FullPath, '/');
+	RomFilename = (RomFilename != NULL) ? RomFilename + 1 : FullPath;
 
 	if (std::regex_search(std::string(FullPath), fileNameSkipRegex)) 
 	{
@@ -303,7 +307,9 @@ static void Add_Plugin_Game(char *FullPath)
 	strncpy(ListElement.id, romID.c_str(), 6);
 
 	/* Get titles - Rom filename, custom title, and database xml title */
-	*strrchr(RomFilename, '.') = '\0';// remove extension
+	char *ext = (char *)strrchr(RomFilename, '.');
+	if(ext != NULL)
+		*ext = '\0';// remove extension
 	
 	string customTitle;
 	customTitle = CustomTitles.getStringCustomTitles(m_plugin.PluginMagicWord, RomFilename, "");// old format
@@ -406,12 +412,12 @@ void ListGenerator::ParseScummvmINI(Config &ini, const char *Device, const char 
 		if(m_crc.loaded() && m_crc.has(platform, GameName))
 		{
 			vector<string> searchID = m_crc.getStrings(platform, GameName, '|');
-			if(!searchID[0].empty())
+			if(!searchID.empty() && !searchID[0].empty())
 				GameID = searchID[0];
 		}
 		
 		memset((void*)&ListElement, 0, sizeof(dir_discHdr));
-		memcpy(ListElement.id, GameID.c_str(), 6);
+		strncpy(ListElement.id, GameID.c_str(), 6);
 
 		const char *gameTDB_Title = NULL;
 		if(gameTDB.IsLoaded() && m_cacheList.usePluginDBTitles)
@@ -424,7 +430,7 @@ void ListGenerator::ParseScummvmINI(Config &ini, const char *Device, const char 
 		else
 			mbstowcs(ListElement.title, GameName, 63);
 		Asciify(ListElement.title);
-		strcpy(ListElement.path, GameDomain);
+		strncpy(ListElement.path, GameDomain, sizeof(ListElement.path) - 1);
 
 		/* set the released year */
 		int year = 0;

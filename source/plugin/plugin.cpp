@@ -30,12 +30,6 @@
 #include "types.h"
 #include "crc32.h"
 
-// For PS1 serial
-#ifdef MSB_FIRST
-#define MODETEST_VAL    0x00ffffff
-#else
-#define MODETEST_VAL    0xffffff00
-#endif
 
 static bool PluginOptions_cmp(PluginOptions lhs, PluginOptions rhs)
 {
@@ -104,7 +98,8 @@ void Plugin::AddPlugin(Config &plugin, const string &iniPath)
 	if(PluginName.size() < 2)
 	{
 		PluginName = NewPlugin.DolName;
-		PluginName.erase(PluginName.end() - 4, PluginName.end());
+		if(PluginName.size() >= 4)
+			PluginName.erase(PluginName.end() - 4, PluginName.end());// remove ".dol"
 	}
 	NewPlugin.DisplayName.fromUTF8(PluginName.c_str());
 	NewPlugin.consoleCoverID = plugin.getString(PLUGIN,"consoleCoverID");
@@ -126,14 +121,20 @@ u8 Plugin::GetPluginPosition(u32 magic)
 	return 255;
 }
 
+/* pos usually comes from GetPluginPosition(), which returns 255 for a magic that has no
+   plugin (e.g. a cached game from a plugin that was removed): check it before indexing */
 string Plugin::GetPluginPath(u8 pos)
 {
-	return Plugins[pos].path;
+	if(pos < Plugins.size())
+		return Plugins[pos].path;
+	return "";
 }
 
 u32 Plugin::GetPluginMagic(u8 pos)
 {
-	return Plugins[pos].magic;
+	if(pos < Plugins.size())
+		return Plugins[pos].magic;
+	return 0;
 }
 
 u8* Plugin::GetBannerSound(u32 magic)
@@ -149,7 +150,7 @@ u8* Plugin::GetBannerSound(u32 magic)
 u32 Plugin::GetBannerSoundSize()
 {
 	//We call that directly after GetBannerSound, so no need to search for the magic again
-	if(Plugin_Pos >= 0)
+	if(Plugin_Pos >= 0 && (u32)Plugin_Pos < Plugins.size())
 		return Plugins[Plugin_Pos].BannerSoundSize;
 	return 0;
 }
@@ -177,37 +178,50 @@ int Plugin::GetRomPartition(u8 pos)
 
 void Plugin::SetRomPartition(u8 pos, int part)
 {
-	Plugins[pos].romPartition = part;
+	if(pos < Plugins.size())
+		Plugins[pos].romPartition = part;
 }
 
 const char *Plugin::GetRomDir(u8 pos)
 {
-	return Plugins[pos].romDir.c_str();
+	if(pos < Plugins.size())
+		return Plugins[pos].romDir.c_str();
+	return "";
 }
 
 void Plugin::SetRomDir(u8 pos, const string &rd)
 {
-	Plugins[pos].romDir = rd;
+	if(pos < Plugins.size())
+		Plugins[pos].romDir = rd;
 }
 
 const string& Plugin::GetFileTypes(u8 pos)
 {
-	return Plugins[pos].fileTypes;
+	static const string none;
+	if(pos < Plugins.size())
+		return Plugins[pos].fileTypes;
+	return none;
 }
 
 u32 Plugin::GetCaseColor(u8 pos)
 {
-	return Plugins[pos].caseColor;
+	if(pos < Plugins.size())
+		return Plugins[pos].caseColor;
+	return 0;
 }
 
 s8 Plugin::GetBoxMode(u8 pos)
 {
-	return Plugins[pos].boxMode;
+	if(pos < Plugins.size())
+		return Plugins[pos].boxMode;
+	return -1;
 }
 
 wstringEx Plugin::GetPluginName(u8 pos)
 {
-	return Plugins[pos].DisplayName;
+	if(pos < Plugins.size())
+		return Plugins[pos].DisplayName;
+	return wstringEx();
 }
 
 bool Plugin::PluginExist(u8 pos)
@@ -316,16 +330,19 @@ static int GetSerialPS1(const char *path, string &Serial, int sub_channel_mixed)
 
 	if (!sub_channel_mixed)
 	{
-		if ( (!fp.tellg()) & 0x7FF)
+		if (!(fp.tellg() & 0x7FF))// size is a multiple of 2048: may be a mode 1 (.iso) image
 		{
-			unsigned int mode_test = 0;
+			// raw (2352-byte) sectors start with the sync pattern 00 FF FF FF ...
+			// compared as bytes: MODETEST_VAL picked the little-endian value on the Wii
+			static const unsigned char raw_sync[4] = { 0x00, 0xFF, 0xFF, 0xFF };
+			unsigned char mode_test[4] = { 0 };
 
 			if ( !fp.seekg(0, ios::beg) )
 				goto error;
 
 			fp.read(reinterpret_cast<char *>(mode_test), 4);
 
-			if (mode_test != MODETEST_VAL)
+			if (memcmp(mode_test, raw_sync, 4) != 0)
 				is_mode1 = 1;
 		}
 	}
@@ -346,7 +363,7 @@ static int GetSerialPS1(const char *path, string &Serial, int sub_channel_mixed)
 	fp.read(buffer, 2048 * 2);
 
 	tmp = buffer;
-	while (tmp < (buffer + 2048 * 2))
+	while (tmp + 33 + 12 <= (buffer + 2048 * 2))// a directory record name is compared at tmp+33
 	{
 		if (!*tmp)
 		goto error;
@@ -356,7 +373,7 @@ static int GetSerialPS1(const char *path, string &Serial, int sub_channel_mixed)
 		tmp += *tmp;
 	}
 
-	if(tmp >= (buffer + 2048 * 2))
+	if(tmp + 33 + 12 > (buffer + 2048 * 2))
 		goto error;
 
 	cd_sector = tmp[2] | (tmp[3] << 8) | (tmp[4] << 16);
@@ -377,7 +394,8 @@ static int GetSerialPS1(const char *path, string &Serial, int sub_channel_mixed)
 	Serial.erase(0, Serial.find_first_of('\\') + 1); 
 	replace(Serial.begin(), Serial.end(), '_', '-');
 	Serial.erase(remove(Serial.begin(), Serial.end(), '.'), Serial.end());
-	Serial.erase(Serial.find_first_of(';'));
+	if(Serial.find_first_of(';') != string::npos)
+		Serial.erase(Serial.find_first_of(';'));
 
 	fp.close();
 
@@ -663,7 +681,10 @@ string Plugin::GenerateCoverLink(dir_discHdr gameHeader, const string& constURL,
  		url.replace(url.find(TAG_LOC), strlen(TAG_LOC), "EN");
 
 	if(url.find(TAG_CONSOLE) != url.npos)
-		url.replace(url.find(TAG_CONSOLE), strlen(TAG_CONSOLE), (Plugins[Plugin_Pos].consoleCoverID.size() ? Plugins[Plugin_Pos].consoleCoverID.c_str() : "nintendo"));	
+	{
+		bool known = (Plugin_Pos >= 0 && (u32)Plugin_Pos < Plugins.size());
+		url.replace(url.find(TAG_CONSOLE), strlen(TAG_CONSOLE), ((known && Plugins[Plugin_Pos].consoleCoverID.size()) ? Plugins[Plugin_Pos].consoleCoverID.c_str() : "nintendo"));
+	}
 
 	char gamePath[256];
 	if(string(gameHeader.path).find_last_of("/") != string::npos)
@@ -717,7 +738,8 @@ string Plugin::GenerateCoverLink(dir_discHdr gameHeader, const string& constURL,
 		Checksums.setString("CHECKSUMS", gamePath, crc_string);
 		Checksums.save();
 	}
-	url.replace(url.find(TAG_GAME_ID), strlen(TAG_GAME_ID), upperCase(crc_string).c_str());
+	if(url.find(TAG_GAME_ID) != url.npos)// a custom URL may not contain the tag
+		url.replace(url.find(TAG_GAME_ID), strlen(TAG_GAME_ID), upperCase(crc_string).c_str());
 	gprintf("URL: %s\n", url.c_str());
 	return url;
 }

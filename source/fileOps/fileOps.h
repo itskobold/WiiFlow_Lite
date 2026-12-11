@@ -21,7 +21,7 @@ bool fsop_CopyFolder(const char *source, const char *target, progress_callback_t
 void fsop_deleteFolder(const char *source);
 bool fsop_FileExist(const char *fn);
 u8 *fsop_ReadFile(const char *path, u32 *size);
-void fsop_ReadFileLoc(const char *path, const u32 size, void *loc);
+bool fsop_ReadFileLoc(const char *path, const u32 size, void *loc);
 bool fsop_WriteFile(const char *path, const void *mem, const u32 size);
 void fsop_deleteFile(const char *source);
 bool fsop_FolderExist(const char *path);

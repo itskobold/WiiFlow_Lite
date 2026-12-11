@@ -36,6 +36,7 @@
 
 #define NAME_OFFSET_DB	"gametdb_offsets.bin"
 #define MAXREADSIZE		1024*1024   //Cache size only for parsing the offsets: 1MB
+#define MAX_OFFSET_NODES	1000000 //Sanity limit for the cached offsets file
 
 typedef struct _ReplaceStruct
 {
@@ -145,7 +146,8 @@ bool GameTDB::LoadGameOffsets(const char *path)
 
 	fread(&NodeCount, 1, sizeof(NodeCount), fp);
 
-	if(NodeCount == 0)
+	//! wiitdb.xml has ~20000 games; a huge count means the cache file is corrupt
+	if(NodeCount == 0 || NodeCount > MAX_OFFSET_NODES)
 	{
 		fclose(fp);
 		bool result = ParseFile();
@@ -166,6 +168,10 @@ bool GameTDB::LoadGameOffsets(const char *path)
 	}
 
 	fclose(fp);
+
+	//! the cache file is not trusted to be NUL-terminated
+	for(u32 i = 0; i < OffsetMap.size(); ++i)
+		OffsetMap[i].gameID[sizeof(OffsetMap[i].gameID) - 1] = '\0';
 
 	return true;
 }
@@ -271,7 +277,7 @@ char *GameTDB::GetGameNode(const char *id)
 {
 	char *data = NULL;
 
-	if(GameNodeCache != NULL && strncmp(id, GameIDCache, strlen(GameIDCache)) == 0)
+	if(GameNodeCache != NULL && strcmp(id, GameIDCache) == 0)
 	{
 		data = (char*)MEM2_alloc(strlen(GameNodeCache)+1);
 		if(data)
@@ -296,13 +302,19 @@ char *GameTDB::GetGameNode(const char *id)
 
 GameOffsets *GameTDB::GetGameOffset(const char *gameID)
 {
+	//! Prefer an exact ID match; fall back to the first entry whose ID is a prefix of gameID
+	//! (the old behaviour). Entries with an empty ID would match everything, so skip those.
+	GameOffsets *prefix_match = NULL;
 	for(u32 i = 0; i < OffsetMap.size(); ++i)
 	{
-		if(strncmp(gameID, OffsetMap[i].gameID, strlen(OffsetMap[i].gameID)) == 0)
+		const char *entry = OffsetMap[i].gameID;
+		if(strcmp(gameID, entry) == 0)
 			return &OffsetMap[i];
+		if(prefix_match == NULL && entry[0] != '\0' && strncmp(gameID, entry, strlen(entry)) == 0)
+			prefix_match = &OffsetMap[i];
 	}
 
-	return 0;
+	return prefix_match;
 }
 
 static inline char *CleanText(char * &in_text)

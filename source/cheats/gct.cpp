@@ -219,12 +219,16 @@ bool GCTCheats::IsCheatIncluded(int iCheat, const unsigned char *gctBuf, unsigne
 	if(!gctBuf || (unsigned int)iCheat >= cheatList.size())
 		return false;
 
+	/* a .gct smaller than header + footer made "gctSize - footer" wrap around */
+	if(gctSize < sizeof(GCT_Header) + sizeof(GCT_Footer))
+		return false;
+
 	std::vector<unsigned int> &Cheat = cheatList[iCheat].sCheats;
-	int len = Cheat.size() * sizeof(unsigned int);
+	unsigned int len = Cheat.size() * sizeof(unsigned int);
 
 	for(unsigned int i = sizeof(GCT_Header); i + len <= gctSize - sizeof(GCT_Footer); i += 4)
 	{
-		if(memcmp(&Cheat[0], &gctBuf[i], len) == 0)
+		if(memcmp(Cheat.data(), &gctBuf[i], len) == 0)
 			return true;
 	}
 	return false;

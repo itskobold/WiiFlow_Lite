@@ -36,7 +36,7 @@ u32 dirs = 0;
 u32 files = 0;
 u32 start_pos = 0;
 typedef struct {
-	char name[NAME_MAX];
+	char name[NAME_MAX + 1];
 } list_element;
 list_element *elements = NULL;
 u32 elements_num = 0;
@@ -367,7 +367,11 @@ void CMenu::_refreshExplorer(s8 direction)
 			/* some sorting */
 			dirs = 0;
 			files = 0;
-			while((pent = readdir(pdir)) != NULL)
+			if(elements != NULL)
+				MEM2_free(elements);
+			elements = NULL;
+			elements_num = 0;
+			while(pdir != NULL && (pent = readdir(pdir)) != NULL)
 			{
 				if(pent->d_name[0] == '.')
 					continue;
@@ -381,29 +385,33 @@ void CMenu::_refreshExplorer(s8 direction)
 				}
 			}
 			u32 pos = 0;
-			if(elements != NULL)
-				MEM2_free(elements);
-			elements_num = (folderExplorer ? dirs : dirs+files);
-			elements = (list_element*)MEM2_alloc(elements_num*sizeof(list_element));
-			if(dirs > 0)
+			u32 capacity = (folderExplorer ? dirs : dirs+files);
+			if(capacity > 0)
+				elements = (list_element*)MEM2_alloc(capacity*sizeof(list_element));
+			if(elements == NULL)// empty, unreadable, or out of memory: show nothing
+				capacity = 0;
+			/* the fill passes never write more than the first pass counted */
+			if(capacity > 0 && dirs > 0)
 			{
 				rewinddir(pdir);
-				while((pent = readdir(pdir)) != NULL)
+				while(pos < capacity && (pent = readdir(pdir)) != NULL)
 				{
 					if(pent->d_name[0] == '.')
 						continue;
 					if(pent->d_type == DT_DIR)
 					{
 						memcpy(elements[pos].name, pent->d_name, NAME_MAX);
+						elements[pos].name[NAME_MAX] = '\0';
 						pos++;
 					}
 				}
 				std::sort(elements, elements+pos, list_element_cmp);
 			}
-			if(folderExplorer == false && files > 0)
+			dirs = pos;// folders are listed first; entries up to here are shown with a '/'
+			if(capacity > 0 && folderExplorer == false && files > 0)
 			{
 				rewinddir(pdir);
-				while((pent = readdir(pdir)) != NULL)
+				while(pos < capacity && (pent = readdir(pdir)) != NULL)
 				{
 					if(pent->d_name[0] == '.')
 						continue;
@@ -414,15 +422,20 @@ void CMenu::_refreshExplorer(s8 direction)
 						if(!wadsOnly || (fileType != NULL && strcasecmp(fileType, ".wad") == 0))
 						{
 							memcpy(elements[pos].name, pent->d_name, NAME_MAX);
+							elements[pos].name[NAME_MAX] = '\0';
 							pos++;
 						}
 					}
 				}
 				std::sort(elements+dirs, elements+pos, list_element_cmp);
 			}
-			closedir(pdir);
+			elements_num = pos;
+			if(pdir != NULL)
+				closedir(pdir);
 		}
-		if(direction == -1)									/* dont question */
+		if(elements_num == 0)
+			start_pos = 0;
+		else if(direction == -1)									/* dont question */
 			start_pos = start_pos >= 6 ? start_pos - 6 : (elements_num % 6 ? (elements_num - elements_num % 6) : elements_num - 6);
 		else if(direction == 1)
 			start_pos = start_pos + 6 >= elements_num ? 0 : start_pos + 6;

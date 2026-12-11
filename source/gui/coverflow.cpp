@@ -2833,7 +2833,10 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 			if(blankCoverPath != NULL && strrchr(blankCoverPath, '/') != NULL)
 				strncpy(wfcTitle, strrchr(blankCoverPath, '/') + 1, sizeof(wfcTitle) - 1);
 			else
+			{
+				free(full_path);
 				return CL_ERROR;
+			}
 		}
 		else
 			strncpy(wfcTitle, fmt("%s", getFilenameId(m_items[i].hdr)), sizeof(wfcTitle) - 1);
@@ -3005,7 +3008,8 @@ void * CCoverFlow::_coverLoader(void *obj)
 							cf->m_items[i].state = STATE_NoCover;
 					}
 				}
-				hq_done = (hq_done == false && ret == CL_OK && cur_pos_hq);
+				if(cur_pos_hq && ret == CL_OK)// stays set for the rest of this update
+					hq_done = true;
 			}
 		}
 		if(ret == CL_NOMEM && bufferSize > 3)
