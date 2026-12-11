@@ -818,6 +818,27 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	bool hbc = false;
 	if(gameTitle == HBC_OHBC || gameTitle == HBC_LULZ || gameTitle == HBC_108 || gameTitle == HBC_JODI || gameTitle == HBC_HAXX)
 		hbc = true;
+
+	/* the homebrew channel hangs at its splash screen under nand emulation, so an emu nand copy
+	   launches the one installed on the real nand instead (the same one, if it's there) */
+	if(hbc && NANDemuView)
+	{
+		static const u64 hbcTitles[] = { HBC_OHBC, HBC_LULZ, HBC_108, HBC_JODI, HBC_HAXX };
+		u32 tmdSize;
+		u64 realHbc = 0;
+		if(ES_GetStoredTMDSize(gameTitle, &tmdSize) >= 0)
+			realHbc = gameTitle;
+		for(u8 i = 0; realHbc == 0 && i < ARRAY_SIZE(hbcTitles); ++i)
+			if(ES_GetStoredTMDSize(hbcTitles[i], &tmdSize) >= 0)
+				realHbc = hbcTitles[i];
+		if(realHbc == 0)
+		{
+			_error(_t("errgame20", L"The Homebrew Channel isn't installed on the Wii's NAND!"));
+			return;
+		}
+		gameTitle = realHbc;
+		NANDemuView = false;
+	}
 		
 	/* WII_Launch is used only for launching real nand channels */
 	/* note: no patches, cheats, or cIOS settings allowed */
