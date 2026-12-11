@@ -43,6 +43,7 @@ public:
 	void setText(s16 id, const wstringEx &text, u32 startline, bool unwrap = false);
 	void setBtnTexture(s16 id, TexData &texNormal, TexData &texSelected, bool cleanup = true);
 	void freeBtnTexture(s16 id);
+	void setPointerOnly(s16 id, bool pointerOnly = true);// skipped by d-pad up/down
 	void setTexture(s16 id ,TexData &bg);
 	void setTexture(s16 id, TexData &bg, int width, int height);
 	void setTexture(s16 id, TexData &bg, int x_pos, int y_pos, int width, int height);
@@ -117,8 +118,9 @@ private:
 		float click;
 		GuiSound *clickSound;
 		GuiSound *hoverSound;
+		bool pointerOnly;
 	public:
-		SButton(void) { t = GUIELT_BUTTON; }
+		SButton(void) { t = GUIELT_BUTTON; pointerOnly = false; }
 		virtual void tick(void);
 	};
 	struct SLabel : public SElement

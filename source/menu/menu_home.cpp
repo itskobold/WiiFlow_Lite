@@ -24,15 +24,12 @@
 s16 m_homeLblTitle;
 s16 m_homeLblUser[4];
 
-s16 m_homeBtnHelp;
 s16 m_homeBtnReloadCache;
-s16 m_homeBtnExplorer;
 s16 m_homeBtnSelPlugin;
+s16 m_homeBtnLogo;// wiiflow logo in the title bar - shows the credits
 
-s16 m_homeBtnCredits;
 s16 m_homeBtnShutdown;
 s16 m_homeBtnExitTo;
-s16 m_homeBtnSettings;
 
 s16 m_homeLblBattery;
 
@@ -84,13 +81,7 @@ bool CMenu::_Home(void)
 		}
 		else if(BTN_A_PRESSED)
 		{
-			if(m_btnMgr.selected(m_homeBtnHelp))
-			{
-				_hideHome();
-				_about(true);
-				_showHome();
-			}
-			else if(m_btnMgr.selected(m_homeBtnReloadCache))
+			if(m_btnMgr.selected(m_homeBtnReloadCache))
 			{
 				if(m_current_view & COVERFLOW_WII)
 					m_cfg.setBool(WII_DOMAIN, "update_cache", true);
@@ -105,21 +96,13 @@ bool CMenu::_Home(void)
 				m_refreshGameList = true;
 				break;
 			}
-			else if(m_btnMgr.selected(m_homeBtnSettings))
-			{
-				_hideHome();
-				_configMain();
-				//if(m_refreshGameList)
-					break;
-				_showHome();
-			}
 			else if(m_btnMgr.selected(m_homeBtnShutdown))
 			{
 				_hideHome();
 				_Shutdown();
 				_showHome();
 			}
-			else if(m_btnMgr.selected(m_homeBtnCredits))
+			else if(m_btnMgr.selected(m_homeBtnLogo))
 			{
 				_hideHome();
 				_about();
@@ -134,12 +117,6 @@ bool CMenu::_Home(void)
 					break;
 				}
 				_ExitTo();
-				_showHome();
-			}
-			else if(m_btnMgr.selected(m_homeBtnExplorer))
-			{
-				_hideHome();
-				_Explorer();
 				_showHome();
 			}
 			else if(m_btnMgr.selected(m_homeBtnSelPlugin))
@@ -272,15 +249,11 @@ void CMenu::_showHome(void)
 
 	if(!m_locked)
 	{	
-		m_btnMgr.show(m_homeBtnHelp);
-		m_btnMgr.show(m_homeBtnReloadCache);
-		m_btnMgr.show(m_homeBtnExplorer);
-
-		m_btnMgr.show(m_homeBtnCredits);
 		m_btnMgr.show(m_homeBtnShutdown);
 		m_btnMgr.show(m_homeBtnExitTo);
+		m_btnMgr.show(m_homeBtnReloadCache);
+		m_btnMgr.show(m_homeBtnLogo);
 	}
-	m_btnMgr.show(m_homeBtnSettings);
 	m_btnMgr.show(m_homeBtnSelPlugin);
 
 	m_btnMgr.show(m_homeLblBattery);
@@ -322,15 +295,12 @@ void CMenu::_hideHome(bool instant)
 {
 	m_btnMgr.hide(m_homeLblTitle, instant);
 
-	m_btnMgr.hide(m_homeBtnHelp, instant);
 	m_btnMgr.hide(m_homeBtnReloadCache, instant);
-	m_btnMgr.hide(m_homeBtnExplorer, instant);
 	m_btnMgr.hide(m_homeBtnSelPlugin, instant);
+	m_btnMgr.hide(m_homeBtnLogo, instant);
 
-	m_btnMgr.hide(m_homeBtnCredits, instant);
 	m_btnMgr.hide(m_homeBtnShutdown, instant);
 	m_btnMgr.hide(m_homeBtnExitTo, instant);
-	m_btnMgr.hide(m_homeBtnSettings, instant);
 
 	m_btnMgr.hide(m_homeLblBattery, instant);
 
@@ -370,29 +340,34 @@ void CMenu::_initHomeAndExitToMenu()
 	_addUserLabels(m_homeLblUser, ARRAY_SIZE(m_homeLblUser), "HOME");
 	m_homeLblTitle = _addLabel("HOME/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 
-	m_homeBtnHelp = _addButton("HOME/HELP", theme.btnFont, L"", 60, 100, 250, 48, theme.btnFontColor);
-	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 60, 180, 250, 48, theme.btnFontColor);
-	m_homeBtnExplorer = _addButton("HOME/EXPLORER", theme.btnFont, L"", 60, 260, 250, 48, theme.btnFontColor);
-	m_homeBtnSelPlugin = _addButton("HOME/SELECT_PLUGIN", theme.btnFont, L"", 60, 340, 250, 48, theme.btnFontColor);
+	/* one column, top to bottom: shutdown, exit to, reload cache */
+	m_homeBtnShutdown = _addButton("HOME/SHUTDOWN", theme.btnFont, L"", 180, 138, 280, 58, theme.btnFontColor);// larger, the main option
+	m_homeBtnExitTo = _addButton("HOME/EXIT_TO", theme.btnFont, L"", 195, 216, 250, 48, theme.btnFontColor);
+	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 195, 296, 250, 48, theme.btnFontColor);
 
-	m_homeBtnCredits = _addButton("HOME/CREDITS", theme.btnFont, L"", 330, 100, 250, 48, theme.btnFontColor);
-	m_homeBtnShutdown = _addButton("HOME/SHUTDOWN", theme.btnFont, L"", 330, 180, 250, 48, theme.btnFontColor);
-	m_homeBtnExitTo = _addButton("HOME/EXIT_TO", theme.btnFont, L"", 330, 260, 250, 48, theme.btnFontColor);
-	m_homeBtnSettings = _addButton("HOME/SETTINGS", theme.btnFont, L"", 330, 340, 250, 48, theme.btnFontColor);
+	/* small plugins button in the title bar, right of the title */
+	SFont pluginFont = theme.txtFont;
+	pluginFont.lineSpacing = pluginFont.fSize;// text is centred on its line height: the text font's taller lines sit it too low
+	m_homeBtnSelPlugin = _addButton("HOME/PLUGINS", pluginFont, L"", 540, 25, 80, 30, theme.btnFontColor);
+
+	/* wiiflow logo at the left of the title bar; pointer only, shows the credits */
+	TexData texLogo;
+	TexData texLogoS;
+	TexHandle.fromImageFile(texLogo, fmt("%s/homelogo.png", m_imgsDir.c_str()));
+	TexHandle.fromImageFile(texLogoS, fmt("%s/homelogos.png", m_imgsDir.c_str()));
+	m_homeBtnLogo = _addPicButton("HOME/LOGO", texLogo, texLogoS, 24, 20, 119, 38);
+	m_btnMgr.setPointerOnly(m_homeBtnLogo);
 
 	m_homeLblBattery = _addLabel("HOME/BATTERY", theme.btnFont, L"", 0, 420, 640, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 
 	_setHideAnim(m_homeLblTitle, "HOME/TITLE", 0, 0, -2.f, 0.f);
 
-	_setHideAnim(m_homeBtnHelp, "HOME/HELP", 50, 0, 1.f, 0.f);
-	_setHideAnim(m_homeBtnReloadCache, "HOME/RELOAD_CACHE", 50, 0, 1.f, 0.f);
-	_setHideAnim(m_homeBtnExplorer, "HOME/EXPLORER", 50, 0, 1.f, 0.f);
-	_setHideAnim(m_homeBtnSelPlugin, "HOME/SELECT_PLUGIN", 50, 0, 1.f, 0.f);
-	
-	_setHideAnim(m_homeBtnCredits, "HOME/CREDITS", -50, 0, 1.f, 0.f);
 	_setHideAnim(m_homeBtnShutdown, "HOME/SHUTDOWN", -50, 0, 1.f, 0.f);
 	_setHideAnim(m_homeBtnExitTo, "HOME/EXIT_TO", -50, 0, 1.f, 0.f);
-	_setHideAnim(m_homeBtnSettings, "HOME/SETTINGS", -50, 0, 1.f, 0.f);
+	_setHideAnim(m_homeBtnReloadCache, "HOME/RELOAD_CACHE", -50, 0, 1.f, 0.f);
+
+	_setHideAnim(m_homeBtnSelPlugin, "HOME/PLUGINS", 0, 0, -2.f, 0.f);
+	_setHideAnim(m_homeBtnLogo, "HOME/LOGO", 0, 0, -2.f, 0.f);
 
 	_setHideAnim(m_homeLblBattery, "HOME/BATTERY", 0, 0, -2.f, 0.f);
 
@@ -438,19 +413,15 @@ void CMenu::_initHomeAndExitToMenu()
 void CMenu::_textHome(void)
 {
 	#ifdef COMMITHASH
-	m_btnMgr.setText(m_homeLblTitle, wfmt(L"%s %s %s", APP_NAME, APP_VERSION, COMMITHASH));
+	m_btnMgr.setText(m_homeLblTitle, wfmt(L"%s %s %s - Fork", APP_NAME, APP_VERSION, COMMITHASH));
 	#else
-	m_btnMgr.setText(m_homeLblTitle, wfmt(L"%s %s", APP_NAME, APP_VERSION));
+	m_btnMgr.setText(m_homeLblTitle, wfmt(L"%s %s - Fork", APP_NAME, APP_VERSION));
 	#endif
-	m_btnMgr.setText(m_homeBtnHelp, _t("about10", L"Help Guide"));
 	m_btnMgr.setText(m_homeBtnReloadCache, _t("home2", L"Reload Cache"));
-	m_btnMgr.setText(m_homeBtnExplorer, _t("home8", L"File Explorer"));
-	m_btnMgr.setText(m_homeBtnSelPlugin, _t("cfgpl1", L"Select Plugins"));
+	m_btnMgr.setText(m_homeBtnSelPlugin, _t("home14", L"Plugins"));
 
-	m_btnMgr.setText(m_homeBtnCredits, _t("home4", L"Credits"));
 	m_btnMgr.setText(m_homeBtnShutdown, _t("home13", L"Shutdown"));
 	m_btnMgr.setText(m_homeBtnExitTo, _t("home5", L"Exit To"));
-	m_btnMgr.setText(m_homeBtnSettings, _t("cfg1", L"Settings"));
 }
 
 void CMenu::_textExitTo(void)

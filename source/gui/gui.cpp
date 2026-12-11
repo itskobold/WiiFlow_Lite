@@ -205,6 +205,13 @@ void CButtonsMgr::setBtnTexture(s16 id, TexData &texNormal, TexData &texSelected
 	}
 }
 
+void CButtonsMgr::setPointerOnly(s16 id, bool pointerOnly)
+{
+	if(id == -1) return;
+	if(id < (s32)m_elts.size() && m_elts[id]->t == GUIELT_BUTTON)
+		((SButton*)m_elts[id])->pointerOnly = pointerOnly;
+}
+
 void CButtonsMgr::freeBtnTexture(s16 id)
 {
 	if(id == -1) return;
@@ -630,7 +637,7 @@ void CButtonsMgr::_stepSelection(bool forward)
 	for(u32 i = 0; i < m_elts.size(); ++i)
 	{
 		SElement &e = *m_elts[i];
-		if(e.t == GUIELT_BUTTON && e.visible)
+		if(e.t == GUIELT_BUTTON && e.visible && !((SButton*)&e)->pointerOnly)
 		{
 			SNavEntry n = { i, e.x, e.y, 0 };
 			order.push_back(n);
