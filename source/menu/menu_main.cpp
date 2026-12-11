@@ -31,6 +31,7 @@ void CMenu::_hideMain(bool instant)
 	m_btnMgr.hide(m_mainBtnWii, instant);
 	m_btnMgr.hide(m_mainBtnGamecube, instant);
 	m_btnMgr.hide(m_mainBtnPlugin, instant);
+	m_btnMgr.hide(m_mainBtnSource, instant);
 	m_btnMgr.hide(m_mainBtnDVD, instant);
 	m_btnMgr.hide(m_mainLblMessage, instant);
 	m_btnMgr.hide(m_mainBtnFavoritesOn, instant);
@@ -358,6 +359,7 @@ int CMenu::main(void)
 	bool m_source_on_start = m_cfg.getBool("GENERAL", "source_on_start", false);
 	bool bheld = false;// bheld to indicate btn b was pressed or held
 	bool bUsed = false;// bused to indicate that it was actually used for something
+	bool srcBtn = false;// source button pressed - open the source menu as a B press would
 	m_reload = false;
 	CFLocked = m_cfg.getBool("GENERAL", "cf_locked", false);
 	Auto_hide_icons = m_cfg.getBool("GENERAL", "auto_hide_icons", true);
@@ -399,16 +401,19 @@ int CMenu::main(void)
 		/* IMPORTANT check if a disc is inserted */
 		WDVD_GetCoverStatus(&disc_check);
 		/* Main Loop */
-		if(!m_source_on_start)
+		if(!m_source_on_start && !srcBtn)// source button: open the menu now, like the other buttons do
 			_mainLoopCommon(true);
 		//this will make the source menu/flow display. what happens when a sourceflow cover is selected is taken care of later.
-		if(m_source_on_start || (bheld && !BTN_B_HELD))//if button b was held and now released
+		if(m_source_on_start || srcBtn || (bheld && !BTN_B_HELD))//if button b was held and now released
 		{
+			bool fromSrcBtn = srcBtn;
+			srcBtn = false;
 			bheld = false;
-			if(bUsed)//if b button used for something don't show souce menu or sourceflow
+			if(bUsed && !fromSrcBtn)//if b button used for something don't show souce menu or sourceflow
 				bUsed = false;
 			else
 			{
+				bUsed = false;
 				if(m_sourceflow)//back a tier or exit sourceflow
 				{
 					if(!_srcTierBack(false))// not back a tier - exit sourceflow and return to coverflow
@@ -510,6 +515,11 @@ int CMenu::main(void)
 				CoverFlow.pageUp();
 		 	else if(m_btnMgr.selected(m_mainBtnNext))// A on next icon - move forward a screen of covers
 				CoverFlow.pageDown();
+			else if(m_btnMgr.selected(m_mainBtnSource))
+			{
+				srcBtn = true;// handled at the top of the loop, the same way as a B press
+				continue;
+			}
 			else if(m_btnMgr.selected(m_mainBtnChannel) || m_btnMgr.selected(m_mainBtnWii) || m_btnMgr.selected(m_mainBtnGamecube) 
 					|| m_btnMgr.selected(m_mainBtnPlugin) || m_btnMgr.selected(m_mainBtnHomebrew))
 			{
@@ -891,8 +901,17 @@ int CMenu::main(void)
 			m_btnMgr.hide(m_mainBtnFavoritesOn);
 			m_btnMgr.hide(m_mainBtnFavoritesOff);
 		}
-		if(!m_cfg.getBool("GENERAL", "hideviews", false) && (!Auto_hide_icons || m_show_zone_main2) && !m_sourceflow)
+		if(!m_cfg.getBool("GENERAL", "hideviews", false) && (!Auto_hide_icons || m_show_zone_main2) && !m_sourceflow && m_use_source)
 		{
+			/* the view button opens the source menu */
+			m_btnMgr.show(m_mainBtnSource);
+			m_btnMgr.show(m_mainLblUser[2]);
+			m_btnMgr.show(m_mainLblUser[3]);
+		}
+		else if(!m_cfg.getBool("GENERAL", "hideviews", false) && (!Auto_hide_icons || m_show_zone_main2) && !m_sourceflow)
+		{
+			/* no source menu - the view button moves to the next view */
+			m_btnMgr.hide(m_mainBtnSource);
 			switch(m_current_view)
 			{
 				case COVERFLOW_WII:
@@ -945,6 +964,7 @@ int CMenu::main(void)
 			m_btnMgr.hide(m_mainBtnGamecube);
 			m_btnMgr.hide(m_mainBtnPlugin);
 			m_btnMgr.hide(m_mainBtnHomebrew);
+			m_btnMgr.hide(m_mainBtnSource);
 			m_btnMgr.hide(m_mainLblUser[2]);
 			m_btnMgr.hide(m_mainLblUser[3]);
 		}
@@ -997,6 +1017,8 @@ void CMenu::_initMainMenu()
 	TexData texPlugins;
 	TexData texDVD;
 	TexData texDVDs;
+	TexData texSource;
+	TexData texSources;
 	TexData texWii;
 	TexData texWiis;
 	TexData texChannel;
@@ -1027,6 +1049,8 @@ void CMenu::_initMainMenu()
 	TexHandle.fromImageFile(texConfigS, fmt("%s/btnconfigs.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texDVD, fmt("%s/btndvd.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texDVDs, fmt("%s/btndvds.png", m_imgsDir.c_str()));
+	TexHandle.fromImageFile(texSource, fmt("%s/btnsource.png", m_imgsDir.c_str()));
+	TexHandle.fromImageFile(texSources, fmt("%s/btnsources.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texWii, fmt("%s/btnusb.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texWiis, fmt("%s/btnusbs.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texGamecube, fmt("%s/btndml.png", m_imgsDir.c_str()));
@@ -1060,6 +1084,10 @@ void CMenu::_initMainMenu()
 	m_mainBtnGamecube = _addPicButton("MAIN/DML_BTN", texGamecube, texGamecubes, 398, 400, 48, 48);
 	m_mainBtnPlugin = _addPicButton("MAIN/EMU_BTN", texPlugin, texPlugins, 398, 400, 48, 48);
 	m_mainBtnDVD = _addPicButton("MAIN/DVD_BTN", texDVD, texDVDs, 466, 400, 48, 48);
+	/* source menu button - placed where the theme puts the view buttons unless it sets MAIN/SOURCE_BTN */
+	m_mainBtnSource = _addPicButton("MAIN/SOURCE_BTN", texSource, texSources,
+		m_theme.getInt("MAIN/USB_BTN", "x", 398), m_theme.getInt("MAIN/USB_BTN", "y", 400),
+		m_theme.getInt("MAIN/USB_BTN", "width", 48), m_theme.getInt("MAIN/USB_BTN", "height", 48));
 	
 	m_mainBtnNext = _addPicButton("MAIN/NEXT_BTN", texNext, texNextS, 540, 146, 80, 80);
 	m_mainBtnPrev = _addPicButton("MAIN/PREV_BTN", texPrev, texPrevS, 20, 146, 80, 80);
@@ -1113,6 +1141,9 @@ void CMenu::_initMainMenu()
 	_setHideAnim(m_mainBtnGamecube, "MAIN/DML_BTN", 0, 40, 0.f, 0.f);
 	_setHideAnim(m_mainBtnPlugin, "MAIN/EMU_BTN", 0, 40, 0.f, 0.f);
 	_setHideAnim(m_mainBtnDVD, "MAIN/DVD_BTN", 0, 40, 0.f, 0.f);
+	_setHideAnim(m_mainBtnSource, "MAIN/SOURCE_BTN",
+		m_theme.getInt("MAIN/USB_BTN", "effect_x", 0), m_theme.getInt("MAIN/USB_BTN", "effect_y", 40),
+		m_theme.getFloat("MAIN/USB_BTN", "effect_scale_x", 0.f), m_theme.getFloat("MAIN/USB_BTN", "effect_scale_y", 0.f));
 	_setHideAnim(m_mainBtnFavoritesOn, "MAIN/FAVORITES_ON", 0, 40, 0.f, 0.f);
 	_setHideAnim(m_mainBtnFavoritesOff, "MAIN/FAVORITES_OFF", 0, 40, 0.f, 0.f);
 	_setHideAnim(m_mainLblMessage, "MAIN/MESSAGE", 0, 0, 0.f, 0.f);

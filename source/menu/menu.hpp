@@ -218,6 +218,7 @@ private:
 	s16 m_mainBtnWii;
 	s16 m_mainBtnChannel;
 	s16 m_mainBtnHomebrew;
+	s16 m_mainBtnSource;
 	s16 m_mainLblUser[6];
 	s16 m_mem1FreeSize;
 	s16 m_mem2FreeSize;
