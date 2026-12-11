@@ -6,6 +6,7 @@ s16 m_sourceLblPage;
 s16 m_sourceBtnPageM;
 s16 m_sourceBtnPageP;
 s16 m_sourceBtnBack;
+s16 m_sourceBtnSetup;// "Source" in the title bar - opens Source Menu Setup
 s16 m_sourceLblTitle;
 s16 m_sourceBtnSource[12];
 s16 m_sourceLblUser[4];
@@ -26,7 +27,7 @@ int curflow = 1;
 bool sm_tier = false;
 int channels_type;
 
-/* virtual entry added after the last source button; opens Source Menu Setup */
+/* virtual entry added after the last source button; opens the WiiFlow settings */
 #define SRC_SETTINGS_BTN 255
 
 static inline int loopNum(int i, int s)
@@ -316,6 +317,7 @@ void CMenu::_hideSource(bool instant)
 	m_btnMgr.hide(m_sourceBtnPageM, instant);
 	m_btnMgr.hide(m_sourceBtnPageP, instant);
 	m_btnMgr.hide(m_sourceBtnBack, instant);
+	m_btnMgr.hide(m_sourceBtnSetup, instant);
 
 	for(i = 0; i < ARRAY_SIZE(m_sourceLblUser); ++i)
 		if(m_sourceLblUser[i] != -1)
@@ -338,6 +340,10 @@ void CMenu::_showSource(void)
 
 	m_btnMgr.show(m_sourceLblTitle);
 	m_btnMgr.show(m_sourceBtnBack);
+	if(!m_locked)
+		m_btnMgr.show(m_sourceBtnSetup);
+	else
+		m_btnMgr.hide(m_sourceBtnSetup);
 }
 
 void CMenu::_updateSourceBtns(void)
@@ -465,6 +471,19 @@ bool CMenu::_Source()
 			_restoreSrcTiers();
 			break;
 		}
+		else if(BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnSetup))// open Source Menu Setup
+		{
+			_hideSource();
+			_SM_Editor();
+			if(m_refreshGameList)// if romdir changed
+			{
+				m_refreshGameList = false;
+				newSource = true;// in case no source is selected and they return via B button
+			}
+			_buildSourceBtnList();
+			_showSource();
+			_updateSourceBtns();
+		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED)
@@ -507,16 +526,25 @@ bool CMenu::_Source()
 					break;
 				}
 			}
-			if(openSettings)// settings button - open Source Menu Setup
+			if(openSettings)// settings button - open the WiiFlow settings, as from the games list
 			{
 				_hideSource();
-				_SM_Editor();
-				if(m_refreshGameList)// if romdir changed
+				_configMain();
+				if(m_exit || m_themeName != srcThemeName)
+				{
+					// exiting or new theme - leave the source menu and let the main menu handle it
+					_restoreSrcTiers();
+					break;
+				}
+				// channels type may have been changed in settings; don't write the old value back on exit
+				channels_type = m_cfg.getInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
+				if(m_refreshGameList)// settings changed
 				{
 					m_refreshGameList = false;
 					newSource = true;// in case no source is selected and they return via B button
 				}
-				_buildSourceBtnList();
+				_buildSourceBtnList();// parental lock may have changed
+				SetupInput();
 				_showSource();
 				_updateSourceBtns();
 			}
@@ -775,6 +803,11 @@ void CMenu::_initSourceMenu()
 	m_sourceBtnPageP = _addPicButton("SOURCE/PAGE_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 172, 400, 48, 48);
 	m_sourceBtnBack = _addButton("SOURCE/BACK_BTN", theme.btnFont, L"", 420, 400, 200, 48, theme.btnFontColor);
 
+	/* small "Source" button in the title bar, right of the title, like Plugins in the Home menu */
+	SFont setupFont = theme.txtFont;
+	setupFont.lineSpacing = setupFont.fSize;// text is centred on its line height: the text font's taller lines sit it too low
+	m_sourceBtnSetup = _addButton("SOURCE/SETUP_BTN", setupFont, L"", 540, 25, 80, 30, theme.btnFontColor);
+
 	int row;
 	int col;
 	for(i = 0; i < 12; ++i)
@@ -795,6 +828,7 @@ void CMenu::_initSourceMenu()
 	_setHideAnim(m_sourceBtnPageM, "SOURCE/PAGE_MINUS", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_sourceBtnPageP, "SOURCE/PAGE_PLUS", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_sourceBtnBack, "SOURCE/BACK_BTN", 0, 0, 1.f, -1.f);
+	_setHideAnim(m_sourceBtnSetup, "SOURCE/SETUP_BTN", 0, 0, -2.f, 0.f);
 
 	_textSource();
 	_hideSource(true);
@@ -802,6 +836,7 @@ void CMenu::_initSourceMenu()
 
 void CMenu::_textSource(void)
 {
-	m_btnMgr.setText(m_sourceLblTitle, _t("stup1", L"Select Source"));
+	m_btnMgr.setText(m_sourceLblTitle, _t("stup1", L"Select Console"));
 	m_btnMgr.setText(m_sourceBtnBack, _t("cfg10", L"Back"));
+	m_btnMgr.setText(m_sourceBtnSetup, _t("stup2", L"Source"));
 }

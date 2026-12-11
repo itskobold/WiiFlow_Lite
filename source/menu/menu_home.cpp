@@ -29,6 +29,7 @@ s16 m_homeBtnSelPlugin;
 s16 m_homeBtnLogo;// wiiflow logo in the title bar - shows the credits
 
 s16 m_homeBtnShutdown;
+s16 m_homeBtnWiiMenu;
 s16 m_homeBtnExitTo;
 
 s16 m_homeLblBattery;
@@ -101,6 +102,11 @@ bool CMenu::_Home(void)
 				_hideHome();
 				_Shutdown();
 				_showHome();
+			}
+			else if(m_btnMgr.selected(m_homeBtnWiiMenu))
+			{
+				exitHandler(EXIT_TO_MENU);// straight to the wii system menu
+				break;
 			}
 			else if(m_btnMgr.selected(m_homeBtnLogo))
 			{
@@ -250,6 +256,8 @@ void CMenu::_showHome(void)
 	if(!m_locked)
 	{	
 		m_btnMgr.show(m_homeBtnShutdown);
+		if(!isWiiVC)
+			m_btnMgr.show(m_homeBtnWiiMenu);
 		m_btnMgr.show(m_homeBtnExitTo);
 		m_btnMgr.show(m_homeBtnReloadCache);
 		m_btnMgr.show(m_homeBtnLogo);
@@ -300,6 +308,7 @@ void CMenu::_hideHome(bool instant)
 	m_btnMgr.hide(m_homeBtnLogo, instant);
 
 	m_btnMgr.hide(m_homeBtnShutdown, instant);
+	m_btnMgr.hide(m_homeBtnWiiMenu, instant);
 	m_btnMgr.hide(m_homeBtnExitTo, instant);
 
 	m_btnMgr.hide(m_homeLblBattery, instant);
@@ -340,10 +349,11 @@ void CMenu::_initHomeAndExitToMenu()
 	_addUserLabels(m_homeLblUser, ARRAY_SIZE(m_homeLblUser), "HOME");
 	m_homeLblTitle = _addLabel("HOME/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 
-	/* one column, top to bottom: shutdown, exit to, reload cache */
-	m_homeBtnShutdown = _addButton("HOME/SHUTDOWN", theme.btnFont, L"", 180, 138, 280, 58, theme.btnFontColor);// larger, the main option
-	m_homeBtnExitTo = _addButton("HOME/EXIT_TO", theme.btnFont, L"", 195, 216, 250, 48, theme.btnFontColor);
-	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 195, 296, 250, 48, theme.btnFontColor);
+	/* one column, top to bottom: shutdown, wii menu, exit to, reload cache */
+	m_homeBtnShutdown = _addButton("HOME/SHUTDOWN", theme.btnFont, L"", 180, 120, 280, 58, theme.btnFontColor);// larger, the main option
+	m_homeBtnWiiMenu = _addButton("HOME/WII_MENU", theme.btnFont, L"", 195, 196, 250, 48, theme.btnFontColor);
+	m_homeBtnExitTo = _addButton("HOME/EXIT_TO", theme.btnFont, L"", 195, 262, 250, 48, theme.btnFontColor);
+	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 195, 328, 250, 48, theme.btnFontColor);
 
 	/* small plugins button in the title bar, right of the title */
 	SFont pluginFont = theme.txtFont;
@@ -363,6 +373,7 @@ void CMenu::_initHomeAndExitToMenu()
 	_setHideAnim(m_homeLblTitle, "HOME/TITLE", 0, 0, -2.f, 0.f);
 
 	_setHideAnim(m_homeBtnShutdown, "HOME/SHUTDOWN", -50, 0, 1.f, 0.f);
+	_setHideAnim(m_homeBtnWiiMenu, "HOME/WII_MENU", -50, 0, 1.f, 0.f);
 	_setHideAnim(m_homeBtnExitTo, "HOME/EXIT_TO", -50, 0, 1.f, 0.f);
 	_setHideAnim(m_homeBtnReloadCache, "HOME/RELOAD_CACHE", -50, 0, 1.f, 0.f);
 
@@ -421,6 +432,7 @@ void CMenu::_textHome(void)
 	m_btnMgr.setText(m_homeBtnSelPlugin, _t("home14", L"Plugins"));
 
 	m_btnMgr.setText(m_homeBtnShutdown, _t("home13", L"Shutdown"));
+	m_btnMgr.setText(m_homeBtnWiiMenu, _t("home15", L"Wii Menu"));
 	m_btnMgr.setText(m_homeBtnExitTo, _t("home5", L"Exit To"));
 }
 
