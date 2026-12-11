@@ -26,9 +26,37 @@ int curflow = 1;
 bool sm_tier = false;
 int channels_type;
 
+/* virtual entry added after the last source button; opens Source Menu Setup */
+#define SRC_SETTINGS_BTN 255
+
 static inline int loopNum(int i, int s)
 {
 	return (i + s) % s;
+}
+
+/* build the list of visible source menu buttons (plus the settings button) and the page to show */
+void CMenu::_buildSourceBtnList(void)
+{
+	nonHiddenSources.clear();
+	for(int b = 0; b <= m_max_source_btn && b < SRC_SETTINGS_BTN; b++)
+	{
+		if(!m_source.getBool(sfmt("BUTTON_%i", b), "hidden", false))
+			nonHiddenSources.push_back(b);
+	}
+	if(!m_locked)
+		nonHiddenSources.push_back(SRC_SETTINGS_BTN);
+
+	u8 num = stoi(sm_numbers[sm_numbers.size() - 1]);
+	curPage = 1;
+	for(u32 b = 0; b < nonHiddenSources.size(); b++)
+	{
+		if(nonHiddenSources[b] == num)
+		{
+			curPage = b / 12 + 1;
+			break;
+		}
+	}
+	numPages = nonHiddenSources.empty() ? 1 : ((nonHiddenSources.size() - 1) / 12) + 1;
 }
 
 /* this is what happens when a sourceflow cover is clicked on */
@@ -237,25 +265,7 @@ void CMenu::_srcTierLoad(string fn)
 	}
 	
 	if(!m_sourceflow)
-	{
-		nonHiddenSources.clear();
-		for(i = 0; i <= m_max_source_btn; i++)
-		{
-			if(!m_source.getBool(sfmt("BUTTON_%i", i), "hidden", false))
-				nonHiddenSources.push_back(i);
-		}
-		u8 num = stoi(sm_numbers[sm_numbers.size() - 1]);
-		curPage = 1;
-		for(i = 0; i < nonHiddenSources.size(); i++)
-		{
-			if(nonHiddenSources[i] == num)
-			{
-				curPage = i / 12 + 1;
-				break;
-			}
-		}
-		numPages = ((nonHiddenSources.size() - 1) / 12) + 1;
-	}
+		_buildSourceBtnList();
 }
 
 void CMenu::_restoreSrcTiers()
@@ -354,6 +364,21 @@ void CMenu::_updateSourceBtns(void)
 	{
 		if((i + j) < nonHiddenSources.size())
 		{
+			if(nonHiddenSources[i + j] == SRC_SETTINGS_BTN)
+			{
+				/* theme image set in [SOURCE/SETTINGS_BTN], else the default in imgs */
+				TexData texSettings;
+				TexData texSettingss;
+				string img = m_theme.getString("SOURCE/SETTINGS_BTN", "texture_normal", "");
+				string img_s = m_theme.getString("SOURCE/SETTINGS_BTN", "texture_selected", "");
+				if(img.empty() || TexHandle.fromImageFile(texSettings, fmt("%s/%s", m_themeDataDir.c_str(), img.c_str())) != TE_OK)
+					TexHandle.fromImageFile(texSettings, fmt("%s/srcsettings.png", m_imgsDir.c_str()));
+				if(img_s.empty() || TexHandle.fromImageFile(texSettingss, fmt("%s/%s", m_themeDataDir.c_str(), img_s.c_str())) != TE_OK)
+					TexHandle.fromImageFile(texSettingss, fmt("%s/srcsettingss.png", m_imgsDir.c_str()));
+				m_btnMgr.setBtnTexture(m_sourceBtnSource[i], texSettings, texSettingss);
+				m_btnMgr.show(m_sourceBtnSource[i]);
+				continue;
+			}
 			memset(current_btn, 0, 16);
 			strncpy(current_btn, fmt("BUTTON_%i", nonHiddenSources[i + j]), 15);
 			string btnSource = m_source.getString(current_btn, "source", "");
@@ -392,8 +417,10 @@ bool CMenu::_Source()
 	sm_numbers_backup = m_cfg.getString(SOURCEFLOW_DOMAIN, "numbers");//backup for possible restore later
 	sm_tiers_backup = m_cfg.getString(SOURCEFLOW_DOMAIN, "tiers");
 	u8 selected_button = 0;
-	
+	string srcThemeName = m_themeName;
+
 	SetupInput();
+	_buildSourceBtnList();// parental lock may have changed since the list was built
 	_showSource();
 	_updateSourceBtns();
 	_hideWaitMessage();// needed for source menu on start
@@ -411,32 +438,25 @@ bool CMenu::_Source()
 			else
 				_updateSourceBtns();
 		}
-		else if(BTN_HOME_PRESSED && !m_locked)
+		else if(BTN_HOME_PRESSED)// open Home Menu, same as from the games list
 		{
 			_hideSource();
-			_SM_Editor();
-			if(m_refreshGameList)// if romdir changed
+			bool exitWiiflow = _Home();
+			if(exitWiiflow || m_exit || m_themeName != srcThemeName)
+			{
+				// exiting, reloading or new theme - leave the source menu and let the main menu handle it
+				_restoreSrcTiers();
+				break;
+			}
+			// channels type may have been changed in settings; don't write the old value back on exit
+			channels_type = m_cfg.getInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
+			if(m_refreshGameList)// reload cache or settings changed
 			{
 				m_refreshGameList = false;
-				newSource = true;// in case no source is selected and they return via B button 
+				newSource = true;// in case no source is selected and they return via B button
 			}
-			nonHiddenSources.clear();
-			for(i = 0; i <= m_max_source_btn; i++)
-			{
-				if(!m_source.getBool(sfmt("BUTTON_%i", i), "hidden", false))
-					nonHiddenSources.push_back(i);
-			}
-			u8 num = stoi(sm_numbers[sm_numbers.size() - 1]);
-			curPage = 1;
-			for(i = 0; i < nonHiddenSources.size(); i++)
-			{
-				if(nonHiddenSources[i] == num)
-				{
-					curPage = i / 12 + 1;
-					break;
-				}
-			}
-			numPages = ((nonHiddenSources.size() - 1) / 12) + 1;
+			_buildSourceBtnList();// parental lock may have changed
+			SetupInput();
 			_showSource();
 			_updateSourceBtns();
 		}
@@ -470,10 +490,16 @@ bool CMenu::_Source()
 		else if(BTN_A_PRESSED)
 		{
 			j = (curPage - 1) * 12;
+			bool openSettings = false;
 			for(i = 0; i < 12; ++i)
 			{
 				if(m_btnMgr.selected(m_sourceBtnSource[i]))
 				{
+					if(nonHiddenSources[i + j] == SRC_SETTINGS_BTN)
+					{
+						openSettings = true;
+						break;
+					}
 					memset(btn_selected, 0, 16);
 					selected_button = nonHiddenSources[i + j];
 					strncpy(btn_selected, fmt("BUTTON_%i", selected_button), 15);
@@ -481,7 +507,20 @@ bool CMenu::_Source()
 					break;
 				}
 			}
-			if(i < 12)
+			if(openSettings)// settings button - open Source Menu Setup
+			{
+				_hideSource();
+				_SM_Editor();
+				if(m_refreshGameList)// if romdir changed
+				{
+					m_refreshGameList = false;
+					newSource = true;// in case no source is selected and they return via B button
+				}
+				_buildSourceBtnList();
+				_showSource();
+				_updateSourceBtns();
+			}
+			else if(i < 12)
 			{
 				exitSource = true;
 				m_catStartPage = 1;
@@ -595,23 +634,7 @@ bool CMenu::_Source()
 							}
 							srcDomain = m_source.nextDomain().c_str();
 						}
-						nonHiddenSources.clear();
-						for(i = 0; i <= m_max_source_btn; i++)
-						{
-							if(!m_source.getBool(sfmt("BUTTON_%i", i), "hidden", false))
-								nonHiddenSources.push_back(i);
-						}
-						u8 num = stoi(sm_numbers[sm_numbers.size() - 1]);
-						curPage = 1;
-						for(i = 0; i < nonHiddenSources.size(); i++)
-						{
-							if(nonHiddenSources[i] == num)
-							{
-								curPage = i / 12 + 1;
-								break;
-							}
-						}
-						numPages = (nonHiddenSources.size() / 12) + 1;
+						_buildSourceBtnList();
 						_updateSourceBtns();
 					}
 				}

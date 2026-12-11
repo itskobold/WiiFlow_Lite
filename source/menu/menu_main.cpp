@@ -436,6 +436,21 @@ int CMenu::main(void)
 					else //show source menu
 					{
 						m_refreshGameList = _Source();
+						if(m_exit || m_reload)// exit or reboot chosen in the Home Menu
+							break;
+						if(prevTheme != m_themeName)
+						{
+							/* new theme chosen via the Home Menu - exit wiiflow and reload */
+							fsop_deleteFolder(fmt("%s/sourceflow", m_cacheDir.c_str()));
+							m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
+							m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
+							m_reload = true;
+							break;
+						}
+						show_channel = !m_cfg.getBool(CHANNEL_DOMAIN, "disable", false);
+						show_plugin = !m_cfg.getBool(PLUGIN_DOMAIN, "disable", false);
+						show_gamecube = !m_cfg.getBool(GC_DOMAIN, "disable", false);
+						show_homebrew = !m_cfg.getBool(HOMEBREW_DOMAIN, "disable", false);
 						if(BTN_B_HELD)
 							bUsed = true;
 						_getCustomBgTex();

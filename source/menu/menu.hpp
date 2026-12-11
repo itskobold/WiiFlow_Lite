@@ -882,6 +882,7 @@ private:
 //source menu
 	void _setSrcOptions(void);
 	void _updateSourceBtns(void);
+	void _buildSourceBtnList(void);
 //select plugins menu
 	void _updatePluginText(void);
 	void _updatePluginCheckboxes(void);
