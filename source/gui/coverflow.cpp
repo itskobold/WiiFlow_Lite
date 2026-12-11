@@ -2839,7 +2839,7 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 			}
 		}
 		else
-			strncpy(wfcTitle, fmt("%s", getFilenameId(m_items[i].hdr)), sizeof(wfcTitle) - 1);
+			strncpy(wfcTitle, fmt("%s", mainMenu.getCoverName(m_items[i].hdr)), sizeof(wfcTitle) - 1);
 			
 		/* get coverfolder for plugins, sourceflow, and homebrew */
 		if(m_items[i].hdr->type == TYPE_PLUGIN)

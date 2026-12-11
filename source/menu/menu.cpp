@@ -3073,6 +3073,15 @@ const char *CMenu::getBlankCoverPath(const dir_discHdr *element)
 	return blankCoverPath;
 }
 
+/* Name of the entry's cover art and its wfc cache file: the game ID, the file
+   or folder name for plugins and homebrew, "<ID6>_<xml name>" for a
+   Riivolution mod that has art of its own (menu_riivolution.cpp) */
+const char *CMenu::getCoverName(const dir_discHdr *element)
+{
+	const char *mod = _riivCoverName(element);
+	return mod != NULL ? mod : CoverFlow.getFilenameId(element);
+}
+
 const char *CMenu::getBoxPath(const dir_discHdr *element)
 {
 	if(element->type == TYPE_PLUGIN)
@@ -3095,7 +3104,7 @@ const char *CMenu::getBoxPath(const dir_discHdr *element)
 			return NULL;
 		return fmt("%s/full_covers/%s", m_sourceDir.c_str(), coverImg);
 	}
-	return fmt("%s/%s.png", m_boxPicDir.c_str(), element->id);
+	return fmt("%s/%s.png", m_boxPicDir.c_str(), getCoverName(element));
 }
 
 const char *CMenu::getFrontPath(const dir_discHdr *element)
@@ -3143,5 +3152,5 @@ const char *CMenu::getFrontPath(const dir_discHdr *element)
 		}
 		return coverPath;
 	}
-	return fmt("%s/%s.png", m_picDir.c_str(), element->id);
+	return fmt("%s/%s.png", m_picDir.c_str(), getCoverName(element));
 }

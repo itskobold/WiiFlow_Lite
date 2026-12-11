@@ -176,12 +176,22 @@ void CMenu::_addRiivolutionMods(size_t firstGame)
 			perMod[m]++;
 		}
 	}
+	vector<string> titles(entries.size());
 	for(size_t e = 0; e < entries.size(); ++e)
 	{
 		const RiivModEntry &mod = m_riivMods[entries[e].settings[1]];
-		string title = mod.mod.title;
-		if(title.empty())
-			title = mod.xml.substr(0, mod.xml.size() - 4);
+		titles[e] = mod.mod.title.empty() ? mod.xml.substr(0, mod.xml.size() - 4) : mod.mod.title;
+	}
+	for(size_t e = 0; e < entries.size(); ++e)
+	{
+		const RiivModEntry &mod = m_riivMods[entries[e].settings[1]];
+		string title = titles[e];
+		for(size_t o = 0; o < entries.size(); ++o)// two mods for one game with one name: add the file name
+			if(o != e && titles[o] == titles[e] && strcmp(entries[o].path, entries[e].path) == 0)
+			{
+				title += " (" + mod.xml.substr(0, mod.xml.size() - 4) + ")";
+				break;
+			}
 		if(perMod[entries[e].settings[1]] > 1)// the same mod for several games: say which
 			title += sfmt(" (%.6s)", entries[e].id);
 		memset(entries[e].title, 0, sizeof(entries[e].title));
@@ -197,6 +207,20 @@ const CMenu::RiivModEntry *CMenu::_riivMod(const dir_discHdr *hdr)
 	if(hdr == NULL || hdr->type != TYPE_WII_GAME || hdr->settings[0] != RIIV_MOD_MAGIC || hdr->settings[1] >= m_riivMods.size())
 		return NULL;
 	return &m_riivMods[hdr->settings[1]];
+}
+
+/* A mod's own cover is "<ID6>_<xml name without .xml>.png" in the box or front
+   cover folder. Without one it shows (and caches) its game's cover: NULL. */
+const char *CMenu::_riivCoverName(const dir_discHdr *hdr)
+{
+	const RiivModEntry *mod = _riivMod(hdr);
+	if(mod == NULL)
+		return NULL;
+	const char *name = fmt("%.6s_%.*s", hdr->id,
+		(int)(endsWithXml(mod->xml.c_str()) ? mod->xml.size() - 4 : mod->xml.size()), mod->xml.c_str());
+	if(fsop_FileExist(fmt("%s/%s.png", m_boxPicDir.c_str(), name)) || fsop_FileExist(fmt("%s/%s.png", m_picDir.c_str(), name)))
+		return name;
+	return NULL;
 }
 
 string CMenu::_riivModKey(const dir_discHdr *hdr)

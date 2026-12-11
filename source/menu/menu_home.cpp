@@ -492,7 +492,7 @@ int CMenu::_sfCacheCoversNeeded()// for sourceflow
 
 		/* get game name or ID */
 		if(!blankCover)
-			gameNameOrID.assign(CoverFlow.getFilenameId(&(*hdr)));
+			gameNameOrID.assign(getCoverName(&(*hdr)));
 		else
 			gameNameOrID.assign(coverPath.substr(coverPath.find_last_of("/") + 1));
 		
@@ -614,7 +614,7 @@ int CMenu::_cacheCover(const dir_discHdr *hdr, bool smallBox)// fix hdr
 	/* get game name or ID */
 	const char *gameNameOrID = NULL;
 	if(!blankCover)
-		gameNameOrID = CoverFlow.getFilenameId(hdr);
+		gameNameOrID = getCoverName(hdr);
 	else
 		gameNameOrID = strrchr(coverPath, '/') + 1;
 	gprintf("nameorid=%s\n", gameNameOrID);

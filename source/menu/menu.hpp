@@ -48,6 +48,7 @@ public: // functions called from outside CMenu
 	const char *getBoxPath(const dir_discHdr *element);
 	const char *getFrontPath(const dir_discHdr *element);
 	const char *getBlankCoverPath(const dir_discHdr *element);
+	const char *getCoverName(const dir_discHdr *element);// cover png / wfc name, no extension
 	
 	// gc_disc_dump
 	u64 m_thrdTotal;
@@ -977,6 +978,7 @@ private:
 	vector<RiivModEntry> m_riivMods;
 	void _addRiivolutionMods(size_t firstGame);
 	const RiivModEntry *_riivMod(const dir_discHdr *hdr);
+	const char *_riivCoverName(const dir_discHdr *hdr);
 	string _riivModKey(const dir_discHdr *hdr);
 	int _riivEnabledId(const dir_discHdr *hdr);
 	void _showConfigRiivMod(const dir_discHdr *hdr);
