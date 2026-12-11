@@ -158,6 +158,7 @@ private:
 	void _drawBtn(SButton &b, bool selected, bool click);
 	void _drawLbl(SLabel &b);
 	void _drawPBar(const SProgressBar &b);
+	void _stepSelection(bool forward);
 	static TexData _noTexture;
 };
 

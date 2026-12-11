@@ -572,9 +572,48 @@ void CButtonsMgr::mouse(int chan, int x, int y)
 // **************************************************************************************************
 void CButtonsMgr::up(void)
 {
+	_stepSelection(false);
+}
+
+void CButtonsMgr::down(void)
+{
+	_stepSelection(true);
+}
+
+/* Up/down used to step through buttons in the order the menu created them. That order often
+   doesn't match the screen: the settings menus create every row's main button (e.g. "Go")
+   before the -/+ buttons, so going down from a -/+ row jumped back to the bottom of the
+   screen and the Go buttons seemed to be skipped. Step in reading order instead: top to
+   bottom, left to right. Each button's layout position (theme-adjusted) is used, not its
+   animated one. Buttons whose centres are within ROW_TOLERANCE pixels vertically count as
+   one row. */
+#define ROW_TOLERANCE 12
+
+struct SNavEntry
+{
+	u32 idx;
+	int x, y, row;
+};
+
+static bool navByY(const SNavEntry &a, const SNavEntry &b)
+{
+	if(a.y != b.y) return a.y < b.y;
+	if(a.x != b.x) return a.x < b.x;
+	return a.idx < b.idx;
+}
+
+static bool navByRow(const SNavEntry &a, const SNavEntry &b)
+{
+	if(a.row != b.row) return a.row < b.row;
+	if(a.x != b.x) return a.x < b.x;
+	return a.idx < b.idx;
+}
+
+void CButtonsMgr::_stepSelection(bool forward)
+{
 	if(m_elts.empty() || m_mouse)
 		return;
-	u32 start = 0;// set as first element. don't use -1.
+	s32 current = -1;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
 		// check if a element is selected and if so use it as start element
@@ -583,61 +622,52 @@ void CButtonsMgr::up(void)
 			// return current or last button to its normal scale
 			m_elts[m_selected[chan]]->targetScaleX = 1.f;
 			m_elts[m_selected[chan]]->targetScaleY = 1.f;
-			start = m_selected[chan];
+			current = m_selected[chan];
 		}
 		m_selected[chan] = -1;
 	}
-	for(u32 i = 1; i <= m_elts.size(); ++i)
+	vector<SNavEntry> order;
+	for(u32 i = 0; i < m_elts.size(); ++i)
 	{
-		u32 j = loopNum<u32>(start - i, m_elts.size());
-		SElement &e = *m_elts[j];
+		SElement &e = *m_elts[i];
 		if(e.t == GUIELT_BUTTON && e.visible)
 		{
-			m_selected[0] = j;
-			e.targetScaleX = 1.1f;// mouse only enlarges 1.05
-			e.targetScaleY = 1.1f;
-			SButton &but = *(SButton*)&e;
-			if(m_soundVolume > 0)
-				but.hoverSound->Play(m_soundVolume);
-			break;
+			SNavEntry n = { i, e.x, e.y, 0 };
+			order.push_back(n);
 		}
 	}
-}
-
-// **************************************************************************************************
-// * This is for moving forwards to the next available button when using the d-pad instead of the 	*
-// * pointer/mouse. The Button is slightly enlarged to show it's been selected. 		 			*
-// **************************************************************************************************
-void CButtonsMgr::down(void)
-{
-	if(m_elts.empty() || m_mouse)
+	if(order.empty())
 		return;
-	u32 start = 0;
-	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+	/* group into rows: a new row starts when a centre is more than ROW_TOLERANCE below the row's first */
+	sort(order.begin(), order.end(), navByY);
+	int row = 0, rowY = order[0].y;
+	for(u32 i = 0; i < order.size(); ++i)
 	{
-		if(m_selected[chan] != -1 && m_selected[chan] < (s32)m_elts.size())
+		if(order[i].y - rowY > ROW_TOLERANCE)
 		{
-			m_elts[m_selected[chan]]->targetScaleX = 1.f;
-			m_elts[m_selected[chan]]->targetScaleY = 1.f;
-			start = m_selected[chan];
+			++row;
+			rowY = order[i].y;
 		}
-		m_selected[chan] = -1;
+		order[i].row = row;
 	}
-	for(u32 i = 1; i <= m_elts.size(); ++i)
-	{
-		u32 j = loopNum<u32>(start + i, m_elts.size());
-		SElement &e = *m_elts[j];
-		if(e.t == GUIELT_BUTTON && e.visible)
-		{
-			m_selected[0] = j;
-			e.targetScaleX = 1.1f;// mouse only enlarges 1.05
-			e.targetScaleY = 1.1f;
-			SButton &but = *(SButton*)&e;
-			if(m_soundVolume > 0)
-				but.hoverSound->Play(m_soundVolume);
-			break;
-		}
-	}
+	sort(order.begin(), order.end(), navByRow);
+
+	u32 n = order.size(), pos;
+	for(pos = 0; pos < n && (s32)order[pos].idx != current; ++pos)
+		;
+	u32 next;
+	if(pos == n)// nothing selected (or it was hidden): start at the top, or the bottom going up
+		next = forward ? 0 : n - 1;
+	else
+		next = forward ? (pos + 1) % n : (pos + n - 1) % n;
+
+	SElement &e = *m_elts[order[next].idx];
+	m_selected[0] = order[next].idx;
+	e.targetScaleX = 1.1f;// mouse only enlarges 1.05
+	e.targetScaleY = 1.1f;
+	SButton &but = *(SButton*)&e;
+	if(m_soundVolume > 0)
+		but.hoverSound->Play(m_soundVolume);
 }
 
 void CButtonsMgr::tick(void)
