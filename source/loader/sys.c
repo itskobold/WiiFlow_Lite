@@ -33,6 +33,7 @@ void __Wpad_PowerCallback()
 void Open_Inputs(void)
 {
 	/* Initialize controllers - wiiu drc is inited only once in main.cpp */
+	Sys_ResetWiimoteIR();
 	PAD_Init();
 	WUPC_Init();
 	WPAD_Init();
@@ -54,6 +55,7 @@ void Close_Inputs(void)
 
 	/* Shutdown Wiimote subsystem */
 	WPAD_Shutdown();
+	Sys_ResetWiimoteIR();
 	
 	DS3_Cleanup();
 }
