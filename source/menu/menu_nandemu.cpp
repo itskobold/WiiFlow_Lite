@@ -778,14 +778,17 @@ void * CMenu::_NandFlasher(void *obj)
 	m.m_nandexentry = 1;
 	m.m_dumpsize = NandHandle.CalcFlashSize(source, _ShowProgress, obj);
 	m_nandext = true;
-	NandHandle.FlashToNAND(source, dest, _ShowProgress, obj);
+	s32 flash_errors = NandHandle.FlashToNAND(source, dest, _ShowProgress, obj);
 
 	LWP_MutexLock(m.m_mutex);
 	m_btnMgr.hide(m_nandfilePBar);
 	m_btnMgr.hide(m_nandfileLblMessage);
 	m_btnMgr.hide(m_nandemuPBar);
 	m_btnMgr.hide(m_nandemuLblMessage);
-	m._setDumpMsg(m._t("cfgne30", L"Flashing save files finished!"), 1.f, 1.f);
+	if(flash_errors == 0)
+		m._setDumpMsg(m._t("cfgne30", L"Flashing save files finished!"), 1.f, 1.f);
+	else
+		m._setDumpMsg(m._t("cfgne42", L"Flashing save files failed!"), 1.f, 1.f);
 	LWP_MutexUnlock(m.m_mutex);
 	m.m_thrdWorking = false;
 	return 0;

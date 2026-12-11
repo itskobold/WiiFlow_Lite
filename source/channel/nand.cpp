@@ -573,7 +573,7 @@ s32 Nand::__FlashNandFile(const char *source, const char *dest)
 	if(!file) 
 	{
 		gprintf("Error opening source: \"%s\"\n", source);
-		return 0;
+		return -1;// nothing was written to the NAND
 	}
 
 	fseek(file, 0, SEEK_END);
@@ -591,6 +591,15 @@ s32 Nand::__FlashNandFile(const char *source, const char *dest)
 
 	gprintf("Flashing: %s (%uKB) to nand...", dest, (fsize / 0x400)+1);
 
+	/* get the buffer before deleting the file on the NAND, so running out of memory can't lose it */
+	u8 *buffer = (u8 *)memalign(32, ALIGN32(BLOCK));
+	if(buffer == NULL)
+	{
+		gprintf(" failed\nError: out of memory\n");
+		fclose(file);
+		return -1;
+	}
+
 	ISFS_Delete(dest);
 	ISFS_CreateFile(dest, 0, 3, 3, 3);
 	s32 fd = ISFS_Open(dest, ISFS_OPEN_RW);
@@ -598,12 +607,9 @@ s32 Nand::__FlashNandFile(const char *source, const char *dest)
 	{
 		gprintf(" failed\nError: ISFS_OPEN(%s, %d) %d\n", dest, ISFS_OPEN_RW, fd);
 		fclose(file);
+		free(buffer);
 		return fd;
 	}
-
-	u8 *buffer = (u8 *)memalign(32, ALIGN32(BLOCK));
-	if(buffer == NULL)
-		return -1;
 
 	u32 toread = fsize;
 	while(toread > 0)
@@ -613,8 +619,10 @@ s32 Nand::__FlashNandFile(const char *source, const char *dest)
 			size = toread;
 
 		ret = fread(buffer, 1, size, file);
-		if(ret <= 0) 
+		if(ret != (s32)size) 
 		{
+			if(ret >= 0)
+				ret = -1;// short read
 			gprintf(" failed\nError: fread(%p, 1, %d, %s) %d\n", buffer, size, source, ret);
 			ISFS_Close(fd);
 			fclose(file);
@@ -623,8 +631,10 @@ s32 Nand::__FlashNandFile(const char *source, const char *dest)
 		}
 
 		ret = ISFS_Write(fd, buffer, size);
-		if(ret <= 0) 
+		if(ret != (s32)size) 
 		{
+			if(ret >= 0)
+				ret = -1;// short write
 			gprintf(" failed\nError: ISFS_Write(%d, %p, %d) %d\n", fd, buffer, size, ret);
 			ISFS_Close(fd);
 			fclose(file);
@@ -762,10 +772,12 @@ s32 Nand::__DumpNandFile(const char *source, const char *dest)
 }
 
 
+/* returns the number of files and folders that could not be flashed */
 s32 Nand::__FlashNandFolder(const char *source, const char *dest)
 {	
 	char nsource[MAX_FAT_PATH];//1024
-	char ndest[ISFS_MAXPATH];//64
+	char ndest[MAX_FAT_PATH];// built here, then checked against ISFS_MAXPATH
+	s32 errors = 0;
 
 	DIR *dir_iter;
 	struct dirent *ent;
@@ -779,11 +791,17 @@ s32 Nand::__FlashNandFolder(const char *source, const char *dest)
 		if(ent->d_name[0] == '.') 
 			continue;
 
-		/* this could still cause a buffer overrun */
-		strcpy(ndest, dest);
-		if(dest[strlen(dest)-1] != '/')
-			strcat(ndest, "/");
-		strcat(ndest, ent->d_name);
+		size_t destlen = strlen(dest);
+		int len = snprintf(ndest, sizeof(ndest), "%s%s%s", dest, (destlen > 0 && dest[destlen-1] == '/') ? "" : "/", ent->d_name);
+		if(len > 0 && len < (int)sizeof(ndest))
+			__NANDify(ndest);
+		/* a NAND path must fit in ISFS_MAXPATH (including the terminator), skip anything longer */
+		if(len < 0 || len >= (int)sizeof(ndest) || strlen(ndest) >= ISFS_MAXPATH)
+		{
+			gprintf("Skipping %s, NAND path is too long\n", ent->d_name);
+			errors++;
+			continue;
+		}
 
 		if(source[strlen(source)-1] == '/')
 			snprintf(nsource, sizeof(nsource), "%s%s", source, ent->d_name);
@@ -792,21 +810,21 @@ s32 Nand::__FlashNandFolder(const char *source, const char *dest)
 
 		if(ent->d_type == DT_DIR)
 		{
-			__NANDify(ndest);
 			if(!fake)
 			{
 				ISFS_CreateDir(ndest, 0, 3, 3, 3);
 				FoldersDone++;
 			}
-			__FlashNandFolder(nsource, ndest);
+			errors += __FlashNandFolder(nsource, ndest);
 		}
 		else
 		{
-			__NANDify(ndest);
-			__FlashNandFile(nsource, ndest);
+			if(__FlashNandFile(nsource, ndest) < 0)
+				errors++;
 		}
 	}
-	return 0;
+	closedir(dir_iter);
+	return errors;
 }
 
 s32 Nand::__DumpNandFolder(const char *source, const char *dest)
@@ -864,7 +882,7 @@ void Nand::CreatePath(const char *path, ...)
 		{
 			check = strstr(folder, "//");
 			if (check != NULL)
-				strcpy(check, check + 1);
+				memmove(check, check + 1, strlen(check + 1) + 1);// strcpy can't be used on overlapping strings
 			else
 				break;
 		}
@@ -917,8 +935,7 @@ s32 Nand::FlashToNAND(const char *source, const char *dest, dump_callback_t i_du
 	dumper = i_dumper;
 	fake = false;
 	showprogress = true;
-	__FlashNandFolder(source, dest);
-	return 0;
+	return __FlashNandFolder(source, dest);// number of files/folders that failed
 }
 
 s32 Nand::DoNandDump(const char *source, const char *dest, dump_callback_t i_dumper, void *i_data)

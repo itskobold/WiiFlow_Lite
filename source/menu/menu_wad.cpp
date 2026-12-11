@@ -65,6 +65,84 @@ int isfs_WriteFile(const char *app_name, const void *content, u32 size)
 	return ret;
 }
 
+#define MIOS_TID 0x0000000100000101ull
+
+/* The ticket and TMD come from the WAD file. Make sure they are big enough for
+   every field installWad reads before they are used. */
+static bool validTicket(u32 tik_len)
+{
+	/* decrypt_title_key() reads fixed offsets of an RSA-2048 signed ticket */
+	return tik_len >= STD_SIGNED_TIK_SIZE;
+}
+
+static bool validTMD(const signed_blob *tmd_buf, u32 tmd_len)
+{
+	if(tmd_len < sizeof(u32) || !IS_VALID_SIGNATURE(tmd_buf))
+		return false;
+	if(tmd_len < SIGNATURE_SIZE(tmd_buf) + sizeof(tmd))
+		return false;
+	const tmd *tmd_ptr = (const tmd*)SIGNATURE_PAYLOAD(tmd_buf);
+	if(tmd_ptr->num_contents == 0 || tmd_ptr->num_contents > MAX_NUM_TMD_CONTENTS)
+		return false;
+	return tmd_len >= SIGNED_TMD_SIZE(tmd_buf);
+}
+
+/* Decrypt and SHA-1 check every content without writing anything.
+   Returns the number of contents that are short or don't match the TMD. */
+static int verifyContents(FILE *wad_file, const tmd *tmd_ptr, const u8 *tik_key, u8 *buf)
+{
+	int bad = 0;
+	for(u16 cnt = 0; cnt < tmd_ptr->num_contents; cnt++)
+	{
+		const tmd_content *content = &tmd_ptr->contents[cnt];
+		u8 key[16];
+		memcpy(key, tik_key, 16);
+		u8 aes_iv[16];
+		memset(aes_iv, 0, 16);
+		u16 content_index = content->index;
+		memcpy(aes_iv, &content_index, 2);
+
+		SHA1_CTX ctx;
+		SHA1Init(&ctx);
+		AES_ResetEngine();
+		bool short_read = false;
+		u64 read = 0;
+		u64 size_enc_full = ALIGN(16, content->size);
+		while(read < size_enc_full)
+		{
+			u64 size_enc = (size_enc_full - read);
+			if(size_enc > WAD_BUF)
+				size_enc = WAD_BUF;
+			u16 num_blocks = (size_enc / 16);
+			if(fread(buf, size_enc, 1, wad_file) != 1)
+			{
+				short_read = true;
+				break;
+			}
+			AES_EnableDecrypt(key, aes_iv);
+			memcpy(aes_iv, buf+(size_enc-16), 16); //last block for cbc
+			AES_Decrypt_(buf, buf, num_blocks);
+
+			u64 size_dec = (content->size - read);
+			if(size_dec > WAD_BUF)
+				size_dec = WAD_BUF;
+			SHA1Update(&ctx, buf, size_dec);
+			read += size_enc;
+		}
+		sha1 app_sha1;
+		SHA1Final(app_sha1, &ctx);
+		if(short_read || memcmp(app_sha1, content->hash, sizeof(sha1)) != 0)
+		{
+			gprintf("Pre-check: content %08x is %s\n", content->cid, short_read ? "truncated" : "corrupt (sha1 mismatch)");
+			bad++;
+			if(short_read)
+				break;
+		}
+		skip_align(wad_file, size_enc_full);
+	}
+	return bad;
+}
+
 int installWad(const char *path)
 {
 	gprintf("Installing %s\n", path);
@@ -72,20 +150,39 @@ int installWad(const char *path)
 	fsop_GetFileSizeBytes(path, &size);
 
 	FILE *wad_file = fopen(path, "rb");
-	fread(&hdr, sizeof(hdr), 1, wad_file);
-	skip_align(wad_file, sizeof(hdr));
-
-	mainMenu.m_thrdTotal = (hdr.certs_len + hdr.crl_len + hdr.tik_len + hdr.tmd_len + hdr.data_len + hdr.footer_len);
-	if(size < mainMenu.m_thrdTotal || hdr.tik_len == 0 || hdr.tmd_len == 0 || hdr.data_len == 0)
+	if(wad_file == NULL)
+		return -1;
+	if(fread(&hdr, sizeof(hdr), 1, wad_file) != 1)
 	{
 		fclose(wad_file);
 		return -3;
 	}
+	skip_align(wad_file, sizeof(hdr));
+
+	/* add up in 64 bits so a crafted header can't wrap the total and pass the size check */
+	u64 total = (u64)hdr.certs_len + hdr.crl_len + hdr.tik_len + hdr.tmd_len + hdr.data_len + hdr.footer_len;
+	if(size < total || hdr.tik_len == 0 || hdr.tmd_len == 0 || hdr.data_len == 0)
+	{
+		fclose(wad_file);
+		return -3;
+	}
+	mainMenu.m_thrdTotal = (u32)total;
 	fseek(wad_file, ALIGN(64, hdr.certs_len), SEEK_CUR);
 	fseek(wad_file, ALIGN(64, hdr.crl_len), SEEK_CUR);
 
+	if(!validTicket(hdr.tik_len))
+	{
+		gprintf("Ticket is invalid!\n");
+		fclose(wad_file);
+		return -4;
+	}
 	gprintf("Reading tik\n");
 	u8 *tik_buf = (u8*)MEM2_alloc(hdr.tik_len);
+	if(tik_buf == NULL)
+	{
+		fclose(wad_file);
+		return -2;
+	}
 	fread(tik_buf, hdr.tik_len, 1, wad_file);
 	skip_align(wad_file, hdr.tik_len);
 
@@ -95,11 +192,60 @@ int installWad(const char *path)
 
 	gprintf("Reading tmd\n");
 	signed_blob *tmd_buf = (signed_blob*)MEM2_alloc(hdr.tmd_len);
-	fread(tmd_buf, hdr.tmd_len, 1, wad_file);
+	if(tmd_buf == NULL)
+	{
+		MEM2_free(tik_buf);
+		fclose(wad_file);
+		return -2;
+	}
+	if(fread(tmd_buf, hdr.tmd_len, 1, wad_file) != 1 || !validTMD(tmd_buf, hdr.tmd_len))
+	{
+		gprintf("TMD is invalid!\n");
+		MEM2_free(tmd_buf);
+		MEM2_free(tik_buf);
+		fclose(wad_file);
+		return -4;
+	}
 	skip_align(wad_file, hdr.tmd_len);
 
 	const tmd *tmd_ptr = (const tmd*)SIGNATURE_PAYLOAD(tmd_buf);
 	u64 tid = tmd_ptr->title_id;
+
+	u8 *AES_WAD_Buf = (u8*)MEM2_alloc(WAD_BUF);
+	if(AES_WAD_Buf == NULL)
+	{
+		MEM2_free(tmd_buf);
+		MEM2_free(tik_buf);
+		fclose(wad_file);
+		return -2;
+	}
+
+	/* MIOS is the only title written to the real NAND. Never write anything else there,
+	   and check every content before deleting or writing anything. */
+	if(mios == true)
+	{
+		if(tid != MIOS_TID)
+		{
+			gprintf("Refusing to install title %08x-%08x to the real NAND\n", (u32)(tid>>32), (u32)tid);
+			MEM2_free(AES_WAD_Buf);
+			MEM2_free(tmd_buf);
+			MEM2_free(tik_buf);
+			fclose(wad_file);
+			return -9;
+		}
+		long contents_start = ftell(wad_file);
+		int bad = verifyContents(wad_file, tmd_ptr, tik_key, AES_WAD_Buf);
+		if(bad != 0 || contents_start < 0 || fseek(wad_file, contents_start, SEEK_SET) != 0)
+		{
+			gprintf("MIOS WAD failed the pre-check, the NAND was not touched\n");
+			MEM2_free(AES_WAD_Buf);
+			MEM2_free(tmd_buf);
+			MEM2_free(tik_buf);
+			fclose(wad_file);
+			return -9;
+		}
+	}
+
 	const char *EmuNAND = NULL;
 	if(mios == false)
 	{
@@ -109,16 +255,20 @@ int installWad(const char *path)
 		if(uid_buf == NULL)
 		{
 			gprintf("No uid.sys found!\n");
+			MEM2_free(AES_WAD_Buf);
 			MEM2_free(tmd_buf);
 			MEM2_free(tik_buf);
+			fclose(wad_file);
 			return -5;
 		}
 		else if(uid_size % 0xC != 0)
 		{
 			gprintf("uid.sys size is invalid!\n");
+			MEM2_free(AES_WAD_Buf);
 			MEM2_free(tmd_buf);
 			MEM2_free(tik_buf);
 			MEM2_free(uid_buf);
+			fclose(wad_file);
 			return -6;
 		}
 
@@ -135,6 +285,15 @@ int installWad(const char *path)
 			gprintf("Updating uid.sys\n");
 			u32 new_uid_size = (chans+1)*sizeof(uid);
 			u8 *new_uid_buf = (u8*)MEM2_alloc(new_uid_size);
+			if(new_uid_buf == NULL)
+			{
+				MEM2_free(AES_WAD_Buf);
+				MEM2_free(tmd_buf);
+				MEM2_free(tik_buf);
+				MEM2_free(uid_buf);
+				fclose(wad_file);
+				return -2;
+			}
 			memset(new_uid_buf, 0, new_uid_size);
 			/* copy over old uid */
 			memcpy(new_uid_buf, uid_buf, chans*sizeof(uid));
@@ -144,6 +303,7 @@ int installWad(const char *path)
 			fsop_WriteFile(fmt("%s/sys/uid.sys", EmuNAND), new_uid_file, new_uid_size);
 			MEM2_free(new_uid_buf);
 		}
+		MEM2_free(uid_buf);
 		/* clear old tik */
 		fsop_deleteFile(fmt("%s/ticket/%08x/%08x.tik", EmuNAND, (u32)(tid>>32), (u32)tid&0xFFFFFFFF));
 		/* clear old content folder and files */
@@ -171,19 +331,27 @@ int installWad(const char *path)
 		if(contentMap_buf == NULL)
 		{
 			gprintf("No content.map found!\n");
+			MEM2_free(AES_WAD_Buf);
+			MEM2_free(tmd_buf);
+			MEM2_free(tik_buf);
+			fclose(wad_file);
 			return -7;
 		}
 		else if(contentMap_size % sizeof(contentMapEntry) != 0)
 		{
 			gprintf("content.map size is invalid!\n");
 			MEM2_free(contentMap_buf);
+			MEM2_free(AES_WAD_Buf);
+			MEM2_free(tmd_buf);
+			MEM2_free(tik_buf);
+			fclose(wad_file);
 			return -8;
 		}
 		contentMap_file = (contentMapEntry*)contentMap_buf;
 	}
 
 	int hash_errors = 0;
-	u8 *AES_WAD_Buf = (u8*)MEM2_alloc(WAD_BUF);
+	int nand_write_errors = 0;
 	/* decrypt and write app files */
 	for(u16 cnt = 0; cnt < tmd_ptr->num_contents; cnt++)
 	{
@@ -245,6 +413,8 @@ int installWad(const char *path)
 				fd = ISFS_Open(ISFS_Path, ISFS_OPEN_RW);
 			if(fd >= 0)
 				gprintf("Writing Real NAND File %s\n", ISFS_Path);
+			else
+				nand_write_errors++;
 		}
 		u64 read = 0;
 
@@ -259,7 +429,8 @@ int installWad(const char *path)
 				size_enc = WAD_BUF;
 
 			u16 num_blocks = (size_enc / 16);
-			fread(AES_WAD_Buf, size_enc, 1, wad_file);
+			if(fread(AES_WAD_Buf, size_enc, 1, wad_file) != 1)
+				break;// truncated wad, the sha1 check below will fail
 			AES_EnableDecrypt(tik_key, aes_iv); //ISFS seems to reset it?
 			memcpy(aes_iv, AES_WAD_Buf+(size_enc-16), 16); //last block for cbc
 			AES_Decrypt_(AES_WAD_Buf, AES_WAD_Buf, num_blocks);
@@ -269,9 +440,15 @@ int installWad(const char *path)
 				size_dec = WAD_BUF;
 			SHA1Update(&ctx, AES_WAD_Buf, size_dec);
 			if(mios == false)
-				fwrite(AES_WAD_Buf, size_dec, 1, app_file);
+			{
+				if(app_file != NULL)
+					fwrite(AES_WAD_Buf, size_dec, 1, app_file);
+			}
 			else if(fd >= 0)
-				ISFS_Write(fd, AES_WAD_Buf, size_dec);
+			{
+				if(ISFS_Write(fd, AES_WAD_Buf, size_dec) != (s32)size_dec)
+					nand_write_errors++;
+			}
 			/* dont forget to increase the read size */
 			read += size_enc;
 			mainMenu.update_pThread(size_enc);
@@ -281,11 +458,14 @@ int installWad(const char *path)
 		skip_align(wad_file, size_enc_full);
 
 		if(mios == false)
-			fclose(app_file);
+		{
+			if(app_file != NULL)
+				fclose(app_file);
+		}
 		else if(fd >= 0)
 			ISFS_Close(fd);
 
-		if(memcmp(app_sha1, content->hash, sizeof(sha1)) == 0)
+		if(memcmp(app_sha1, content->hash, sizeof(sha1)) == 0 && (mios == true || app_file != NULL))
 		{
 			gprintf("sha1 matches on %08x.app, success!\n", content->cid);
 			// shared content succesfully installed. It's time to update content.map
@@ -294,7 +474,11 @@ int installWad(const char *path)
 
 				u32 new_contentMap_size = (contentMapEntries+1) * sizeof(contentMapEntry);
 				u8 *new_contentMap_buf = (u8*)MEM2_alloc(new_contentMap_size);	
-				
+				if(new_contentMap_buf == NULL)
+				{
+					hash_errors++;// content.map can't be updated
+					continue;
+				}
 				// make room for new entry  & copy old ones
 				memset(new_contentMap_buf, 0, new_contentMap_size);
 				memcpy(new_contentMap_buf, contentMap_buf, contentMap_size);
@@ -314,21 +498,32 @@ int installWad(const char *path)
 		}
 		else
 		{
-			gprintf("sha1 mismatch on %08x.app!\n", content->cid);
+			gprintf("sha1 mismatch or write failure on %08x.app!\n", content->cid);
 			hash_errors++;
 		}
 	}
 	MEM2_free(AES_WAD_Buf);
+	if(contentMap_buf != NULL)
+		MEM2_free(contentMap_buf);
+	fclose(wad_file);
 
 	if(mios == false)
 	{
 		fsop_WriteFile(fmt("%s/ticket/%08x/%08x.tik", EmuNAND, (u32)(tid>>32), (u32)tid&0xFFFFFFFF), tik_buf, hdr.tik_len);
 		fsop_WriteFile(fmt("%s/title/%08x/%08x/content/title.tmd", EmuNAND, (u32)(tid>>32), (u32)tid&0xFFFFFFFF), tmd_buf, hdr.tmd_len);
 	}
-	else
+	else if(hash_errors == 0 && nand_write_errors == 0)
 	{
 		isfs_WriteFile(fmt("/ticket/%08x/%08x.tik", (u32)(tid>>32), (u32)tid&0xFFFFFFFF), tik_buf, hdr.tik_len);
 		isfs_WriteFile(fmt("/title/%08x/%08x/content/title.tmd", (u32)(tid>>32), (u32)tid&0xFFFFFFFF), tmd_buf, hdr.tmd_len);
+	}
+	else
+	{
+		/* contents were checked beforehand, so this means a NAND write itself failed */
+		gprintf("MIOS content write failed, not writing ticket and tmd\n");
+		MEM2_free(tik_buf);
+		MEM2_free(tmd_buf);
+		return -10;
 	}
 	MEM2_free(tik_buf);
 	MEM2_free(tmd_buf);
@@ -400,7 +595,13 @@ int getTID(const char *path, u64 *tid)
 		return -2;
 
 	FILE *wad_file = fopen(path, "rb");
-	fread(&hdr, sizeof(hdr), 1, wad_file);
+	if(wad_file == NULL)
+		return -1;
+	if(fread(&hdr, sizeof(hdr), 1, wad_file) != 1 || hdr.tmd_len == 0 || hdr.tmd_len > size)
+	{
+		fclose(wad_file);
+		return -2;
+	}
 
 	/* skip to tmd */
 	skip_align(wad_file, sizeof(hdr));
@@ -410,8 +611,18 @@ int getTID(const char *path, u64 *tid)
 
 	/* read tmd and close wad */
 	signed_blob *tmd_buf = (signed_blob*)MEM2_alloc(hdr.tmd_len);
-	fread(tmd_buf, hdr.tmd_len, 1, wad_file);
+	if(tmd_buf == NULL)
+	{
+		fclose(wad_file);
+		return -2;
+	}
+	bool ok = (fread(tmd_buf, hdr.tmd_len, 1, wad_file) == 1) && validTMD(tmd_buf, hdr.tmd_len);
 	fclose(wad_file);
+	if(!ok)
+	{
+		MEM2_free(tmd_buf);
+		return -2;
+	}
 
 	/* get its tid, return and free mem */
 	const tmd *tmd_ptr = (const tmd*)SIGNATURE_PAYLOAD(tmd_buf);
