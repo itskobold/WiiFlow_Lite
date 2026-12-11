@@ -2415,6 +2415,7 @@ bool CMenu::_loadList(void)
 	CoverFlow.clear();// clears filtered list (m_items), cover list (m_covers), and cover textures and stops coverloader
 	m_gameList.clear();
 	vector<dir_discHdr>().swap(m_gameList);
+	m_riivMods.clear();
 	NANDemuView = false;
 	
 	if(m_sourceflow)
@@ -2460,6 +2461,7 @@ bool CMenu::_loadWiiList(void)
 	if(updateCache)
 		cacheCovers = true;
 	m_cfg.remove(WII_DOMAIN, "update_cache");
+	size_t firstGame = m_gameList.size();
 	for(u8 i = 0; i < 2; ++i)
 	{
 		currentPartition = m_cfg.getInt(WII_DOMAIN, "partition", USB1);
@@ -2482,6 +2484,7 @@ bool CMenu::_loadWiiList(void)
 		if(!preCachedList && fsop_FileExist(cacheDir.c_str()))
 			cacheCovers = true;
 	}
+	_addRiivolutionMods(firstGame);
 	return true;
 }
 

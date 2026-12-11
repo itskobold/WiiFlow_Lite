@@ -472,6 +472,12 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 	vector<string> custom_servers = stringToVector(m_cfg.getString("custom_servers", "servers"), '|');
 	m_gcfg2.load(fmt("%s/" GAME_SETTINGS2_FILENAME, m_settingsDir.c_str()));
 	GameHdr = hdr;// set for global use in other fuctions
+	if(_riivMod(hdr) != NULL)// a Riivolution mod: its own settings (menu_riivolution.cpp)
+	{
+		_configRiivMod(hdr);
+		m_gcfg2.save(true);
+		return;
+	}
 	string adultDomain;
 	if(hdr->type == TYPE_PLUGIN)
 		adultDomain = "ADULTONLY_PLUGINS";

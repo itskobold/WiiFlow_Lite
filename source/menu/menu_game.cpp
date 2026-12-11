@@ -381,6 +381,8 @@ void CMenu::_game(bool launch)
 					_error(_t("errgame15", L"WiiFlow locked! Unlock WiiFlow to use this feature."));
 				else if(hdr->type == TYPE_CHANNEL)
 					_error(_t("errgame17", L"Can not delete real NAND Channels!"));
+				else if(_riivMod(hdr) != NULL)// the entry shares the game's file
+					_error(_t("errriiv5", L"This is a Riivolution mod of a game. Delete its XML to remove it."));
 				else if(hdr->type == TYPE_HOMEBREW)
 				{
 					bool smallBox = m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false);

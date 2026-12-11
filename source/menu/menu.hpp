@@ -24,6 +24,7 @@
 #include "loader/sys.h"
 #include "loader/gc_disc_dump.hpp"
 #include "loader/wbfs.h"
+#include "loader/riivmods.hpp"
 #include "music/gui_sound.h"
 #include "music/MusicPlayer.hpp"
 #include "plugin/plugin.hpp"
@@ -967,6 +968,21 @@ private:
 	const char *_vcPlatform(const dir_discHdr *hdr);
 	bool _sourceBtnHasMagic(const char *token);
 	void _addChannels(const ChannelFilter &filter);
+	/* Riivolution mods launched through Friivolution (menu_riivolution.cpp) */
+	struct RiivModEntry
+	{
+		string xml;// file name in /riivolution/
+		riiv::Mod mod;
+	};
+	vector<RiivModEntry> m_riivMods;
+	void _addRiivolutionMods(size_t firstGame);
+	const RiivModEntry *_riivMod(const dir_discHdr *hdr);
+	string _riivModKey(const dir_discHdr *hdr);
+	int _riivEnabledId(const dir_discHdr *hdr);
+	void _showConfigRiivMod(const dir_discHdr *hdr);
+	void _configRiivMod(const dir_discHdr *hdr);
+	bool _riivModReady(const dir_discHdr *hdr, string *boot);
+	void _launchRiivolutionMod(dir_discHdr *hdr);
 	bool _loadHomebrewList(const char *HB_Dir);
 	void _initCF(void);
 	

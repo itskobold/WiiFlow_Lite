@@ -104,6 +104,10 @@ void CMenu::_launchShutdown()
 
 void CMenu::_launch(const dir_discHdr *hdr)
 {
+	/* a Riivolution mod that can't start: say why while the menus are still there */
+	if(_riivMod(hdr) != NULL && !_riivModReady(hdr, NULL))
+		return;
+
 	dir_discHdr launchHdr;
 	memcpy(&launchHdr, hdr, sizeof(dir_discHdr));
 	m_gameList.clear();// we no longer need entire gamelist now that we got the header that we need.
@@ -137,7 +141,8 @@ void CMenu::_launch(const dir_discHdr *hdr)
 	}
 
 	/* Get Banner Title for Playlog */
-	if(launchHdr.type == TYPE_WII_GAME || launchHdr.type == TYPE_CHANNEL || launchHdr.type == TYPE_EMUCHANNEL)
+	/* (not for a Riivolution mod: it starts as homebrew, which deletes the play log again) */
+	if((launchHdr.type == TYPE_WII_GAME && _riivMod(&launchHdr) == NULL) || launchHdr.type == TYPE_CHANNEL || launchHdr.type == TYPE_EMUCHANNEL)
 	{
 		NANDemuView = launchHdr.type == TYPE_EMUCHANNEL;
 		CurrentBanner.ClearBanner();
@@ -164,7 +169,9 @@ void CMenu::_launch(const dir_discHdr *hdr)
 		gprintf("from real nand\n");
 
 	/* Lets boot that shit */
-	if(launchHdr.type == TYPE_WII_GAME)
+	if(_riivMod(&launchHdr) != NULL)
+		_launchRiivolutionMod(&launchHdr);
+	else if(launchHdr.type == TYPE_WII_GAME)
 		_launchWii(&launchHdr, false);
 	else if(launchHdr.type == TYPE_GC_GAME)
 		_launchGC(&launchHdr, false);
@@ -300,8 +307,11 @@ void CMenu::_launchHomebrew(const char *filepath, vector<string> arguments)
 	AddBootArgument(filepath);
 	for(u32 i = 0; i < arguments.size(); ++i)
 	{
-		gprintf("app argument: %s\n", arguments[i].c_str());
-		AddBootArgument(arguments[i].c_str());
+		if(strlen(arguments[i].c_str()) != arguments[i].size())
+			gprintf("app argument: <%u bytes of binary data>\n", (u32)arguments[i].size());
+		else
+			gprintf("app argument: %s\n", arguments[i].c_str());
+		AddBootArgument(arguments[i].c_str(), arguments[i].size());// keeps NUL bytes (FRIIV_CFG)
 	}
 
 	ShutdownBeforeExit();// before launching homebrew or plugin dol
