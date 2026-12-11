@@ -212,8 +212,10 @@ u64 GameTDB::GetGameTDBVersion()
 
 	char TmpText[1024];
 
-	if(GetData(TmpText, 0, sizeof(TmpText)) < 0)
+	int read = GetData(TmpText, 0, sizeof(TmpText) - 1);
+	if(read < 0)
 		return 0;
+	TmpText[read] = '\0';
 
 	char *VersionText = GetNodeText(TmpText, "<GameTDB version=\"", "/>");
 	if(!VersionText)
@@ -420,6 +422,10 @@ bool GameTDB::ParseFile()
 			gameEndNode = strstr(gameNode, "</game>");
 			if(!idNode || !gameEndNode)
 			{
+				//! Can't complete this node: it starts at the buffer start (larger than the buffer)
+				//! or the file ends inside it (truncated). Skip it instead of rereading forever.
+				if(gameNode == Line || read < MAXREADSIZE)
+					break;
 				//! We are in the middle of the game node, reread complete node and more
 				currentPos += (gameNode-Line);
 				fseek(file, currentPos, SEEK_SET);
@@ -433,7 +439,7 @@ bool GameTDB::ParseFile()
 			int size = OffsetMap.size();
 			OffsetMap.resize(size+1);
 
-			for(i = 0; i < 7 && *idNode != '<'; ++i, ++idNode)
+			for(i = 0; i < (int)sizeof(OffsetMap[size].gameID) - 1 && *idNode != '<'; ++i, ++idNode)
 				OffsetMap[size].gameID[i] = *idNode;
 			OffsetMap[size].gameID[i] = '\0';
 			OffsetMap[size].gamenode = currentPos+(gameNode-Line);

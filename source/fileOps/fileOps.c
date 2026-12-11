@@ -290,31 +290,51 @@ void fsop_deleteFolder(const char *source)
 	DIR *pdir;
 	struct dirent *pent;
 	char newSource[1024];
+	char **names = NULL;
+	u32 count = 0, cap = 0, i;
 
+	if(source == NULL || source[0] == '\0')
+		return;
 	pdir = opendir(source);
+	if(pdir == NULL)
+		return;
 
-	/* first delete all subfolders and files in the folder */
-	while((pent = readdir(pdir)) != NULL) 
+	/* List the entries first, then delete them. Reopening the folder after every
+	   deletion looped forever on an entry that couldn't be deleted. */
+	while((pent = readdir(pdir)) != NULL)
 	{
-		// Skip it
-		if(pent->d_name[0] == '.')
+		if(strcmp(pent->d_name, ".") == 0 || strcmp(pent->d_name, "..") == 0)
 			continue;
-		snprintf(newSource, sizeof(newSource), "%s/%s", source, pent->d_name);
-		// If it is a folder... recurse...
-		if(fsop_FolderExist(newSource))
+		if(count == cap)
 		{
-			closedir(pdir);
-			fsop_deleteFolder(newSource);
-			pdir = opendir(source);
+			u32 newcap = cap ? cap * 2 : 32;
+			char **tmp = (char **)realloc(names, newcap * sizeof(char *));
+			if(tmp == NULL)
+				break;
+			names = tmp;
+			cap = newcap;
 		}
-		else // It is a file !
-		{
-			closedir(pdir);
-			fsop_deleteFile(newSource);
-			pdir = opendir(source);
-		}
+		names[count] = strdup(pent->d_name);
+		if(names[count] == NULL)
+			break;
+		count++;
 	}
 	closedir(pdir);
+
+	/* delete all subfolders and files in the folder (hidden ones too, e.g. macOS "._" files,
+	   or the folder itself can't be removed) */
+	for(i = 0; i < count; i++)
+	{
+		int len = snprintf(newSource, sizeof(newSource), "%s/%s", source, names[i]);
+		free(names[i]);
+		if(len < 0 || len >= (int)sizeof(newSource))
+			continue;// path doesn't fit: never act on a truncated path
+		if(fsop_FolderExist(newSource))
+			fsop_deleteFolder(newSource);
+		else
+			fsop_deleteFile(newSource);
+	}
+	free(names);
 	/* now actually delete the folder */
 	gprintf("Deleting directory: %s\n", source);
 	rmdir(source);

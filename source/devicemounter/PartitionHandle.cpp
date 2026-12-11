@@ -324,9 +324,12 @@ void PartitionHandle::CheckEBR(u8 PartNum, sec_t ebr_lba)
 	if(ebr == NULL)
 		return;
 	sec_t next_erb_lba = 0;
+	sec_t this_erb_lba = 0;
+	u32 ebr_count = 0;// a corrupt chain can loop back on itself: cap the walk
 
 	do
 	{
+		this_erb_lba = next_erb_lba;
 		// Read and validate the extended boot record
 		if(!interface->readSectors(ebr_lba + next_erb_lba, 1, ebr))
 		{
@@ -348,7 +351,7 @@ void PartitionHandle::CheckEBR(u8 PartNum, sec_t ebr_lba)
 		// and the next extended boot record in the chain
 		next_erb_lba = le32(ebr->next_ebr.lba_start);
 	}
-	while(next_erb_lba > 0);
+	while(next_erb_lba > 0 && next_erb_lba != this_erb_lba && ++ebr_count < MAX_EBR_CHAIN);
 
 	MEM2_free(ebr);
 }
