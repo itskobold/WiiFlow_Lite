@@ -31,6 +31,10 @@
 #define	HB_PMAGIC				"48425257"
 /* in a source=plugin button's magic list: the VC titles of consoles that have no plugin */
 #define	OTHER_VC_MAGIC			"vc"
+/* in a source=plugin button's magic list: the channels that are not games (Mii, Photo, News...) */
+#define	SOFTWARE_CHANNELS_MAGIC	"channels"
+/* TITLE_UPPER of channels installed by disc games */
+#define	GAME_CHANNELS_TYPE		0x00010004
 
 #define DEVELOPERS				"Fledge68"
 #define PAST_DEVELOPERS			"FIX94, OverjoY, Hibernatus, Narolez, Hulk, Miigotu, r-win"

@@ -2554,12 +2554,9 @@ string CMenu::_pluginPlatform(u32 magic)
 }
 
 /* A Virtual Console title's ID starts with a letter for the console it emulates. Returns that
-   console's platform.ini name, or NULL for WiiWare, system channels and everything else, and
-   for every channel when [CHANNELS] vc_with_plugins is off. */
+   console's platform.ini name, or NULL for every other channel. */
 const char *CMenu::_vcPlatform(const dir_discHdr *hdr)
 {
-	if(!m_cfg.getBool(CHANNEL_DOMAIN, "vc_with_plugins", true))
-		return NULL;
 	switch(hdr->id[0])
 	{
 		case 'N': return "N64";
@@ -2574,17 +2571,17 @@ const char *CMenu::_vcPlatform(const dir_discHdr *hdr)
 	return NULL;
 }
 
-static bool nameInList(const char *platform, const vector<string> &list)
+static bool nameInList(const char *name, const vector<string> &list)
 {
 	for(vector<string>::const_iterator itr = list.begin(); itr != list.end(); ++itr)
-		if(strcasecmp(itr->c_str(), platform) == 0)
+		if(strcasecmp(itr->c_str(), name) == 0)
 			return true;
 	return false;
 }
 
-/* "vc" in the magic list of a source=plugin button stands for the VC titles of consoles that
-   have no plugin; true if a visible button of the current source menu has it */
-bool CMenu::_otherVcButton(void)
+/* true if a visible source=plugin button of the current source menu has token in its magic list
+   ("vc": VC titles of consoles without a plugin, "channels": channels that are not games) */
+bool CMenu::_sourceBtnHasMagic(const char *token)
 {
 	if(!m_use_source)
 		return false;
@@ -2595,19 +2592,25 @@ bool CMenu::_otherVcButton(void)
 			continue;
 		vector<string> magics = stringToVector(m_source.getString(domain, "magic", ""), ',');
 		for(vector<string>::iterator itr = magics.begin(); itr != magics.end(); ++itr)
-			if(*itr == OTHER_VC_MAGIC)
+			if(*itr == token)
 				return true;
 	}
 	return false;
 }
 
-/* Virtual Console titles are listed with the plugin (emulator) games of their console when a
-   plugin for it is installed, and those of other consoles with the source button that has "vc"
-   in its magic list, if there is one; otherwise they stay with the channels.
-   vcPlatforms == NULL: the channels list: every channel but those VC titles.
-   vcPlatforms != NULL: the VC titles of those platforms, those of consoles without a plugin if
-   otherVC is set, and every channel that is not a VC title if nonVC is set. */
-bool CMenu::_loadChannelList(bool nonVC, const vector<string> *vcPlatforms, bool otherVC)
+/* Channels are listed by kind:
+   - games (WiiWare, disc game channels): with the channels.
+   - Virtual Console titles: with the plugin (emulator) games of their console when a plugin for
+     it is installed, else with the source button that has "vc" in its magic list, if any, else
+     with the channels. [CHANNELS] vc_with_plugins=no keeps them all with the channels.
+   - other channels (Mii, Photo, News, Homebrew Channel...): with the source button that has
+     "channels" in its magic list, if any, else with the channels.
+   [CHANNELS] hidden_titles lists IDs (or ID beginnings, e.g. HAB for any Wii Shop Channel) that
+   are never listed.
+   vcPlatforms == NULL: the channels list.
+   vcPlatforms != NULL: a plugin view: the VC titles of those platforms, those of consoles without a
+   plugin if otherVC is set, and the other channels if software is set. */
+bool CMenu::_loadChannelList(const vector<string> *vcPlatforms, bool otherVC, bool software)
 {
 	u8 chantypes = m_cfg.getUInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
 	if(chantypes < CHANNELS_REAL || chantypes > CHANNELS_BOTH)
@@ -2615,11 +2618,14 @@ bool CMenu::_loadChannelList(bool nonVC, const vector<string> *vcPlatforms, bool
 		m_cfg.setUInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
 		chantypes = CHANNELS_REAL;
 	}
-	VcFilter filter;
-	filter.nonVC = nonVC;
+	ChannelFilter filter;
 	filter.enabled = vcPlatforms;
-	filter.otherVcBtn = _otherVcButton();
+	filter.vcWithPlugins = m_cfg.getBool(CHANNEL_DOMAIN, "vc_with_plugins", true);
+	filter.otherVcBtn = _sourceBtnHasMagic(OTHER_VC_MAGIC);
 	filter.otherVC = otherVC && filter.otherVcBtn;
+	filter.softwareBtn = _sourceBtnHasMagic(SOFTWARE_CHANNELS_MAGIC);
+	filter.software = software && filter.softwareBtn;
+	filter.hidden = stringToVector(m_cfg.getString(CHANNEL_DOMAIN, "hidden_titles", ""), ',');
 	for(u8 i = 0; m_plugin.PluginExist(i); ++i)
 	{
 		string platform = _pluginPlatform(m_plugin.GetPluginMagic(i));
@@ -2658,15 +2664,21 @@ bool CMenu::_loadChannelList(bool nonVC, const vector<string> *vcPlatforms, bool
 }
 
 /* Adds the channels in m_cacheList that pass the filter (see _loadChannelList) to the game list */
-void CMenu::_addChannels(const VcFilter &filter)
+void CMenu::_addChannels(const ChannelFilter &filter)
 {
 	for(vector<dir_discHdr>::iterator tmp_itr = m_cacheList.begin(); tmp_itr != m_cacheList.end(); tmp_itr++)
 	{
-		const char *vcPlatform = _vcPlatform(&(*tmp_itr));
+		bool hidden = false;
+		for(vector<string>::const_iterator h = filter.hidden.begin(); h != filter.hidden.end() && !hidden; ++h)
+			hidden = !h->empty() && strncasecmp(tmp_itr->id, h->c_str(), h->size()) == 0;
+		if(hidden)
+			continue;
+
+		const char *vcPlatform = filter.vcWithPlugins ? _vcPlatform(&(*tmp_itr)) : NULL;
+		bool game = vcPlatform == NULL && (tmp_itr->id[0] == 'W' || _vcPlatform(&(*tmp_itr)) != NULL
+			|| tmp_itr->settings[0] == GAME_CHANNELS_TYPE);
 		bool add;
-		if(vcPlatform == NULL)
-			add = filter.nonVC;
-		else
+		if(vcPlatform != NULL)
 		{
 			bool hasPlugin = nameInList(vcPlatform, filter.installed);
 			if(filter.enabled == NULL)// channels list
@@ -2674,6 +2686,10 @@ void CMenu::_addChannels(const VcFilter &filter)
 			else
 				add = nameInList(vcPlatform, *filter.enabled) || (filter.otherVC && !hasPlugin);
 		}
+		else if(game)
+			add = filter.enabled == NULL;
+		else// other channels
+			add = filter.enabled == NULL ? !filter.softwareBtn : filter.software;
 		if(add)
 			m_gameList.push_back(*tmp_itr);
 	}
@@ -2797,11 +2813,12 @@ bool CMenu::_loadPluginList()
 		}
 	}
 	bool otherVC = m_cfg.getBool(PLUGIN_DOMAIN, "other_vc", false);
-	if((!vcPlatforms.empty() || otherVC) && m_cfg.getBool(CHANNEL_DOMAIN, "vc_with_plugins", true))
+	bool software = m_cfg.getBool(PLUGIN_DOMAIN, "software_channels", false);
+	if(((!vcPlatforms.empty() || otherVC) && m_cfg.getBool(CHANNEL_DOMAIN, "vc_with_plugins", true)) || software)
 	{
 		if(updateCache && !channels_done)
 			m_cfg.setBool(CHANNEL_DOMAIN, "update_cache", true);
-		_loadChannelList(false, &vcPlatforms, otherVC);
+		_loadChannelList(&vcPlatforms, otherVC, software);
 	}
 	m_cfg.remove(PLUGIN_DOMAIN, "update_cache");
 	return true;

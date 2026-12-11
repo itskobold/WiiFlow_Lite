@@ -5,6 +5,7 @@ current_emunand=default
 disable=yes
 emulation=1
 favorites=no
+hidden_titles=HAB,HAD
 last_cf_mode=2
 partition=0
 real_nand_config=no
