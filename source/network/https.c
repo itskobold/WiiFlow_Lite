@@ -117,23 +117,35 @@ void https_close(HTTP_INFO *httpinfo)
 #endif
 }
 
-bool get_header_value(struct phr_header *headers, size_t num_headers, char *dst, char *header)
+/* Copies the value of the header named exactly 'header' (case-insensitive) into dst.
+ * Header values come from the server, so a value that does not fit in dst_size
+ * (including the terminator) is rejected rather than truncated. */
+bool get_header_value(struct phr_header *headers, size_t num_headers, char *dst, size_t dst_size, const char *header)
 {
+    size_t header_len = strlen(header);
+    if (dst_size == 0)
+        return false;
     for (size_t i = 0; i != num_headers; ++i)
     {
-        if (strncasecmp(header, headers[i].name, headers[i].name_len) == 0)
+        // continuation lines have no name
+        if (headers[i].name == NULL || headers[i].name_len != header_len)
+            continue;
+        if (strncasecmp(header, headers[i].name, header_len) == 0)
         {
-            strlcpy(dst, headers[i].value, headers[i].value_len + 1);
+            if (headers[i].value_len >= dst_size)
+                return false;
+            memcpy(dst, headers[i].value, headers[i].value_len);
+            dst[headers[i].value_len] = '\0';
             return true;
         }
     }
     return false;
 }
 
-u64 get_header_value_int(struct phr_header *headers, size_t num_headers, char *header)
+u64 get_header_value_int(struct phr_header *headers, size_t num_headers, const char *header)
 {
     char header_value[30];
-    if (!get_header_value(headers, num_headers, header_value, header))
+    if (!get_header_value(headers, num_headers, header_value, sizeof(header_value), header))
         return 0;
     return strtoull(header_value, NULL, 0);
 }
@@ -141,7 +153,7 @@ u64 get_header_value_int(struct phr_header *headers, size_t num_headers, char *h
 bool is_chunked(struct phr_header *headers, size_t num_headers)
 {
     char encoding[9];
-    if (!get_header_value(headers, num_headers, encoding, "transfer-encoding"))
+    if (!get_header_value(headers, num_headers, encoding, sizeof(encoding), "transfer-encoding"))
         return false;
     return (strcasecmp(encoding, "chunked") == 0);
 }
@@ -538,7 +550,7 @@ void downloadfile(const char *url, struct download *buffer)
         }
         loop++;
         char location[2049];
-        if (!get_header_value(response.headers, response.num_headers, location, "location"))
+        if (!get_header_value(response.headers, response.num_headers, location, sizeof(location), "location"))
             return;
 #ifdef DEBUG_NETWORK
         gprintf("Redirect #%i - %s\n", loop, location);
