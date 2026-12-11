@@ -122,7 +122,10 @@ bool PartitionHandle::IsMounted(int pos)
 
 bool PartitionHandle::Mount(int pos, const char *name, bool forceFAT)
 {
-	if(!valid(pos))
+	/* A drive without an MBR signature has an empty partition list. Still let a forced FAT
+	   mount try libfat's own search of the first sectors (this used to give up here). */
+	bool noPartitionList = (pos == 0 && forceFAT && PartitionList.empty());
+	if(!valid(pos) && !noPartitionList)
 		return false;
 
 	if(!name || strlen(name) > 8)
@@ -153,6 +156,11 @@ bool PartitionHandle::Mount(int pos, const char *name, bool forceFAT)
 			SetWbfsHandle(pos, NULL);
 			return true;
 		}
+	}
+	if(noPartitionList)
+	{
+		MountNameList[pos].clear();// nothing mounted: don't leave the drive looking mounted
+		return false;
 	}
 
 	SetWbfsHandle(pos, NULL);// set this to NULL even if not a WBFS drive

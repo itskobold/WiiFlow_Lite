@@ -604,8 +604,9 @@ void ListGenerator::createSFList(u8 maxBtns, Config &m_sourceMenuCfg, const stri
 	{
 		memset(btn_selected, 0, 256);
 		strncpy(btn_selected, fmt("BUTTON_%i", i), 255);
-		const char *source = m_sourceMenuCfg.getString(btn_selected, "source","").c_str();
-		if(source == NULL)
+		/* skip unconfigured buttons (this kept a pointer into a destroyed temporary and
+		   compared it to NULL, which never matched, so empty slots became blank tiles) */
+		if(m_sourceMenuCfg.getString(btn_selected, "source", "").empty())
 			continue;
 		const char *path = fmt("%s/%s", sourceDir.c_str(), m_sourceMenuCfg.getString(btn_selected, "image", "").c_str());
 		

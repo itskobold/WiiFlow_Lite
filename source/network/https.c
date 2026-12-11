@@ -249,7 +249,12 @@ bool read_all(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos)
         if (shrunk) // keep the larger buffer if shrinking fails
             buffer->data = shrunk;
     }
-    return (buffer->content_length > 0 && buffer->content_length == start_pos);
+    if (buffer->content_length > 0)
+        return buffer->content_length == start_pos;
+    // No Content-Length: the body ends when the server closes the connection. Over HTTPS
+    // a read of 0 means a TLS close_notify, so the body is complete (a dropped connection
+    // is a read error instead). Over plain HTTP a cut-off body looks the same, so reject it.
+    return httpinfo->use_https && start_pos > 0;
 }
 
 bool get_response(HTTP_INFO *httpinfo, HTTP_RESPONSE *resp, bool proxy)

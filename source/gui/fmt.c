@@ -45,11 +45,13 @@ void Asciify(wchar_t *str)
 	{
 		switch(*ptr)
 		{
-			case 0x14c:
+			case 0x14c:// 'Ō' -> 'O' (the replacement used to be overwritten straight away)
 				*ctr = 0x4f;
 				break;
+			default:
+				*ctr = *ptr;
+				break;
 		}
-		*ctr = *ptr;
 		++ptr;
 		++ctr;
 	}

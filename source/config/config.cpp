@@ -361,14 +361,22 @@ std::string Config::getString(const std::string &domain, const std::string &key,
 {
 	if(domain.empty() || key.empty())
 		return defVal;
-	std::string &data = m_domains[upperCase(domain)][lowerCase(key)];
-	if(data.empty())
+	/* Look up without inserting: a miss with an empty default used to add an empty "key="
+	   (and its domain) to the ini, e.g. one per game in custom titles. Non-empty defaults are
+	   still written in, so users can see and edit them. */
+	DomainMap::iterator d = m_domains.find(upperCase(domain));
+	if(d != m_domains.end())
 	{
-		data = defVal;
-		//gprintf("setString %s\n", defVal.c_str());
-		m_changed = true;
+		KeyMap::iterator k = d->second.find(lowerCase(key));
+		if(k != d->second.end() && !k->second.empty())
+			return k->second;
 	}
-	return data;
+	if(defVal.empty())
+		return defVal;
+	m_domains[upperCase(domain)][lowerCase(key)] = defVal;
+	//gprintf("setString %s\n", defVal.c_str());
+	m_changed = true;
+	return defVal;
 }
 
 std::string Config::getStringCustomTitles(const std::string &domain, const std::string &key, const std::string &defVal)
@@ -377,14 +385,19 @@ std::string Config::getStringCustomTitles(const std::string &domain, const std::
 		return defVal;
 	KeyMap::iterator i = m_groupCustomTitles.find(upperCase(domain));
 	if (i == m_groupCustomTitles.end()) return defVal;
-	std::string &data = m_domains[i->second][lowerCase(key)];
-	if(data.empty())
+	DomainMap::iterator d = m_domains.find(i->second);
+	if(d != m_domains.end())
 	{
-		data = defVal;
-		//gprintf("setString %s\n", defVal.c_str());
-		m_changed = true;
+		KeyMap::iterator k = d->second.find(lowerCase(key));
+		if(k != d->second.end() && !k->second.empty())
+			return k->second;
 	}
-	return data;
+	if(defVal.empty())
+		return defVal;
+	m_domains[i->second][lowerCase(key)] = defVal;
+	//gprintf("setString %s\n", defVal.c_str());
+	m_changed = true;
+	return defVal;
 }
 
 std::vector<std::string> Config::getStrings(const std::string &domain, const std::string &key, char seperator, const std::string &defVal)
@@ -583,7 +596,8 @@ CColor Config::getColor(const std::string &domain, const std::string &key, const
 					text[i] -= '0';
 				else
 					text[i] -= 'A' - 10;
-			CColor c(text[0] * 0x10 + text[1], text[2] * 0x10 + text[3], text[4] * 0x10 + text[5], 1.f);
+			/* #RRGGBB is opaque: the alpha used to be 1.f, which became the byte 1 (nearly invisible) */
+			CColor c(text[0] * 0x10 + text[1], text[2] * 0x10 + text[3], text[4] * 0x10 + text[5], 0xFF);
 			if (n == 8)
 				c.a = text[6] * 0x10 + text[7];
 			return c;

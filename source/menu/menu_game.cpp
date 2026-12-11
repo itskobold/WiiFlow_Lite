@@ -925,8 +925,14 @@ void * CMenu::_gameSoundThread(void *obj)
 			custom_bnr_file = (u8*)MEM2_lo_alloc(custom_bnr_size);
 			if(custom_bnr_file != NULL)
 			{
-				fsop_ReadFileLoc(custom_banner, custom_bnr_size, (void*)custom_bnr_file);
-				m_banner_loaded = true;
+				if(fsop_ReadFileLoc(custom_banner, custom_bnr_size, (void*)custom_bnr_file))
+					m_banner_loaded = true;
+				else /* short read: drop it so the fallbacks below (ID3, cached banner, snapshot) can run */
+				{
+					MEM2_lo_free(custom_bnr_file);
+					custom_bnr_file = NULL;
+					custom_bnr_size = 0;
+				}
 			}
 		}
 		/* if no banner try getting snap shot */
@@ -1066,8 +1072,14 @@ void * CMenu::_gameSoundThread(void *obj)
 			custom_bnr_file = (u8*)MEM2_lo_alloc(custom_bnr_size);
 			if(custom_bnr_file != NULL)
 			{
-				fsop_ReadFileLoc(custom_banner, custom_bnr_size, (void*)custom_bnr_file);
-				m_banner_loaded = true;
+				if(fsop_ReadFileLoc(custom_banner, custom_bnr_size, (void*)custom_bnr_file))
+					m_banner_loaded = true;
+				else /* short read: drop it so the fallbacks below (ID3, cached banner, snapshot) can run */
+				{
+					MEM2_lo_free(custom_bnr_file);
+					custom_bnr_file = NULL;
+					custom_bnr_size = 0;
+				}
 			}
 		}
 		else /* no custom ID6 or too big, try ID3 */
@@ -1079,8 +1091,14 @@ void * CMenu::_gameSoundThread(void *obj)
 				custom_bnr_file = (u8*)MEM2_lo_alloc(custom_bnr_size);
 				if(custom_bnr_file != NULL)
 				{
-					fsop_ReadFileLoc(custom_banner, custom_bnr_size, (void*)custom_bnr_file);
-					m_banner_loaded = true;
+					if(fsop_ReadFileLoc(custom_banner, custom_bnr_size, (void*)custom_bnr_file))
+						m_banner_loaded = true;
+					else /* short read: drop it so the fallbacks below (ID3, cached banner, snapshot) can run */
+					{
+						MEM2_lo_free(custom_bnr_file);
+						custom_bnr_file = NULL;
+						custom_bnr_size = 0;
+					}
 				}
 			}
 		}
@@ -1119,8 +1137,14 @@ void * CMenu::_gameSoundThread(void *obj)
 			cached_bnr_file = (u8*)MEM2_lo_alloc(cached_bnr_size);
 			if(cached_bnr_file != NULL)
 			{
-				fsop_ReadFileLoc(cached_banner, cached_bnr_size, (void*)cached_bnr_file);
-				m_banner_loaded = true;
+				if(fsop_ReadFileLoc(cached_banner, cached_bnr_size, (void*)cached_bnr_file))
+					m_banner_loaded = true;
+				else /* short read: drop it so the fallbacks below (ID3, cached banner, snapshot) can run */
+				{
+					MEM2_lo_free(cached_bnr_file);
+					cached_bnr_file = NULL;
+					cached_bnr_size = 0;
+				}
 			}
 		}
 	}

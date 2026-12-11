@@ -159,12 +159,14 @@ int get_frag_list(u8 *id, char *path, const u32 hdd_sector_size)
 	char fname[1024];
 	memset(fname, 0, sizeof(fname));
 	u32 length = strlen(path);
+	if(length == 0 || length >= sizeof(fname))
+		return -1;
 	strcpy(fname, path);
 
 	int ret, ret_val = -1;
 	u32 i, j;
 
-	if(fname[length-1] > '0' && fname[length-1] < '9')
+	if(fname[length-1] >= '0' && fname[length-1] <= '9')// a split part (.wbf1 - .wbf9) itself
 		return 0;
 	bool isWBFS = strrchr(fname,'.') != NULL && strcasecmp(strrchr(fname,'.'), ".wbfs") == 0;
 
