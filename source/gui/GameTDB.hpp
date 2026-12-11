@@ -137,6 +137,8 @@ private:
 	std::string LangCode;
 	char *GameNodeCache;
 	char GameIDCache[7];
+	char *ResultNode;// backs the string most recently returned by a getter
+	void KeepResultNode(char *data);
 };
 
 #endif

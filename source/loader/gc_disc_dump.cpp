@@ -312,7 +312,7 @@ s32 GCDump::DumpGame()
 		}
 		Asciify2(gc_hdr.title);
 
-		snprintf(folder, sizeof(folder), basedir);
+		snprintf(folder, sizeof(folder), "%s", basedir);
 		fsop_MakeFolder(folder);
 
 		memset(folder, 0, sizeof(folder));

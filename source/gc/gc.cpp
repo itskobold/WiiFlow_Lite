@@ -181,7 +181,7 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 
 	/* CheatPath Setup */
 	if(CheatPath != NULL && (NinCfg.Config & NIN_CFG_CHEATS))
-		snprintf(NinCfg.CheatPath, sizeof(NinCfg.CheatPath), strchr(CheatPath, '/'));
+		snprintf(NinCfg.CheatPath, sizeof(NinCfg.CheatPath), "%s", strchr(CheatPath, '/') ? strchr(CheatPath, '/') : CheatPath);
 	
 	/* GamePath Setup */
 	if(strlen(gamePath) == 2 && strcmp(gamePath, "di") == 0)

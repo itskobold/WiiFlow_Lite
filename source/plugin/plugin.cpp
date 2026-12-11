@@ -477,7 +477,7 @@ string Plugin::GetRomId(char *romPath, u32 Magic, Config &m_crc, const char *dat
 			{
 				infile.open(romPath, ios::binary);
 				infile.seekg(0x0e, ios::beg);
-				infile.read((char*)&buffer, 8);
+				infile.read((char*)&buffer, sizeof(buffer));// zip local header crc32
 				infile.close();
 				strncpy(crc_string, fmt("%08x", (u32)__builtin_bswap32(buffer)), 8);
 				crc_string[8] = '\0';
@@ -528,7 +528,7 @@ string Plugin::GetRomId(char *romPath, u32 Magic, Config &m_crc, const char *dat
 					{
 						infile.open(path, ios::binary);
 						infile.seekg(0x0e, ios::beg);
-						infile.read((char*)&buffer, 8);
+						infile.read((char*)&buffer, sizeof(buffer));// zip local header crc32
 						infile.close();
 						strncpy(crc_string, fmt("%08x", (u32)__builtin_bswap32(buffer)), 8);
 						crc_string[8] = '\0';
@@ -687,23 +687,28 @@ string Plugin::GenerateCoverLink(dir_discHdr gameHeader, const string& constURL,
 		{
 			infile.open(gameHeader.path, ios::binary);
 			infile.seekg(0x0e, ios::beg);
-			infile.read((char*)&buffer, 8);
+			infile.read((char*)&buffer, sizeof(buffer));// zip local header crc32
 			infile.close();
 			strncpy(crc_string, fmt("%08x", (u32)__builtin_bswap32(buffer)), 8);
 		}
 		else if(strstr(gameHeader.path, ".7z") != NULL)
 		{
 			infile.open(gameHeader.path, ios::binary);
+			/* reads stay 8 bytes wide so the scan steps through the file exactly as before,
+			   but only the first 4 bytes go into the u32 */
+			u8 tmp[8];
 			infile.seekg(-8, ios::end);
-			while(infile.tellg())
+			while(infile.good() && infile.tellg() > 0)
 			{
-				infile.read((char*)&buffer, 8);
+				infile.read((char*)tmp, 8);
+				memcpy(&buffer, tmp, sizeof(buffer));
 				if(buffer == 0x00050111)
 					break;
 				infile.seekg(-9, ios::cur);
 			}
 			infile.seekg(-13, ios::cur);
-			infile.read((char*)&buffer, 8);
+			infile.read((char*)tmp, 8);
+			memcpy(&buffer, tmp, sizeof(buffer));
 			infile.close();
 			strncpy(crc_string, fmt("%08x", (u32)__builtin_bswap32(buffer)), 8);
 		}

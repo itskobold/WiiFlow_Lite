@@ -56,12 +56,12 @@ static const ReplaceStruct Replacements[] =
 };
 
 GameTDB::GameTDB()
-	: isLoaded(false), file(0), LangCode("EN"), GameNodeCache(NULL)
+	: isLoaded(false), file(0), LangCode("EN"), GameNodeCache(NULL), ResultNode(NULL)
 {
 }
 
 GameTDB::GameTDB(const char *filepath)
-	: isLoaded(false), file(0), LangCode("EN"), GameNodeCache(NULL)
+	: isLoaded(false), file(0), LangCode("EN"), GameNodeCache(NULL), ResultNode(NULL)
 {
 	OpenFile(filepath);
 }
@@ -101,6 +101,8 @@ void GameTDB::CloseFile()
 	if(GameNodeCache)
 		MEM2_free(GameNodeCache);
 	GameNodeCache = NULL;
+
+	KeepResultNode(NULL);
 
 	if(file)
 		fclose(file);
@@ -253,6 +255,16 @@ char *GameTDB::LoadGameNode(const char *id)
 	return data;
 }
 
+/* The string getters (GetTitle, GetSynopsis, ...) return pointers into the game node
+   they parsed. Keep that node allocated until the next getter call or CloseFile(),
+   instead of freeing it before the caller can read the string. */
+void GameTDB::KeepResultNode(char *data)
+{
+	if(ResultNode != NULL && ResultNode != data)
+		MEM2_free(ResultNode);
+	ResultNode = data;
+}
+
 char *GameTDB::GetGameNode(const char *id)
 {
 	char *data = NULL;
@@ -270,7 +282,7 @@ char *GameTDB::GetGameNode(const char *id)
 		GameNodeCache = LoadGameNode(id);
 		if(GameNodeCache)
 		{
-			snprintf(GameIDCache, sizeof(GameIDCache), id);
+			snprintf(GameIDCache, sizeof(GameIDCache), "%s", id);
 			data = (char*)MEM2_alloc(strlen(GameNodeCache)+1);
 			if(data)
 				strcpy(data, GameNodeCache);
@@ -471,7 +483,7 @@ bool GameTDB::GetTitle(const char *id, const char * &title, bool plugin)
 		title = GetNodeText(language, "<title>", "</title>");
 	}
 	
-	MEM2_free(data);
+	KeepResultNode(data);// the returned string points into data
 
 	if(title == NULL)
 		return false;
@@ -491,7 +503,7 @@ bool GameTDB::GetName(const char *id, const char * &name)
 		return false;
 
 	name = GetNodeText(data, "<game name=\"", "\"");
-	MEM2_free(data);
+	KeepResultNode(data);// the returned string points into data
 
 	if(name == NULL)
 		return false;
@@ -535,7 +547,7 @@ bool GameTDB::GetSynopsis(const char *id, const char * &synopsis)
 		}
 	}
 
-	MEM2_free(data);
+	KeepResultNode(data);// the returned string points into data
 
 	if(synopsis == NULL)
 		return false;
@@ -552,7 +564,7 @@ bool GameTDB::GetRegion(const char *id, const char * &region)
 	if(!data)
 		return false;
 	region = GetNodeText(data, "<region>", "</region>");
-	MEM2_free(data);
+	KeepResultNode(data);// the returned string points into data
 
 	if(region == NULL)
 		return false;
@@ -570,7 +582,7 @@ bool GameTDB::GetDeveloper(const char *id, const char * &dev)
 		return false;
 
 	dev = GetNodeText(data, "<developer>", "</developer>");
-	MEM2_free(data);
+	KeepResultNode(data);// the returned string points into data
 
 	if(dev == NULL)
 		return false;
@@ -588,7 +600,7 @@ bool GameTDB::GetPublisher(const char *id, const char * &pub)
 		return false;
 
 	pub = GetNodeText(data, "<publisher>", "</publisher>");
-	MEM2_free(data);
+	KeepResultNode(data);// the returned string points into data
 
 	if(pub == NULL)
 		return false;
@@ -679,7 +691,7 @@ bool GameTDB::GetGenres(const char *id, const char * &gen)
 
 			gen = GetNodeText(language, "<genre>", "</genre>");
 		}
-		MEM2_free(data);
+		KeepResultNode(data);// the returned string points into data
 
 		if(gen == NULL)
 			return false;
@@ -694,7 +706,7 @@ bool GameTDB::GetGenres(const char *id, const char * &gen)
 		return false;
 
 	gen = GetNodeText(data, "<genre>", "</genre>");
-	MEM2_free(data);
+	KeepResultNode(data);// the returned string points into data
 
 	if(gen == NULL)
 		return false;
@@ -770,7 +782,7 @@ bool GameTDB::GetRatingValue(const char *id, const char * &rating_value)
 	}
 
 	rating_value = GetNodeText(rating_text, "value=\"", "\"");
-	MEM2_free(data);
+	KeepResultNode(data);// the returned string points into data
 
 	if(rating_value == NULL)
 		return false;

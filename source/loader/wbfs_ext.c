@@ -183,7 +183,8 @@ s32 WBFS_Ext_AddGame(progress_callback_t spinner, void *spinner_data)
 	memset(gamepath, 0, MAX_FAT_PATH);
 
 	Disc_ReadHeader(&header);
-	asprintf(&cleantitle, header.title);
+	if(asprintf(&cleantitle, "%.64s", header.title) < 0)
+		return -1;
 	for(cp = strpbrk(cleantitle, illegal); cp; cp = strpbrk(cp, illegal))
 		*cp = '_';
 	memcpy(folder, fmt(wii_games_dir, wbfs_fs_drive), sizeof(folder));

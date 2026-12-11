@@ -40,15 +40,17 @@ int main(int argc, char **argv)
 		gprintf(" \nWelcome to %s %s!\nThis is the debug output.\n", APP_NAME, APP_VERSION);
 	#endif
 
-	char gameid[6];
+	char gameid[7];// 6-char ID + NUL
 	memset(&gameid, 0, sizeof(gameid));
 	bool wait_loop = false;
 	char wait_dir[256];
 	memset(&wait_dir, 0, sizeof(wait_dir));
 
-	for(u8 i = 0; i < argc; i++)
+	for(int i = 0; argv != NULL && i < argc; i++)
 	{
-		if(argv[i] != NULL && strcasestr(argv[i], "ios=") != NULL && strlen(argv[i]) > 4)
+		if(argv[i] == NULL)
+			continue;
+		if(strcasestr(argv[i], "ios=") != NULL && strlen(argv[i]) > 4)
 		{
 			while(argv[i][0] && !isdigit(argv[i][0]))
 				argv[i]++;
@@ -65,7 +67,7 @@ int main(int argc, char **argv)
 		else if(strlen(argv[i]) == 6 || strlen(argv[i]) == 4)
 		{
 			strcpy(gameid, argv[i]);
-			for(u8 j = 0; j < strlen(gameid) - 1; j++)
+			for(u8 j = 0; j < strlen(gameid); j++)
 			{
 				if(!isalnum(gameid[j]))
 				{
