@@ -2352,7 +2352,17 @@ void CMenu::_initCF(void)
 		u32 sourceNumber = 0;
 		if(m_current_view == COVERFLOW_PLUGIN && !m_sourceflow)
 		{
-			if(!m_plugin.GetEnabledStatus(m_cfg.getString(PLUGIN_DOMAIN, "cur_magic", "00000000").c_str()))
+			/* the last item may be a VC title listed with its plugin; keep its channel magic then */
+			string curMagic = m_cfg.getString(PLUGIN_DOMAIN, "cur_magic", "00000000");
+			bool listedChannel = false;
+			if(strncasecmp(curMagic.c_str(), NAND_PMAGIC, 8) == 0 || strncasecmp(curMagic.c_str(), ENAND_PMAGIC, 8) == 0)
+			{
+				u8 chanType = strncasecmp(curMagic.c_str(), NAND_PMAGIC, 8) == 0 ? TYPE_CHANNEL : TYPE_EMUCHANNEL;
+				string curId = m_cfg.getString("plugin_item", curMagic, "");
+				for(vector<dir_discHdr>::iterator itr = m_gameList.begin(); itr != m_gameList.end() && !listedChannel; ++itr)
+					listedChannel = itr->type == chanType && strcmp(itr->id, curId.c_str()) == 0;
+			}
+			if(!listedChannel && !m_plugin.GetEnabledStatus(curMagic.c_str()))
 			{
 				for(u8 i = 0; m_plugin.PluginExist(i); ++i)
 				{
@@ -2523,13 +2533,91 @@ bool CMenu::_loadGamecubeList()
 	return true;
 }
 
-bool CMenu::_loadChannelList(void)
+/* Platform name (as in platform.ini [PLUGINS], merged through [COMBINED]) of a plugin magic,
+   or "" if unknown */
+string CMenu::_pluginPlatform(u32 magic)
+{
+	if(!m_platform.loaded())
+		return "";
+	string name = m_platform.getString("PLUGINS", sfmt("%08x", magic), "");
+	if(name.empty())
+		return name;
+	string combined = m_platform.getString("COMBINED", name, "");
+	return combined.empty() ? name : combined;
+}
+
+/* A Virtual Console title's ID starts with a letter for the console it emulates. Returns that
+   console's platform.ini name, or NULL for WiiWare, system channels and everything else, and
+   for every channel when [CHANNELS] vc_with_plugins is off. */
+const char *CMenu::_vcPlatform(const dir_discHdr *hdr)
+{
+	if(!m_cfg.getBool(CHANNEL_DOMAIN, "vc_with_plugins", true))
+		return NULL;
+	switch(hdr->id[0])
+	{
+		case 'N': return "N64";
+		case 'F': return "NES";
+		case 'J': return "SUPERNES";
+		case 'M': return "MEGADRIVE";
+		case 'L': return "MASTERSYSTEM";
+		case 'P': return "PCENGINE";
+		case 'Q': return "PCENGINECD";
+		case 'C': return "C64";
+	}
+	return NULL;
+}
+
+static bool platformInList(const char *platform, const vector<string> &list)
+{
+	for(vector<string>::const_iterator itr = list.begin(); itr != list.end(); ++itr)
+		if(strcasecmp(itr->c_str(), platform) == 0)
+			return true;
+	return false;
+}
+
+/* "vc" in the magic list of a source=plugin button stands for the VC titles of consoles that
+   have no plugin; true if a visible button of the current source menu has it */
+bool CMenu::_otherVcButton(void)
+{
+	if(!m_use_source)
+		return false;
+	for(int b = 0; b <= m_max_source_btn; b++)
+	{
+		string domain = sfmt("BUTTON_%i", b);
+		if(m_source.getString(domain, "source", "") != "plugin" || m_source.getBool(domain, "hidden", false))
+			continue;
+		vector<string> magics = stringToVector(m_source.getString(domain, "magic", ""), ',');
+		for(vector<string>::iterator itr = magics.begin(); itr != magics.end(); ++itr)
+			if(*itr == OTHER_VC_MAGIC)
+				return true;
+	}
+	return false;
+}
+
+/* Virtual Console titles are listed with the plugin (emulator) games of their console when a
+   plugin for it is installed, and those of other consoles with the source button that has "vc"
+   in its magic list, if there is one; otherwise they stay with the channels.
+   vcPlatforms == NULL: the channels list: every channel but those VC titles.
+   vcPlatforms != NULL: the VC titles of those platforms, those of consoles without a plugin if
+   otherVC is set, and every channel that is not a VC title if nonVC is set. */
+bool CMenu::_loadChannelList(bool nonVC, const vector<string> *vcPlatforms, bool otherVC)
 {
 	u8 chantypes = m_cfg.getUInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
 	if(chantypes < CHANNELS_REAL || chantypes > CHANNELS_BOTH)
 	{
 		m_cfg.setUInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
 		chantypes = CHANNELS_REAL;
+	}
+	VcFilter filter;
+	filter.nonVC = nonVC;
+	filter.enabled = vcPlatforms;
+	filter.otherVcBtn = _otherVcButton();
+	filter.otherVC = otherVC && filter.otherVcBtn;
+	for(u8 i = 0; m_plugin.PluginExist(i); ++i)
+	{
+		string platform = _pluginPlatform(m_plugin.GetPluginMagic(i));
+		if(!platform.empty())
+			filter.installed.push_back(platform);
 	}
 	bool updateCache = m_cfg.getBool(CHANNEL_DOMAIN, "update_cache");
 	m_cfg.remove(CHANNEL_DOMAIN, "update_cache");
@@ -2541,8 +2629,7 @@ bool CMenu::_loadChannelList(void)
 		if(updateCache)
 			cacheCovers = true;// real nand channels list is not cached but covers may still need to be updated
 		m_cacheList.CreateList(COVERFLOW_CHANNEL, std::string(), NullVector, std::string(), false);
-		for(vector<dir_discHdr>::iterator tmp_itr = m_cacheList.begin(); tmp_itr != m_cacheList.end(); tmp_itr++)
-			m_gameList.push_back(*tmp_itr);
+		_addChannels(filter);
 	}
 	if(chantypes & CHANNELS_EMU)
 	{
@@ -2555,8 +2642,7 @@ bool CMenu::_loadChannelList(void)
 			string cacheDir = fmt("%s/%s_channels.db", m_listCacheDir.c_str(), DeviceName[currentPartition]);
 			bool preCachedList = fsop_FileExist(cacheDir.c_str());
 			m_cacheList.CreateList(COVERFLOW_CHANNEL, std::string(), NullVector, cacheDir, updateCache);
-			for(vector<dir_discHdr>::iterator tmp_itr = m_cacheList.begin(); tmp_itr != m_cacheList.end(); tmp_itr++)
-				m_gameList.push_back(*tmp_itr);
+			_addChannels(filter);
 			if(updateCache || (!preCachedList && fsop_FileExist(cacheDir.c_str())))
 				cacheCovers = true;
 		}
@@ -2564,15 +2650,41 @@ bool CMenu::_loadChannelList(void)
 	return true;
 }
 
+/* Adds the channels in m_cacheList that pass the filter (see _loadChannelList) to the game list */
+void CMenu::_addChannels(const VcFilter &filter)
+{
+	for(vector<dir_discHdr>::iterator tmp_itr = m_cacheList.begin(); tmp_itr != m_cacheList.end(); tmp_itr++)
+	{
+		const char *vcPlatform = _vcPlatform(&(*tmp_itr));
+		bool add;
+		if(vcPlatform == NULL)
+			add = filter.nonVC;
+		else
+		{
+			bool hasPlugin = platformInList(vcPlatform, filter.installed);
+			if(filter.enabled == NULL)// channels list
+				add = !hasPlugin && !filter.otherVcBtn;
+			else
+				add = platformInList(vcPlatform, *filter.enabled) || (filter.otherVC && !hasPlugin);
+		}
+		if(add)
+			m_gameList.push_back(*tmp_itr);
+	}
+}
+
 bool CMenu::_loadPluginList()
 {
 	bool updateCache = m_cfg.getBool(PLUGIN_DOMAIN, "update_cache");
 	gprintf("Adding plugins list\n");
 	bool channels_done = false;
+	vector<string> vcPlatforms;// platforms of the enabled plugins, to list their VC titles with them
 	for(u8 i = 0; m_plugin.PluginExist(i); ++i)
 	{
 		if(!m_plugin.GetEnabledStatus(i))
 			continue;
+		string platform = _pluginPlatform(m_plugin.GetPluginMagic(i));
+		if(!platform.empty())
+			vcPlatforms.push_back(platform);
 		int romsPartition = m_plugin.GetRomPartition(i);
 		if(romsPartition < 0)
 			romsPartition = m_cfg.getInt(PLUGIN_DOMAIN, "partition", 0);
@@ -2664,6 +2776,13 @@ bool CMenu::_loadPluginList()
 				cacheCovers = true;
 			scummvm.unload();
 		}
+	}
+	bool otherVC = m_cfg.getBool(PLUGIN_DOMAIN, "other_vc", false);
+	if((!vcPlatforms.empty() || otherVC) && m_cfg.getBool(CHANNEL_DOMAIN, "vc_with_plugins", true))
+	{
+		if(updateCache && !channels_done)
+			m_cfg.setBool(CHANNEL_DOMAIN, "update_cache", true);
+		_loadChannelList(false, &vcPlatforms, otherVC);
 	}
 	m_cfg.remove(PLUGIN_DOMAIN, "update_cache");
 	return true;

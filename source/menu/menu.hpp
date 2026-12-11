@@ -950,8 +950,20 @@ private:
 	bool _loadList(void);
 	bool _loadWiiList(void);
 	bool _loadGamecubeList(void);
-	bool _loadChannelList(void);
+	struct VcFilter
+	{
+		bool nonVC;// add channels that are not VC titles
+		const vector<string> *enabled;// NULL for the channels list, else platforms of the enabled plugins
+		vector<string> installed;// platforms of all plugins
+		bool otherVcBtn;// a source button lists the VC titles of consoles without a plugin
+		bool otherVC;// add those titles
+	};
+	bool _loadChannelList(bool nonVC = true, const vector<string> *vcPlatforms = NULL, bool otherVC = false);
 	bool _loadPluginList(void);
+	string _pluginPlatform(u32 magic);
+	const char *_vcPlatform(const dir_discHdr *hdr);
+	bool _otherVcButton(void);
+	void _addChannels(const VcFilter &filter);
 	bool _loadHomebrewList(const char *HB_Dir);
 	void _initCF(void);
 	

@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include "menu.hpp"
 
 // Source menu
@@ -103,6 +104,7 @@ void CMenu::_sourceFlow()
 	{
 		magicNums.clear();
 		magicNums = m_source.getStrings(btn_selected, "magic", ',');
+		m_cfg.setBool(PLUGIN_DOMAIN, "other_vc", std::find(magicNums.begin(), magicNums.end(), OTHER_VC_MAGIC) != magicNums.end());
 		if(magicNums.size() > 0)
 		{
 			for(u8 pos = 0; m_plugin.PluginExist(pos); pos++)
@@ -577,6 +579,7 @@ bool CMenu::_Source()
 				{
 					magicNums.clear();
 					magicNums = m_source.getStrings(btn_selected, "magic", ',');
+					m_cfg.setBool(PLUGIN_DOMAIN, "other_vc", std::find(magicNums.begin(), magicNums.end(), OTHER_VC_MAGIC) != magicNums.end());
 					if(magicNums.size() > 0)
 					{
 						for(u8 pos = 0; m_plugin.PluginExist(pos); pos++)

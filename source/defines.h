@@ -29,6 +29,8 @@
 #define ENAND_PMAGIC			"454E414E"
 #define	NAND_PMAGIC				"4E414E44"
 #define	HB_PMAGIC				"48425257"
+/* in a source=plugin button's magic list: the VC titles of consoles that have no plugin */
+#define	OTHER_VC_MAGIC			"vc"
 
 #define DEVELOPERS				"Fledge68"
 #define PAST_DEVELOPERS			"FIX94, OverjoY, Hibernatus, Narolez, Hulk, Miigotu, r-win"
