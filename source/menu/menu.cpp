@@ -2905,10 +2905,14 @@ retry:
 			{
 				const u8 *font_file = u8_get_file_by_index(u8_font_archive, 1, &size); // There is only one file in that app
 				//gprintf("Extracted font: %d\n", size);
-				m_base_font = (u8*)MEM1_lo_alloc(size);
-				memcpy(m_base_font, font_file, size);
-				DCFlushRange(m_base_font, size);
-				m_base_font_size = size;
+				/* the three system fonts nearly fill the low MEM1 pool: fall back to MEM2 */
+				m_base_font = (u8*)MEM1_lo_or_MEM2_alloc(size);
+				if(m_base_font != NULL)
+				{
+					memcpy(m_base_font, font_file, size);
+					DCFlushRange(m_base_font, size);
+					m_base_font_size = size;
+				}
 				MEM2_free(u8_font_archive);
 			}
 		}
@@ -2919,14 +2923,20 @@ retry:
 			if(u8_font_archive != NULL)
 			{
 				const u8 *font_file1 = u8_get_file(u8_font_archive, "wbf1.brfna", &size);
-				m_wbf1_font = (u8*)MEM1_lo_alloc(size);
-				memcpy(m_wbf1_font, font_file1, size);
-				DCFlushRange(m_wbf1_font, size);
+				m_wbf1_font = (u8*)MEM1_lo_or_MEM2_alloc(size);
+				if(m_wbf1_font != NULL)
+				{
+					memcpy(m_wbf1_font, font_file1, size);
+					DCFlushRange(m_wbf1_font, size);
+				}
 	
 				const u8 *font_file2 = u8_get_file(u8_font_archive, "wbf2.brfna", &size);
-				m_wbf2_font = (u8*)MEM1_lo_alloc(size);
-				memcpy(m_wbf2_font, font_file2, size);
-				DCFlushRange(m_wbf2_font, size);
+				m_wbf2_font = (u8*)MEM1_lo_or_MEM2_alloc(size);
+				if(m_wbf2_font != NULL)
+				{
+					memcpy(m_wbf2_font, font_file2, size);
+					DCFlushRange(m_wbf2_font, size);
+				}
 
 				MEM2_free(u8_font_archive);
 			}
@@ -2942,12 +2952,12 @@ retry:
 
 void CMenu::_cleanupDefaultFont()
 {
-	MEM1_lo_free(m_base_font);
+	MEM1_lo_or_MEM2_free(m_base_font);
 	m_base_font = NULL;
 	m_base_font_size = 0;
-	MEM1_lo_free(m_wbf1_font);
+	MEM1_lo_or_MEM2_free(m_wbf1_font);
 	m_wbf1_font = NULL;
-	MEM1_lo_free(m_wbf2_font);
+	MEM1_lo_or_MEM2_free(m_wbf2_font);
 	m_wbf2_font = NULL;
 }
 

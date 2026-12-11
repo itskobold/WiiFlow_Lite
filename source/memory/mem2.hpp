@@ -12,6 +12,9 @@ void MEM_init();
 void *MEM1_lo_alloc(unsigned int s);
 void MEM1_lo_free(void *p);
 unsigned int MEM1_lo_freesize();
+/* the low MEM1 pool, or MEM2 when it has no room; free with MEM1_lo_or_MEM2_free */
+void *MEM1_lo_or_MEM2_alloc(unsigned int s);
+void MEM1_lo_or_MEM2_free(void *p);
 
 void *MEM1_alloc(unsigned int s);
 void *MEM1_memalign(unsigned int a, unsigned int s);

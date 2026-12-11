@@ -17,7 +17,7 @@ u32 MALLOC_MEM2 = 0;
 
 // size = 6,405,888
 u8 *MEM1_lo_start = (u8*)0x80004000;// 2,147,500,032
-u8 *MEM1_lo_end = (u8*)0x8061ff00;// 2,153,905,920
+u8 *MEM1_lo_end = (u8*)0x805fff00;// just below .init (0x80600000, Makefile.main)
 u8 *MEM1_lo_list = (u8*)0x90080800;// list start = 2,416,445,440
 
 // size = 4,194,048
@@ -71,6 +71,22 @@ void MEM1_lo_free(void *p)
 unsigned int MEM1_lo_freesize()
 {
 	return g_mem1lo.FreeSize();
+}
+
+void *MEM1_lo_or_MEM2_alloc(unsigned int s)
+{
+	void *p = g_mem1lo.Alloc(s);
+	return p != NULL ? p : MEM2_alloc(s);
+}
+
+void MEM1_lo_or_MEM2_free(void *p)
+{
+	if(!p)
+		return;
+	if((u8*)p >= MEM1_lo_start && (u8*)p < MEM1_lo_end)
+		g_mem1lo.Free(p);
+	else
+		MEM2_free(p);
 }
 
 
