@@ -28,6 +28,8 @@
 #include "network/proxysettings.h"
 
 // Sounds
+extern const u8 wiiflow_lite_defaults_txt[];
+extern const u32 wiiflow_lite_defaults_txt_size;
 extern const u8 click_wav[];
 extern const u32 click_wav_size;
 extern const u8 hover_wav[];
@@ -131,7 +133,10 @@ bool CMenu::init(bool usb_mounted)
 	gprintf("Data Directory: %s\n", m_dataDir.c_str());
 	
 	/* Load/Create wiiflow.ini so we can get settings to start Gecko and Network */
-	m_cfg.load(fmt("%s/" CFG_FILENAME, m_appDir.c_str()));
+	string cfgPath = fmt("%s/" CFG_FILENAME, m_appDir.c_str());
+	if(!fsop_FileExist(cfgPath.c_str()))// no settings yet - start from the built-in defaults
+		fsop_WriteFile(cfgPath.c_str(), wiiflow_lite_defaults_txt, wiiflow_lite_defaults_txt_size);
+	m_cfg.load(cfgPath.c_str());
 	
 	/* ------------------------------------------------------*/
 	/* setup debugging stuff after loading wiiflow.ini */
