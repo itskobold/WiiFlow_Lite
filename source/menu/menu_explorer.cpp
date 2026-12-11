@@ -110,6 +110,10 @@ void CMenu::_Explorer(void)
 			memset(folderPath, 0, MAX_FAT_PATH);
 			_refreshExplorer();
 		}
+		else if(BTN_UP_PRESSED)// d-pad selection (this loop had none, so only the pointer could reach Set, Back and the entries)
+			m_btnMgr.up();
+		else if(BTN_DOWN_PRESSED)
+			m_btnMgr.down();
 		else if(BTN_PLUS_PRESSED || BTN_RIGHT_PRESSED)
 		{
 			_refreshExplorer(1);
