@@ -2352,17 +2352,24 @@ void CMenu::_initCF(void)
 		u32 sourceNumber = 0;
 		if(m_current_view == COVERFLOW_PLUGIN && !m_sourceflow)
 		{
-			/* the last item may be a VC title listed with its plugin; keep its channel magic then */
+			/* the last item may be a VC title or an app listed in a plugin view; keep its magic then */
 			string curMagic = m_cfg.getString(PLUGIN_DOMAIN, "cur_magic", "00000000");
-			bool listedChannel = false;
-			if(strncasecmp(curMagic.c_str(), NAND_PMAGIC, 8) == 0 || strncasecmp(curMagic.c_str(), ENAND_PMAGIC, 8) == 0)
+			bool listedItem = false;
+			u8 itemType = TYPE_PLUGIN;
+			if(strncasecmp(curMagic.c_str(), NAND_PMAGIC, 8) == 0)
+				itemType = TYPE_CHANNEL;
+			else if(strncasecmp(curMagic.c_str(), ENAND_PMAGIC, 8) == 0)
+				itemType = TYPE_EMUCHANNEL;
+			else if(strncasecmp(curMagic.c_str(), HB_PMAGIC, 8) == 0)
+				itemType = TYPE_HOMEBREW;
+			if(itemType != TYPE_PLUGIN)
 			{
-				u8 chanType = strncasecmp(curMagic.c_str(), NAND_PMAGIC, 8) == 0 ? TYPE_CHANNEL : TYPE_EMUCHANNEL;
-				string curId = m_cfg.getString("plugin_item", curMagic, "");
-				for(vector<dir_discHdr>::iterator itr = m_gameList.begin(); itr != m_gameList.end() && !listedChannel; ++itr)
-					listedChannel = itr->type == chanType && strcmp(itr->id, curId.c_str()) == 0;
+				string curItem = m_cfg.getString("plugin_item", curMagic, "");
+				for(vector<dir_discHdr>::iterator itr = m_gameList.begin(); itr != m_gameList.end() && !listedItem; ++itr)
+					listedItem = itr->type == itemType &&
+						strcmp(itemType == TYPE_HOMEBREW ? CoverFlow.getFilenameId(&(*itr)) : itr->id, curItem.c_str()) == 0;
 			}
-			if(!listedChannel && !m_plugin.GetEnabledStatus(curMagic.c_str()))
+			if(!listedItem && !m_plugin.GetEnabledStatus(curMagic.c_str()))
 			{
 				for(u8 i = 0; m_plugin.PluginExist(i); ++i)
 				{
@@ -2567,7 +2574,7 @@ const char *CMenu::_vcPlatform(const dir_discHdr *hdr)
 	return NULL;
 }
 
-static bool platformInList(const char *platform, const vector<string> &list)
+static bool nameInList(const char *platform, const vector<string> &list)
 {
 	for(vector<string>::const_iterator itr = list.begin(); itr != list.end(); ++itr)
 		if(strcasecmp(itr->c_str(), platform) == 0)
@@ -2661,11 +2668,11 @@ void CMenu::_addChannels(const VcFilter &filter)
 			add = filter.nonVC;
 		else
 		{
-			bool hasPlugin = platformInList(vcPlatform, filter.installed);
+			bool hasPlugin = nameInList(vcPlatform, filter.installed);
 			if(filter.enabled == NULL)// channels list
 				add = !hasPlugin && !filter.otherVcBtn;
 			else
-				add = platformInList(vcPlatform, *filter.enabled) || (filter.otherVC && !hasPlugin);
+				add = nameInList(vcPlatform, *filter.enabled) || (filter.otherVC && !hasPlugin);
 		}
 		if(add)
 			m_gameList.push_back(*tmp_itr);
@@ -2699,7 +2706,19 @@ bool CMenu::_loadPluginList()
 			{
 				if(updateCache)
 					m_cfg.setBool(HOMEBREW_DOMAIN, "update_cache", true);
+				size_t firstApp = m_gameList.size();
 				_loadHomebrewList(romDir);
+				/* appfolders= in the plugin ini: list only those apps */
+				const vector<string> &appFolders = m_plugin.GetAppFolders(i);
+				if(!appFolders.empty())
+				{
+					for(size_t a = m_gameList.size(); a-- > firstApp;)
+					{
+						const char *folder = strrchr(m_gameList[a].path, '/');
+						if(folder == NULL || !nameInList(folder + 1, appFolders))
+							m_gameList.erase(m_gameList.begin() + a);
+					}
+				}
 			}
 			else if(strncasecmp(m_plugin.PluginMagicWord, GC_PMAGIC, 8) == 0)//NGCM
 			{

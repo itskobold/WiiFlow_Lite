@@ -93,6 +93,7 @@ void Plugin::AddPlugin(Config &plugin, const string &iniPath)
 	NewPlugin.fileTypes = plugin.getString(PLUGIN, "fileTypes");
 	NewPlugin.Args = plugin.getStrings(PLUGIN, "arguments", '|');
 	NewPlugin.boxMode = plugin.getInt(PLUGIN, "boxmode", -1);
+	NewPlugin.appFolders = stringToVector(plugin.getString(PLUGIN, "appfolders", ""), '|');
 	NewPlugin.state = false;
 	string PluginName = plugin.getString(PLUGIN, "displayname");
 	if(PluginName.size() < 2)
@@ -215,6 +216,14 @@ s8 Plugin::GetBoxMode(u8 pos)
 	if(pos < Plugins.size())
 		return Plugins[pos].boxMode;
 	return -1;
+}
+
+const vector<string> &Plugin::GetAppFolders(u8 pos)
+{
+	static const vector<string> none;
+	if(pos < Plugins.size())
+		return Plugins[pos].appFolders;
+	return none;
 }
 
 wstringEx Plugin::GetPluginName(u8 pos)
