@@ -32,6 +32,7 @@ SOURCES		:=	source \
 				source/libwbfs \
 				source/list \
 				source/loader \
+				source/lwbt \
 				source/memory \
 				source/menu \
 				source/music \
@@ -168,6 +169,11 @@ DEPENDS	:=	$(OFILES:.o=.d)
 #---------------------------------------------------------------------------------
 $(OUTPUT).dol: $(OUTPUT).elf
 $(OUTPUT).elf: $(OFILES)
+
+# Patched libogc lwbt/l2cap.c (see source/lwbt/l2cap.c): built with libogc's own flags
+# for lwbt, and with the libogc include dirs its headers expect for "bd_addr.h",
+# "asm.h" and "processor.h".
+l2cap.o: CFLAGS += -fno-strict-aliasing -Wno-unused-parameter -I$(LIBOGC_INC)/bte -I$(LIBOGC_INC)/ogc/machine
 
 #---------------------------------------------------------------------------------
 # This rule links in binary data with .ttf, .png, and .mp3 extensions
