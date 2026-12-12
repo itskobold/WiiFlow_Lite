@@ -2416,6 +2416,7 @@ bool CMenu::_loadList(void)
 	m_gameList.clear();
 	vector<dir_discHdr>().swap(m_gameList);
 	m_riivMods.clear();
+	m_gameApps.clear();
 	NANDemuView = false;
 	
 	if(m_sourceflow)
@@ -2485,6 +2486,7 @@ bool CMenu::_loadWiiList(void)
 			cacheCovers = true;
 	}
 	_addRiivolutionMods(firstGame);
+	_addGameApps(firstGame);
 	return true;
 }
 
@@ -3075,10 +3077,13 @@ const char *CMenu::getBlankCoverPath(const dir_discHdr *element)
 
 /* Name of the entry's cover art and its wfc cache file: the game ID, the file
    or folder name for plugins and homebrew, "<ID6>_<xml name>" for a
-   Riivolution mod that has art of its own (menu_riivolution.cpp) */
+   Riivolution mod that has art of its own (menu_riivolution.cpp), "<ID6>_<app folder>"
+   for a game app that has (menu_game_apps.cpp) */
 const char *CMenu::getCoverName(const dir_discHdr *element)
 {
 	const char *mod = _riivCoverName(element);
+	if(mod == NULL)
+		mod = _gameAppCoverName(element);
 	return mod != NULL ? mod : CoverFlow.getFilenameId(element);
 }
 

@@ -985,6 +985,19 @@ private:
 	void _configRiivMod(const dir_discHdr *hdr);
 	bool _riivModReady(const dir_discHdr *hdr, string *boot);
 	void _launchRiivolutionMod(dir_discHdr *hdr);
+	/* Homebrew apps that play a Wii game, listed with it (menu_game_apps.cpp) */
+	struct GameAppEntry
+	{
+		string folder;// in apps/
+		string id;// game ID (or its start) the app plays
+		string title;
+	};
+	vector<GameAppEntry> m_gameApps;
+	void _addGameApps(size_t firstGame);
+	const GameAppEntry *_gameApp(const dir_discHdr *hdr);
+	const char *_gameAppCoverName(const dir_discHdr *hdr);
+	bool _gameAppReady(const dir_discHdr *hdr, string *boot);
+	void _launchGameApp(dir_discHdr *hdr);
 	bool _loadHomebrewList(const char *HB_Dir);
 	void _initCF(void);
 	

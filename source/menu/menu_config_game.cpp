@@ -478,6 +478,11 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 		m_gcfg2.save(true);
 		return;
 	}
+	if(_gameApp(hdr) != NULL)// starts a homebrew app: the game's loader settings don't apply
+	{
+		_error(_t("errgapp2", L"This starts a homebrew app, which has no settings here."));
+		return;
+	}
 	string adultDomain;
 	if(hdr->type == TYPE_PLUGIN)
 		adultDomain = "ADULTONLY_PLUGINS";

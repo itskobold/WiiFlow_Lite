@@ -436,7 +436,7 @@ bool CMenu::_wbfsOp(CMenu::WBFS_OP op)
 							//delete cached wfc but not cover png
 							fsop_deleteFile(fmt("%s/%s/%s.wfc", m_cacheDir.c_str(), coverFolder, gameNameOrID));
 						}
-						else if(_riivMod(CF_Hdr) != NULL)// never delete the game a mod entry points at
+						else if(_riivMod(CF_Hdr) != NULL || _gameApp(CF_Hdr) != NULL)// never delete the game a mod or app entry points at
 						{
 							done = true;
 							out = true;

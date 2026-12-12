@@ -383,6 +383,8 @@ void CMenu::_game(bool launch)
 					_error(_t("errgame17", L"Can not delete real NAND Channels!"));
 				else if(_riivMod(hdr) != NULL)// the entry shares the game's file
 					_error(_t("errriiv5", L"This is a Riivolution mod of a game. Delete its XML to remove it."));
+				else if(_gameApp(hdr) != NULL)
+					_error(_t("errgapp3", L"This starts a homebrew app. Remove it from game_apps in wiiflow_lite.ini."));
 				else if(hdr->type == TYPE_HOMEBREW)
 				{
 					bool smallBox = m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false);

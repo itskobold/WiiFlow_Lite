@@ -54,6 +54,8 @@ enum
 #define NoGameID(x)			(x == TYPE_PLUGIN || x == TYPE_HOMEBREW || x == TYPE_SOURCE)
 /* settings[0] of a TYPE_WII_GAME entry that is a Riivolution mod of that game (menu_riivolution.cpp) */
 #define RIIV_MOD_MAGIC		0x52494956 /* 'RIIV' */
+/* settings[0] of a TYPE_WII_GAME entry that starts a homebrew app playing that game (menu_game_apps.cpp) */
+#define GAME_APP_MAGIC		0x47415050 /* 'GAPP' */
 
 enum
 {

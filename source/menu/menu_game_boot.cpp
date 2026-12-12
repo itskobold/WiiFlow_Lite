@@ -107,6 +107,8 @@ void CMenu::_launch(const dir_discHdr *hdr)
 	/* a Riivolution mod that can't start: say why while the menus are still there */
 	if(_riivMod(hdr) != NULL && !_riivModReady(hdr, NULL))
 		return;
+	if(_gameApp(hdr) != NULL && !_gameAppReady(hdr, NULL))
+		return;
 
 	dir_discHdr launchHdr;
 	memcpy(&launchHdr, hdr, sizeof(dir_discHdr));
@@ -141,8 +143,8 @@ void CMenu::_launch(const dir_discHdr *hdr)
 	}
 
 	/* Get Banner Title for Playlog */
-	/* (not for a Riivolution mod: it starts as homebrew, which deletes the play log again) */
-	if((launchHdr.type == TYPE_WII_GAME && _riivMod(&launchHdr) == NULL) || launchHdr.type == TYPE_CHANNEL || launchHdr.type == TYPE_EMUCHANNEL)
+	/* (not for a Riivolution mod or game app: they start as homebrew, which deletes the play log again) */
+	if((launchHdr.type == TYPE_WII_GAME && _riivMod(&launchHdr) == NULL && _gameApp(&launchHdr) == NULL) || launchHdr.type == TYPE_CHANNEL || launchHdr.type == TYPE_EMUCHANNEL)
 	{
 		NANDemuView = launchHdr.type == TYPE_EMUCHANNEL;
 		CurrentBanner.ClearBanner();
@@ -171,6 +173,8 @@ void CMenu::_launch(const dir_discHdr *hdr)
 	/* Lets boot that shit */
 	if(_riivMod(&launchHdr) != NULL)
 		_launchRiivolutionMod(&launchHdr);
+	else if(_gameApp(&launchHdr) != NULL)
+		_launchGameApp(&launchHdr);
 	else if(launchHdr.type == TYPE_WII_GAME)
 		_launchWii(&launchHdr, false);
 	else if(launchHdr.type == TYPE_GC_GAME)
