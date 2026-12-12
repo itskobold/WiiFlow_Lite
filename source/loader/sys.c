@@ -16,6 +16,7 @@
 #include "sicksaxis-wrapper/sicksaxis-wrapper.h"
 #include "wiiuse/wpad.h"
 #include "wupc/wupc.h"
+#include "ds4/ds4.h"
 
 /* Variables */
 bool reset = false;
@@ -37,6 +38,7 @@ void Open_Inputs(void)
 	PAD_Init();
 	WUPC_Init();
 	WPAD_Init();
+	DS4_Init();// after WPAD_Init(): needs Bluetooth running
 	DS3_Init();
 	
 	/* Set wiimote power button callback */
@@ -47,6 +49,7 @@ void Open_Inputs(void)
 
 void Close_Inputs(void)
 {
+	DS4_Shutdown();
 	WUPC_Shutdown();
 
 	/* Disconnect Wiimotes */

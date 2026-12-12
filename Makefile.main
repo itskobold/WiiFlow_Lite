@@ -23,6 +23,7 @@ SOURCES		:=	source \
 				source/cheats \
 				source/config \
 				source/devicemounter \
+				source/ds4 \
 				source/fileOps \
 				source/gc \
 				source/gecko \
@@ -174,6 +175,8 @@ $(OUTPUT).elf: $(OFILES)
 # for lwbt, and with the libogc include dirs its headers expect for "bd_addr.h",
 # "asm.h" and "processor.h".
 l2cap.o: CFLAGS += -fno-strict-aliasing -Wno-unused-parameter -I$(LIBOGC_INC)/bte -I$(LIBOGC_INC)/ogc/machine
+# DS4 support (source/ds4) uses the lwbt headers too
+ds4.o: CFLAGS += -fno-strict-aliasing -I$(LIBOGC_INC)/bte -I$(LIBOGC_INC)/ogc/machine
 
 #---------------------------------------------------------------------------------
 # This rule links in binary data with .ttf, .png, and .mp3 extensions

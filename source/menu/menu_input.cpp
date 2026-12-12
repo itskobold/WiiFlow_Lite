@@ -2,8 +2,16 @@
 #include <ogc/lwp_watchdog.h>
 
 #include "menu.hpp"
+#include "ds4/ds4.h"
 
 static const u32 g_repeatDelay = 25;
+
+/* Wii U Pro and DS4 sticks use the same scale: use whichever is pushed further */
+static s16 pickStick(s16 a, s16 b) { return abs(a) >= abs(b) ? a : b; }
+static s16 ext_lStickX(int chan) { return pickStick(WUPC_lStickX(chan), DS4_lStickX(chan)); }
+static s16 ext_lStickY(int chan) { return pickStick(WUPC_lStickY(chan), DS4_lStickY(chan)); }
+static s16 ext_rStickX(int chan) { return pickStick(WUPC_rStickX(chan), DS4_rStickX(chan)); }
+static s16 ext_rStickY(int chan) { return pickStick(WUPC_rStickY(chan), DS4_rStickY(chan)); }
 
 void CMenu::SetupInput(bool reset_pos)
 {
@@ -61,6 +69,7 @@ void CMenu::ScanInput()
 	m_show_zone_next = false;
 
 	WUPC_UpdateButtonStats();
+	DS4_ScanPads();
 	WPAD_ScanPads();
 	Sys_RefreshWiimoteIR();// pointer fix for remotes without an attachment
 	PAD_ScanPads();
@@ -161,7 +170,7 @@ void CMenu::ButtonsPressed()
 	{
 		wii_btnsPressed[chan] = WPAD_ButtonsDown(chan);
 		gc_btnsPressed |= PAD_ButtonsDown(chan);
-		wupc_btnsPressed[chan] = WUPC_ButtonsDown(chan);
+		wupc_btnsPressed[chan] = WUPC_ButtonsDown(chan) | DS4_ButtonsDown(chan);// DS4 reports classic buttons too
 	}
 }
 
@@ -174,7 +183,7 @@ void CMenu::ButtonsHeld()
 	{
 		wii_btnsHeld[chan] = WPAD_ButtonsHeld(chan);
 		gc_btnsHeld |= PAD_ButtonsHeld(chan);
-		wupc_btnsHeld[chan] = WUPC_ButtonsHeld(chan);
+		wupc_btnsHeld[chan] = WUPC_ButtonsHeld(chan) | DS4_ButtonsHeld(chan);
 	}
 }
 
@@ -274,14 +283,14 @@ void CMenu::LeftStick()
 	u8 speed = 0, pSpeed = 0;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if(left_stick_mag[chan] > 0.15 || abs(PAD_StickX(chan)) > 20 || abs(PAD_StickY(chan)) > 20 || abs(WUPC_lStickX(chan)) > 160 || abs(WUPC_lStickY(chan)) > 160 
+		if(left_stick_mag[chan] > 0.15 || abs(PAD_StickX(chan)) > 20 || abs(PAD_StickY(chan)) > 20 || abs(ext_lStickX(chan)) > 160 || abs(ext_lStickY(chan)) > 160 
 				|| (chan == 0 && (abs(DS3_LStickX()) > 20 || abs(DS3_LStickY()) > 20)) || (chan == 0 && (abs(WiiDRC_lStickX()) > 20 || abs(WiiDRC_lStickY()) > 20)))
 		{
 			m_show_pointer[chan] = true;
 			if(LEFT_STICK_LEFT)
 			{
 				speed = (u8)(left_stick_mag[chan] * 10.00);
-				pSpeed = (u8)(((int)abs(PAD_StickX(chan))/10)|((int)abs(WUPC_lStickX(chan))/80)|((int)abs(WiiDRC_lStickX())/8));
+				pSpeed = (u8)(((int)abs(PAD_StickX(chan))/10)|((int)abs(ext_lStickX(chan))/80)|((int)abs(WiiDRC_lStickX())/8));
 				if(chan == 0)
 					pSpeed |= (int)abs(DS3_LStickX()/10);
 				if(stickPointer_x[chan] > m_cursor[chan].width()/2)
@@ -291,7 +300,7 @@ void CMenu::LeftStick()
 			if(LEFT_STICK_DOWN)
 			{
 				speed = (u8)(left_stick_mag[chan] * 10.00);
-				pSpeed = (u8)(((int)abs(PAD_StickY(chan))/10)|((int)abs(WUPC_lStickY(chan))/80)|((int)abs(WiiDRC_lStickY())/8));
+				pSpeed = (u8)(((int)abs(PAD_StickY(chan))/10)|((int)abs(ext_lStickY(chan))/80)|((int)abs(WiiDRC_lStickY())/8));
 				if(chan == 0)
 					pSpeed |= (int)abs(DS3_LStickY()/10);
 				if(stickPointer_y[chan] < (m_vid.height() + (m_cursor[chan].height()/2)))
@@ -301,7 +310,7 @@ void CMenu::LeftStick()
 			if(LEFT_STICK_RIGHT)
 			{
 				speed = (u8)(left_stick_mag[chan] * 10.00);
-				pSpeed = (u8)(((int)abs(PAD_StickX(chan))/10)|((int)abs(WUPC_lStickX(chan))/80)|((int)abs(WiiDRC_lStickX())/8));
+				pSpeed = (u8)(((int)abs(PAD_StickX(chan))/10)|((int)abs(ext_lStickX(chan))/80)|((int)abs(WiiDRC_lStickX())/8));
 				if(chan == 0)
 					pSpeed |= (int)abs(DS3_LStickX()/10);
 				if(stickPointer_x[chan] < (m_vid.width() + (m_cursor[chan].width()/2)))
@@ -311,7 +320,7 @@ void CMenu::LeftStick()
 			if(LEFT_STICK_UP)
 			{
 				speed = (u8)(left_stick_mag[chan] * 10.00);
-				pSpeed = (u8)(((int)abs(PAD_StickY(chan))/10)|((int)abs(WUPC_lStickY(chan))/80)|((int)abs(WiiDRC_lStickY())/8));
+				pSpeed = (u8)(((int)abs(PAD_StickY(chan))/10)|((int)abs(ext_lStickY(chan))/80)|((int)abs(WiiDRC_lStickY())/8));
 				if(chan == 0)
 					pSpeed |= (int)abs(DS3_LStickY()/10);
 				if(stickPointer_y[chan] > m_cursor[chan].height()/2)
@@ -502,7 +511,7 @@ bool CMenu::lStick_Up(void)
 		return true;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if((LEFT_STICK_ANG_UP && left_stick_mag[chan] > 0.15) || PAD_StickY(chan) > 20 || WUPC_lStickY(chan) > 180)
+		if((LEFT_STICK_ANG_UP && left_stick_mag[chan] > 0.15) || PAD_StickY(chan) > 20 || ext_lStickY(chan) > 180)
 			return true;
 	}
 	return false;
@@ -514,7 +523,7 @@ bool CMenu::lStick_Right(void)
 		return true;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if((LEFT_STICK_ANG_RIGHT && left_stick_mag[chan] > 0.15) || PAD_StickX(chan) > 20 || WUPC_lStickX(chan) > 180)
+		if((LEFT_STICK_ANG_RIGHT && left_stick_mag[chan] > 0.15) || PAD_StickX(chan) > 20 || ext_lStickX(chan) > 180)
 			return true;
 	}
 	return false;
@@ -526,7 +535,7 @@ bool CMenu::lStick_Down(void)
 		return true;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if((LEFT_STICK_ANG_DOWN && left_stick_mag[chan] > 0.15) || PAD_StickY(chan) < -20 || WUPC_lStickY(chan) < -180)
+		if((LEFT_STICK_ANG_DOWN && left_stick_mag[chan] > 0.15) || PAD_StickY(chan) < -20 || ext_lStickY(chan) < -180)
 			return true;
 	}
 	return false;
@@ -538,7 +547,7 @@ bool CMenu::lStick_Left(void)
 		return true;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if((LEFT_STICK_ANG_LEFT && left_stick_mag[chan] > 0.15) || PAD_StickX(chan) < -20 || WUPC_lStickX(chan) < -180)
+		if((LEFT_STICK_ANG_LEFT && left_stick_mag[chan] > 0.15) || PAD_StickX(chan) < -20 || ext_lStickX(chan) < -180)
 			return true;
 	}
 	return false;
@@ -552,7 +561,7 @@ bool CMenu::rStick_Up(void)
 		return true;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if((RIGHT_STICK_ANG_UP && right_stick_mag[chan] > 0.15 && right_stick_skip[chan] == 0) || PAD_SubStickY(chan) > 20 || WUPC_rStickY(chan) > 160)
+		if((RIGHT_STICK_ANG_UP && right_stick_mag[chan] > 0.15 && right_stick_skip[chan] == 0) || PAD_SubStickY(chan) > 20 || ext_rStickY(chan) > 160)
 			return true;
 	}
 	return false;
@@ -564,7 +573,7 @@ bool CMenu::rStick_Right(void)
 		return true;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if((RIGHT_STICK_ANG_RIGHT && right_stick_mag[chan] > 0.15 && right_stick_skip[chan] == 0) || PAD_SubStickX(chan) > 20 || WUPC_rStickX(chan) > 160)
+		if((RIGHT_STICK_ANG_RIGHT && right_stick_mag[chan] > 0.15 && right_stick_skip[chan] == 0) || PAD_SubStickX(chan) > 20 || ext_rStickX(chan) > 160)
 			return true;
 	}
 	return false;
@@ -576,7 +585,7 @@ bool CMenu::rStick_Down(void)
 		return true;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if((RIGHT_STICK_ANG_DOWN && right_stick_mag[chan] > 0.15 && right_stick_skip[chan] == 0) || PAD_SubStickY(chan) < -20 || WUPC_rStickY(chan) < -160)
+		if((RIGHT_STICK_ANG_DOWN && right_stick_mag[chan] > 0.15 && right_stick_skip[chan] == 0) || PAD_SubStickY(chan) < -20 || ext_rStickY(chan) < -160)
 			return true;
 	}
 	return false;
@@ -588,7 +597,7 @@ bool CMenu::rStick_Left(void)
 		return true;
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
-		if((RIGHT_STICK_ANG_LEFT && right_stick_mag[chan] > 0.15 && right_stick_skip[chan] == 0) || PAD_SubStickX(chan) < -20 || WUPC_rStickX(chan) < -160)
+		if((RIGHT_STICK_ANG_LEFT && right_stick_mag[chan] > 0.15 && right_stick_skip[chan] == 0) || PAD_SubStickX(chan) < -20 || ext_rStickX(chan) < -160)
 			return true;
 	}
 	return false;
