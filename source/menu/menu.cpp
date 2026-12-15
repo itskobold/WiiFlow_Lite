@@ -1700,6 +1700,7 @@ void CMenu::_addUserLabels(s16 *ids, u32 start, u32 size, const char *domain)
 bool musicPaused = false;
 void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 {
+	MEM2_reportBadFrees();
 	if(m_thrdWorking)
 	{
 		musicPaused = true;

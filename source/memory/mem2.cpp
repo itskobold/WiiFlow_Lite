@@ -9,6 +9,10 @@
 #include "gecko/gecko.hpp"
 #include "loader/utils.h"
 
+/* the frees record __builtin_return_address(1) for MEM2_reportBadFrees: on PowerPC every frame
+   keeps its back chain, so reading the caller's caller this way is safe */
+#pragma GCC diagnostic ignored "-Wframe-address"
+
 static const u32 MEM2_PRIORITY_SIZE = 0x1000;// 4k or 4096
 
 // Forbid the use of MEM2 through malloc by setting MALLOC_MEM2 = 0; if not 0 then malloc can use mem2
@@ -54,6 +58,29 @@ void MEM_init()
 
 	g_mem2gp.Init(MEM2_start, MEM2_list, (u32)(MEM2_end-MEM2_start)); //about 45mb
 	g_mem2gp.ClearMem();
+	/* a freed block waits a while before it is handed out again, so a pointer freed twice is
+	   caught (and reported by MEM2_reportBadFrees) instead of freeing a block that was just
+	   given to someone else - a cover texture, which then showed other covers' pixels */
+	g_mem2gp.EnableQuarantine(64, 8 * 1024 * 1024);
+}
+
+/* logs the frees MEM2 refused since the last call (sd_write_log=yes puts them in wiiflow.log) */
+void MEM2_reportBadFrees()
+{
+	static u32 reported = 0;
+	static const char *const kinds[] = { "?", "double free", "already free", "not a block start" };
+	u32 count = g_mem2gp.BadFreeCount();
+	for( ; reported < count; ++reported)
+	{
+		BadFree b;
+		if(!g_mem2gp.GetBadFree(reported, b))
+		{
+			gprintf("MEM2: refused free #%u lost\n", reported);
+			continue;
+		}
+		gprintf("MEM2: refused free #%u of %p (%s), called from %p <- %p\n", reported, b.ptr,
+			kinds[b.kind < 4 ? b.kind : 0], b.caller, b.caller2);
+	}
 }
 
 void *MEM1_lo_alloc(unsigned int s)
@@ -135,7 +162,7 @@ void MEM2_free(void *p)
 {
 	if(!p)
 		return;
-	g_mem2gp.Free(p);
+	g_mem2gp.Free(p, __builtin_return_address(0), __builtin_return_address(1));
 }
 
 void *MEM2_alloc(unsigned int s)
@@ -232,8 +259,8 @@ void __wrap_free(void *p)
 
 	if(((u32)p & 0x10000000) != 0)
 	{
-		if(p > MEM2_start)
-			g_mem2gp.Free(p);
+		if(p >= MEM2_start)
+			g_mem2gp.Free(p, __builtin_return_address(0), __builtin_return_address(1));
 		else
 			g_mem2lo.Free(p);
 	}
@@ -248,8 +275,9 @@ void *__wrap_realloc(void *p, size_t size)
 	if(((u32)p & 0x10000000) != 0 || (p == 0 && size > MEM2_PRIORITY_SIZE))
 	{
 		n = g_mem2gp.ReAlloc(p, size);
-		if(n != 0)
+		if(n != 0 || size == 0)// size 0: ReAlloc freed p
 			return n;
+		/* no room in MEM2: p is still allocated, move it to MEM1 */
 		n = __real_malloc(size);
 		if(n == 0)
 			return 0;
@@ -279,7 +307,7 @@ size_t __wrap_malloc_usable_size(void *p)
 {
 	if(((u32)p & 0x10000000) != 0)
 	{
-		if(p > MEM2_start)
+		if(p >= MEM2_start)
 			return g_mem2gp.MemBlockSize(p);
 		else
 			return g_mem2lo.MemBlockSize(p);

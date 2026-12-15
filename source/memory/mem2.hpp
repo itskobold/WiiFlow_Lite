@@ -31,6 +31,8 @@ void *MEM2_memalign(unsigned int /* alignment */, unsigned int s);
 void *MEM2_realloc(void *p, unsigned int s);
 unsigned int MEM2_usableSize(void *p);
 unsigned int MEM2_freesize();
+/* gprintf the frees MEM2 refused (double frees, pointers into a block) since the last call */
+void MEM2_reportBadFrees();
 
 #ifdef __cplusplus
 }

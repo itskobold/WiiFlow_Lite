@@ -250,7 +250,13 @@ bool GuiSound::LoadSoundEffect(const u8 * snd, u32 len)
 		done += read;
 	}
 
-	sound = (u8 *)MEM2_realloc(sound, done);
+	if(done > 0)
+	{
+		/* trim to the decoded size; if that fails the bigger buffer is still good */
+		u8 *trimmed = (u8 *)MEM2_realloc(sound, done);
+		if(trimmed)
+			sound = trimmed;
+	}
 	SoundEffectLength = done;
 	allocated = true;
 
