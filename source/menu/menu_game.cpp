@@ -59,21 +59,21 @@ void CMenu::_setCurrentItem(const dir_discHdr *hdr)
 			else //HOMEBREW
 				strncpy(m_plugin.PluginMagicWord, HB_PMAGIC, 9);
 		}
-		m_cfg.setString(PLUGIN_DOMAIN, "cur_magic", m_plugin.PluginMagicWord);
-		m_cfg.setString("plugin_item", m_plugin.PluginMagicWord, fn_id);
+		m_cfg.setString(PLUGIN_DOMAIN, _posKey("cur_magic"), m_plugin.PluginMagicWord);
+		m_cfg.setString(_posKey("plugin_item"), m_plugin.PluginMagicWord, fn_id);
 	}
 	else
 	{
-		m_cfg.setString(_domainFromView(), "current_item", fn_id);
+		m_cfg.setString(_domainFromView(), _posKey("current_item"), fn_id);
 		/* a Riivolution mod or game app has its game's ID: also keep which entry it was */
 		const RiivModEntry *mod = _riivMod(hdr);
 		const GameAppEntry *app = mod == NULL ? _gameApp(hdr) : NULL;
 		if(mod != NULL)
-			m_cfg.setString(_domainFromView(), "current_variant", "riiv:" + mod->xml);
+			m_cfg.setString(_domainFromView(), _posKey("current_variant"), "riiv:" + mod->xml);
 		else if(app != NULL)
-			m_cfg.setString(_domainFromView(), "current_variant", "app:" + app->folder);
+			m_cfg.setString(_domainFromView(), _posKey("current_variant"), "app:" + app->folder);
 		else
-			m_cfg.remove(_domainFromView(), "current_variant");
+			m_cfg.remove(_domainFromView(), _posKey("current_variant"));
 	}
 }
 
@@ -93,7 +93,6 @@ void CMenu::_hideGame(bool instant)
 	m_btnMgr.hide(m_gameBtnToggleFull, instant);
 	m_btnMgr.hide(m_gameBtnFavoriteOn, instant);
 	m_btnMgr.hide(m_gameBtnFavoriteOff, instant);
-	m_btnMgr.hide(m_gameBtnCategories, instant);
 	m_btnMgr.hide(m_gameLblSnapBg, instant);
 	m_btnMgr.hide(m_gameLblSnap, instant);
 	m_btnMgr.hide(m_gameLblOverlay, instant);
@@ -217,31 +216,8 @@ void CMenu::_game(bool launch)
 	memcpy(hdr, CoverFlow.getHdr(), sizeof(dir_discHdr));
 	_setCurrentItem(hdr);
 	
-	char gcfg1Key[74];
-	char gameTitle[64];
-	memset(gcfg1Key, 0, sizeof(gcfg1Key));
-	memset(gameTitle, 0, sizeof(gameTitle));
-	
-	if(hdr->type == TYPE_HOMEBREW)
-		wcstombs(gcfg1Key, hdr->title, 63);// uses title which is the folder name in apps.
-	else if(hdr->type == TYPE_PLUGIN)
-	{
+	if(hdr->type == TYPE_PLUGIN)
 		strncpy(m_plugin.PluginMagicWord, fmt("%08x", hdr->settings[0]), 8);
-		
-		// if game has an id from the plugin database we use the new method which uses platform name/id
-		if(strcmp(hdr->id, "PLUGIN") != 0 && !m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "").empty())
-			strncpy(gcfg1Key, fmt("%s/%s", m_platform.getString("PLUGINS", m_plugin.PluginMagicWord).c_str(), hdr->id), 73);
-		else // old pre 5.4.4 method which uses plugin magic/title of game
-		{
-			if(strrchr(hdr->path, '/') != NULL)
-				wcstombs(gameTitle, hdr->title, 63);
-			else
-				memcpy(gameTitle, hdr->path, 63);// scummvm
-			strncpy(gcfg1Key, fmt("%s/%s", m_plugin.PluginMagicWord, gameTitle), 73);
-		}
-	}
-	else // wii, gc, channels
-		strcpy(gcfg1Key, hdr->id);
 
 	m_zoom_banner = m_cfg.getBool(_domainFromView(), "show_full_banner", false);
 
@@ -465,42 +441,16 @@ void CMenu::_game(bool launch)
 			}
 			else if(m_btnMgr.selected(m_gameBtnFavoriteOn) || m_btnMgr.selected(m_gameBtnFavoriteOff))
 			{
-				if(hdr->type == TYPE_PLUGIN)
-				{
-					m_gcfg1.setBool("FAVORITES_PLUGINS", gcfg1Key, !m_gcfg1.getBool("FAVORITES_PLUGINS", gcfg1Key, false));
-					if(!m_gcfg1.getBool("FAVORITES_PLUGINS", gcfg1Key, false))
-						m_gcfg1.remove("FAVORITES_PLUGINS", gcfg1Key);
-				}
+				GameKeys k;
+				_gameKeys(hdr, k);
+				if(!_isFavorite(k))
+					m_gcfg1.setBool(k.fav(), k.favKey, true);
 				else
-				{
-					m_gcfg1.setBool("FAVORITES", gcfg1Key, !m_gcfg1.getBool("FAVORITES", gcfg1Key, false));
-					if(!m_gcfg1.getBool("FAVORITES", gcfg1Key, false))
-						m_gcfg1.remove("FAVORITES", gcfg1Key);
-				}
-				if(m_favorites)
+					m_gcfg1.remove(k.fav(), k.favKey);
+				/* the favourites-only list drops it at once; the Favorites series keeps it
+				   until it is listed again */
+				if(m_favorites && m_series != SERIES_FAVORITES)
 					m_refreshGameList = true;
-			}
-			else if(m_btnMgr.selected(m_gameBtnCategories))
-			{
-				if(m_locked)
-				{
-					m_banner.SetShowBanner(false);
-					_error(_t("errgame15", L"WiiFlow locked! Unlock WiiFlow to use this feature."));
-					m_banner.SetShowBanner(true);
-				}
-				else
-				{
-					_hideGame();
-					// the mainloop handles drawing banner while in settings
-					m_banner.ToggleZoom();//zoom to full
-					m_banner.ToggleGameSettings();// dim brightness
-					_CategorySettings(true);
-					m_banner.ToggleGameSettings();//reset brightness
-					m_banner.ToggleZoom();//de zoom to small
-				}
-				_showGame();
-				if(m_newGame)
-					startGameSound = -10;
 			}
 			else if(m_btnMgr.selected(m_gameBtnBack) || m_btnMgr.selected(m_gameBtnBackFull))
 			{
@@ -581,29 +531,8 @@ void CMenu::_game(bool launch)
 				memcpy(hdr, CoverFlow.getHdr(), sizeof(dir_discHdr));// get new game header
 				_setCurrentItem(hdr);
 				
-				memset(gcfg1Key, 0, sizeof(gcfg1Key));
-				memset(gameTitle, 0, sizeof(gameTitle));
-				
-				if(hdr->type == TYPE_HOMEBREW)
-					wcstombs(gcfg1Key, hdr->title, 63);// uses title which is the folder name in apps.
-				else if(hdr->type == TYPE_PLUGIN)
-				{
+				if(hdr->type == TYPE_PLUGIN)
 					strncpy(m_plugin.PluginMagicWord, fmt("%08x", hdr->settings[0]), 8);
-					
-					// if game has an id from the plugin database we use the new method which uses platform name/id
-					if(strcmp(hdr->id, "PLUGIN") != 0 && !m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "").empty())
-						strncpy(gcfg1Key, fmt("%s/%s", m_platform.getString("PLUGINS", m_plugin.PluginMagicWord).c_str(), hdr->id), 73);
-					else // old pre 5.4.4 method which uses plugin magic/title of game
-					{
-						if(strrchr(hdr->path, '/') != NULL)
-							wcstombs(gameTitle, hdr->title, 63);
-						else
-							memcpy(gameTitle, hdr->path, 63);// scummvm
-						strncpy(gcfg1Key, fmt("%s/%s", m_plugin.PluginMagicWord, gameTitle), 73);
-					}
-				}
-				else // wii, gc, channels
-					strcpy(gcfg1Key, hdr->id);
 
 				if(m_newGame)
 				{
@@ -631,7 +560,6 @@ void CMenu::_game(bool launch)
 				
 				m_btnMgr.hide(m_gameBtnFavoriteOn);
 				m_btnMgr.hide(m_gameBtnFavoriteOff);
-				m_btnMgr.hide(m_gameBtnCategories);
 				m_btnMgr.hide(m_gameBtnSettings);
 				m_btnMgr.hide(m_gameBtnDelete);
 				m_btnMgr.hide(m_gameBtnPlay);
@@ -648,18 +576,7 @@ void CMenu::_game(bool launch)
 					m_btnMgr.show(m_gameBtnBack);
 					m_btnMgr.show(m_gameBtnSettings);
 					m_btnMgr.show(m_gameBtnDelete);
-					m_btnMgr.show(m_gameBtnCategories);
-					bool b;
-					if(hdr->type == TYPE_PLUGIN)
-					{
-						b = m_gcfg1.getBool("FAVORITES_PLUGINS", gcfg1Key, false);
-						if(!b) m_gcfg1.remove("FAVORITES_PLUGINS", gcfg1Key);
-					}
-					else
-					{
-						b = m_gcfg1.getBool("FAVORITES", gcfg1Key, false);
-						if(!b) m_gcfg1.remove("FAVORITES", gcfg1Key);
-					}
+					bool b = _isFavorite(hdr);
 					m_btnMgr.show(b ? m_gameBtnFavoriteOn : m_gameBtnFavoriteOff);
 					m_btnMgr.hide(b ? m_gameBtnFavoriteOff : m_gameBtnFavoriteOn);
 					for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
@@ -670,7 +587,6 @@ void CMenu::_game(bool launch)
 				{
 					m_btnMgr.hide(m_gameBtnFavoriteOn);
 					m_btnMgr.hide(m_gameBtnFavoriteOff);
-					m_btnMgr.hide(m_gameBtnCategories);
 					m_btnMgr.hide(m_gameBtnSettings);
 					m_btnMgr.hide(m_gameBtnDelete);
 					m_btnMgr.hide(m_gameBtnPlay);
@@ -738,7 +654,6 @@ void CMenu::_game(bool launch)
 			m_btnMgr.hide(m_gameBtnSettings);
 			m_btnMgr.hide(m_gameBtnFavoriteOn);
 			m_btnMgr.hide(m_gameBtnFavoriteOff);
-			m_btnMgr.hide(m_gameBtnCategories);
 			
 			for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
 				if(m_gameLblUser[i] != -1)
@@ -769,8 +684,6 @@ void CMenu::_initGameMenu()
 	TexData texGameFavOnSel;
 	TexData texGameFavOff;
 	TexData texGameFavOffSel;
-	TexData texCategories;
-	TexData texCategoriesSel;
 	TexData texDelete;
 	TexData texDeleteSel;
 	TexData texSettings;
@@ -785,8 +698,6 @@ void CMenu::_initGameMenu()
 	TexHandle.fromImageFile(texGameFavOnSel, fmt("%s/gamefavons.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texGameFavOff, fmt("%s/gamefavoff.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texGameFavOffSel, fmt("%s/gamefavoffs.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texCategories, fmt("%s/btncat.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texCategoriesSel, fmt("%s/btncats.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texDelete, fmt("%s/delete.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texDeleteSel, fmt("%s/deletes.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texSettings, fmt("%s/btnconfig.png", m_imgsDir.c_str()));
@@ -805,7 +716,6 @@ void CMenu::_initGameMenu()
 	m_gameBtnBack = _addButton("GAME/BACK_BTN", theme.btnFont, L"", 420, 400, 200, 48, theme.btnFontColor);
 	m_gameBtnFavoriteOn = _addPicButton("GAME/FAVORITE_ON", texGameFavOn, texGameFavOnSel, 460, 220, 48, 48);
 	m_gameBtnFavoriteOff = _addPicButton("GAME/FAVORITE_OFF", texGameFavOff, texGameFavOffSel, 460, 220, 48, 48);
-	m_gameBtnCategories = _addPicButton("GAME/CATEGORIES_BTN", texCategories, texCategoriesSel, 532, 220, 48, 48);
 	m_gameBtnSettings = _addPicButton("GAME/SETTINGS_BTN", texSettings, texSettingsSel, 460, 280, 48, 48);
 	m_gameBtnDelete = _addPicButton("GAME/DELETE_BTN", texDelete, texDeleteSel, 532, 280, 48, 48);
 	m_gameBtnBackFull = _addButton("GAME/BACK_FULL_BTN", theme.btnFont, L"", 100, 390, 200, 56, theme.btnFontColor);
@@ -829,7 +739,6 @@ void CMenu::_initGameMenu()
 	_setHideAnim(m_gameBtnBack, "GAME/BACK_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_gameBtnFavoriteOn, "GAME/FAVORITE_ON", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_gameBtnFavoriteOff, "GAME/FAVORITE_OFF", 0, 0, 1.f, -1.f);
-	_setHideAnim(m_gameBtnCategories, "GAME/CATEGORIES_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_gameBtnSettings, "GAME/SETTINGS_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_gameBtnDelete, "GAME/DELETE_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_gameBtnPlayFull, "GAME/PLAY_FULL_BTN", 0, 0, 1.f, 0.f);

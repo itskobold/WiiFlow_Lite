@@ -21,11 +21,12 @@ void AddLanguage(char *Path)
 	languages_available.push_back(lng);
 }
 
+/* the themes to choose from: every <name>.ini in the themes folder but default.ini; "default"
+   (WiiFlow's built-in look) only when there's no other */
 void CMenu::listThemes(const char * path, vector<string> &themes)
 {
 	DIR *d;
 	struct dirent *dir;
-	bool def = false;
 
 	themes.clear();
 	d = opendir(path);
@@ -35,15 +36,15 @@ void CMenu::listThemes(const char * path, vector<string> &themes)
 		while(dir != 0)
 		{
 			string fileName = dir->d_name;
-			def = def || (upperCase(fileName) == "DEFAULT.INI");
-			if(fileName.size() > 4 && fileName.substr(fileName.size() - 4, 4) == ".ini")
+			if(fileName.size() > 4 && fileName.substr(fileName.size() - 4, 4) == ".ini" && upperCase(fileName) != "DEFAULT.INI"
+				&& fileName[0] != '.')// not macOS's ._ files either
 				themes.push_back(fileName.substr(0, fileName.size() - 4));
 			dir = readdir(d);
 		}
 		closedir(d);
 	}
-	if(!def)
-		themes.push_back("Default");
+	if(themes.empty())
+		themes.push_back("default");
 	sort(themes.begin(), themes.end());
 }
 
@@ -122,7 +123,8 @@ void CMenu::_showConfigMain()
 	{
 		m_btnMgr.show(m_configLbl1);
 		m_btnMgr.show(m_configLbl3);
-		m_btnMgr.show(m_configLbl4);
+		if(mainCfg_curPage != 11 && mainCfg_curPage != 14)// pages 11 and 14 have three lines
+			m_btnMgr.show(m_configLbl4);
 	}
 
 	if(mainCfg_curPage == 1)
@@ -293,21 +295,6 @@ void CMenu::_showConfigMain()
 		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configBtn2);
 		m_btnMgr.show(m_configBtn3);
-		m_btnMgr.show(m_configBtn4);
-		m_btnMgr.setText(m_configLbl1, _t("cfg701", L"Hide all source buttons"));
-		m_btnMgr.setText(m_configBtn1, m_cfg.getBool("GENERAL", "hideviews") ? _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.setText(m_configLbl2, _t("cfg702", L"Hide GameCube button"));
-		m_btnMgr.setText(m_configBtn2, m_cfg.getBool(GC_DOMAIN, "disable") ?  _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.setText(m_configLbl3, _t("cfg703", L"Hide channels button"));
-		m_btnMgr.setText(m_configBtn3, m_cfg.getBool(CHANNEL_DOMAIN, "disable") ?  _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.setText(m_configLbl4, _t("cfg704", L"Hide plugins button"));
-		m_btnMgr.setText(m_configBtn4, m_cfg.getBool(PLUGIN_DOMAIN, "disable") ?  _t("yes", L"Yes") : _t("no", L"No"));
-	}
-	else if(mainCfg_curPage == 8)
-	{
-		m_btnMgr.show(m_configBtn1);
-		m_btnMgr.show(m_configBtn2);
-		m_btnMgr.show(m_configBtn3);
 		m_btnMgr.show(m_configLbl4Val);
 		m_btnMgr.show(m_configBtn4M);
 		m_btnMgr.show(m_configBtn4P);
@@ -320,7 +307,7 @@ void CMenu::_showConfigMain()
 		m_btnMgr.setText(m_configLbl4, _t("cfg708", L"Fanart default ending delay"));
 		m_btnMgr.setText(m_configLbl4Val, wfmt(L"%i", m_cfg.getInt("FANART", "delay_after_animation", 200)));
 	}
-	else if(mainCfg_curPage == 9)
+	else if(mainCfg_curPage == 8)
 	{
 		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configBtn2);
@@ -337,7 +324,7 @@ void CMenu::_showConfigMain()
 		m_btnMgr.setText(m_configLbl4, _t("cfg712", L"Screensaver idle seconds"));
 		m_btnMgr.setText(m_configLbl4Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "screensaver_idle_seconds", 60)));// inc by 30
 	}
-	else if(mainCfg_curPage == 10)
+	else if(mainCfg_curPage == 9)
 	{
 		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configBtn2);
@@ -354,7 +341,7 @@ void CMenu::_showConfigMain()
 		m_btnMgr.setText(m_configLbl4, _t("cfg716", L"Music fade rate"));
 		m_btnMgr.setText(m_configLbl4Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "music_fade_rate", 8)));
 	}
-	else if(mainCfg_curPage == 11)
+	else if(mainCfg_curPage == 10)
 	{
 		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configBtn2);
@@ -369,22 +356,19 @@ void CMenu::_showConfigMain()
 		m_btnMgr.setText(m_configLbl4, _t("cfg721", L"Play GC default sound"));
 		m_btnMgr.setText(m_configBtn4, m_cfg.getBool(GC_DOMAIN, "play_default_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
 	}
-	else if(mainCfg_curPage == 12)
+	else if(mainCfg_curPage == 11)
 	{
 		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configBtn2);
 		m_btnMgr.show(m_configBtn3);
-		m_btnMgr.show(m_configBtn4);
 		m_btnMgr.setText(m_configLbl1, _t("cfg722", L"Homebrew settings"));
 		m_btnMgr.setText(m_configBtn1, _t("cfg14", L"Set"));
-		m_btnMgr.setText(m_configLbl2, _t("cfg723", L"Sourceflow settings"));
-		m_btnMgr.setText(m_configBtn2, _t("cfg14", L"Set"));
-		m_btnMgr.setText(m_configLbl3, _t("cfg718", L"Source Menu on start"));
-		m_btnMgr.setText(m_configBtn3, m_cfg.getBool("GENERAL", "source_on_start") ? _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.setText(m_configLbl4, _t("cfg727", L"Use Plugin Database Titles"));
-		m_btnMgr.setText(m_configBtn4, m_cfg.getBool(PLUGIN_DOMAIN, "database_titles", true) ?  _t("yes", L"Yes") : _t("no", L"No"));
+		m_btnMgr.setText(m_configLbl2, _t("cfg718", L"Source Menu on start"));
+		m_btnMgr.setText(m_configBtn2, m_cfg.getBool("GENERAL", "source_on_start") ? _t("yes", L"Yes") : _t("no", L"No"));
+		m_btnMgr.setText(m_configLbl3, _t("cfg727", L"Use Plugin Database Titles"));
+		m_btnMgr.setText(m_configBtn3, m_cfg.getBool(PLUGIN_DOMAIN, "database_titles", true) ?  _t("yes", L"Yes") : _t("no", L"No"));
 	}
-	else if(mainCfg_curPage == 13)
+	else if(mainCfg_curPage == 12)
 	{
 		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configBtn2);
@@ -399,7 +383,7 @@ void CMenu::_showConfigMain()
 		m_btnMgr.setText(m_configLbl4, _t("cfg724", L"Lock coverflow layouts"));
 		m_btnMgr.setText(m_configBtn4, m_cfg.getBool("general", "cf_locked") ? _t("yes", L"Yes") : _t("no", L"No"));
 	}
-	else // page 14
+	else if(mainCfg_curPage == 13)
 	{
 		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configBtn2);
@@ -419,6 +403,18 @@ void CMenu::_showConfigMain()
 		m_btnMgr.setText(m_configLbl4, _t("cfgg65", L"Video Width"));
 		i = min(max(0, m_cfg.getInt("GENERAL", "video_width", 0)), (int)ARRAY_SIZE(CMenu::_GlobalVideoWidths) - 1);
 		m_btnMgr.setText(m_configLbl4Val, _t(CMenu::_GlobalVideoWidths[i].id, CMenu::_GlobalVideoWidths[i].text));
+	}
+	else // page 14: source menu setup
+	{
+		m_btnMgr.show(m_configBtn1);
+		m_btnMgr.show(m_configBtn2);
+		m_btnMgr.show(m_configBtn3);
+		m_btnMgr.setText(m_configLbl1, _t("smedit5", L"Hide source buttons"));
+		m_btnMgr.setText(m_configBtn1, _t("cfg14", L"Set"));
+		m_btnMgr.setText(m_configLbl2, _t("smedit6", L"Link source buttons to plugins"));
+		m_btnMgr.setText(m_configBtn2, _t("cfg14", L"Set"));
+		m_btnMgr.setText(m_configLbl3, _t("smedit7", L"Set plugin ROMs path"));
+		m_btnMgr.setText(m_configBtn3, _t("cfg14", L"Set"));
 	}
 }
 
@@ -756,29 +752,6 @@ void CMenu::_configMain(void)
 			{
 				if(m_btnMgr.selected(m_configBtn1))
 				{
-					m_cfg.setBool("GENERAL", "hideviews", !m_cfg.getBool("GENERAL", "hideviews"));
-					m_btnMgr.setText(m_configBtn1, m_cfg.getBool("GENERAL", "hideviews") ? _t("yes", L"Yes") : _t("no", L"No"));
-				}
-				else if(m_btnMgr.selected(m_configBtn2))
-				{
-					m_cfg.setBool(GC_DOMAIN, "disable", !m_cfg.getBool(GC_DOMAIN, "disable"));
-					m_btnMgr.setText(m_configBtn2, m_cfg.getBool(GC_DOMAIN, "disable") ?  _t("yes", L"Yes") : _t("no", L"No"));
-				}
-				else if(m_btnMgr.selected(m_configBtn3))
-				{
-					m_cfg.setBool(CHANNEL_DOMAIN, "disable", !m_cfg.getBool(CHANNEL_DOMAIN, "disable"));
-					m_btnMgr.setText(m_configBtn3, m_cfg.getBool(CHANNEL_DOMAIN, "disable") ?  _t("yes", L"Yes") : _t("no", L"No"));
-				}
-				else if(m_btnMgr.selected(m_configBtn4))
-				{
-					m_cfg.setBool(PLUGIN_DOMAIN, "disable", !m_cfg.getBool(PLUGIN_DOMAIN, "disable"));
-					m_btnMgr.setText(m_configBtn4, m_cfg.getBool(PLUGIN_DOMAIN, "disable") ?  _t("yes", L"Yes") : _t("no", L"No"));
-				}
-			}
-			if(mainCfg_curPage == 8)
-			{
-				if(m_btnMgr.selected(m_configBtn1))
-				{
 					m_cfg.setBool("GENERAL", "banner_in_settings", !m_cfg.getBool("GENERAL", "banner_in_settings"));
 					m_btnMgr.setText(m_configBtn1, m_cfg.getBool("GENERAL", "banner_in_settings") ? _t("yes", L"Yes") : _t("no", L"No"));
 					m_bnr_settings = m_cfg.getBool("GENERAL", "banner_in_settings");
@@ -802,7 +775,7 @@ void CMenu::_configMain(void)
 					m_btnMgr.setText(m_configLbl4Val, wfmt(L"%i", m_cfg.getInt("FANART", "delay_after_animation")));
 				}
 			}
-			if(mainCfg_curPage == 9)
+			if(mainCfg_curPage == 8)
 			{
 				if(m_btnMgr.selected(m_configBtn1))
 				{
@@ -830,7 +803,7 @@ void CMenu::_configMain(void)
 					m_btnMgr.setText(m_configLbl4Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "screensaver_idle_seconds")));
 				}
 			}
-			if(mainCfg_curPage == 10)
+			if(mainCfg_curPage == 9)
 			{
 				if(m_btnMgr.selected(m_configBtn1))
 				{
@@ -861,7 +834,7 @@ void CMenu::_configMain(void)
 					MusicPlayer.SetFadeRate(m_cfg.getInt("GENERAL", "music_fade_rate"));
 				}
 			}
-			if(mainCfg_curPage == 11)
+			if(mainCfg_curPage == 10)
 			{
 				if(m_btnMgr.selected(m_configBtn1))
 				{
@@ -887,7 +860,7 @@ void CMenu::_configMain(void)
 					m_gc_play_default_sound = m_cfg.getBool(GC_DOMAIN, "play_default_sound", true);
 				}
 			}
-			if(mainCfg_curPage == 12)
+			if(mainCfg_curPage == 11)
 			{
 				if(m_btnMgr.selected(m_configBtn1))
 				{
@@ -897,23 +870,17 @@ void CMenu::_configMain(void)
 				}
 				else if(m_btnMgr.selected(m_configBtn2))
 				{
-					_hideConfigMain();
-					_ConfigSrc();
-					_showConfigMain();
+					m_cfg.setBool("GENERAL", "source_on_start", !m_cfg.getBool("GENERAL", "source_on_start"));
+					m_btnMgr.setText(m_configBtn2, m_cfg.getBool("GENERAL", "source_on_start") ?  _t("yes", L"Yes") : _t("no", L"No"));
 				}
 				else if(m_btnMgr.selected(m_configBtn3))
 				{
-					m_cfg.setBool("GENERAL", "source_on_start", !m_cfg.getBool("GENERAL", "source_on_start"));
-					m_btnMgr.setText(m_configBtn3, m_cfg.getBool("GENERAL", "source_on_start") ?  _t("yes", L"Yes") : _t("no", L"No"));
-				}
-				else if(m_btnMgr.selected(m_configBtn4))
-				{
 					bool val = !m_cfg.getBool(PLUGIN_DOMAIN, "database_titles");
 					m_cfg.setBool(PLUGIN_DOMAIN, "database_titles", val);
-					m_btnMgr.setText(m_configBtn4, val ? _t("yes", L"Yes") : _t("no", L"No"));
+					m_btnMgr.setText(m_configBtn3, val ? _t("yes", L"Yes") : _t("no", L"No"));
 				}
 			}
-			if(mainCfg_curPage == 13)
+			if(mainCfg_curPage == 12)
 			{
 				if(m_btnMgr.selected(m_configBtn1))
 				{
@@ -940,7 +907,7 @@ void CMenu::_configMain(void)
 					CFLocked = val;
 				}
 			}
-			if(mainCfg_curPage == 14)
+			if(mainCfg_curPage == 13)
 			{
 				if(m_btnMgr.selected(m_configBtn1))
 				{
@@ -969,6 +936,26 @@ void CMenu::_configMain(void)
 					m_cfg.setInt("GENERAL", "video_width", loopNum(m_cfg.getUInt("GENERAL", "video_width") + direction, ARRAY_SIZE(CMenu::_GlobalVideoWidths)));
 					int val = m_cfg.getInt("GENERAL", "video_width");
 					m_btnMgr.setText(m_configLbl4Val, _t(CMenu::_GlobalVideoWidths[val].id, CMenu::_GlobalVideoWidths[val].text));
+				}
+			}
+			if(mainCfg_curPage == 14)
+			{
+				/* 1 hide source buttons, 2 link source buttons to plugins, 3 set plugin ROMs path */
+				u8 cbMode = 0;
+				if(m_btnMgr.selected(m_configBtn1))
+					cbMode = 1;
+				else if(m_btnMgr.selected(m_configBtn2))
+					cbMode = 2;
+				else if(m_btnMgr.selected(m_configBtn3))
+					cbMode = 3;
+				if(cbMode != 0)
+				{
+					_hideConfigMain();
+					if(cbMode != 3 && !m_use_source)// the source buttons come from the source menu
+						_error(_t("cfgsmerr", L"No source menu found!"));
+					else
+						_checkboxesMenu(cbMode);// sets m_refreshGameList if a ROMs path changed
+					_showConfigMain();
 				}
 			}
 		}

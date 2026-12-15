@@ -1,5 +1,6 @@
 
 #include <fstream>
+#include <set>
 #include <sys/stat.h>
 #include <dirent.h>
 #include <time.h>
@@ -78,12 +79,8 @@ CMenu::CMenu()
 	m_use_wifi_gecko = false;
 	//m_init_network = false;
 	m_use_source = true;
-	m_sourceflow = false;
-	m_clearCats = false;
 	m_getFavs = true;
-	m_catStartPage = 1;
 	cacheCovers = false;
-	SF_cacheCovers = true;
 	m_snapshot_loaded = false;
 	curCustBg = 1;
 	/* Explorer stuff */
@@ -370,8 +367,21 @@ bool CMenu::init(bool usb_mounted)
 	Sys_ExitTo(exit_to);
 
 	/* load misc config files */
-	m_cat.load(fmt("%s/" CAT_FILENAME, m_settingsDir.c_str()));
 	m_gcfg1.load(fmt("%s/" GAME_SETTINGS1_FILENAME, m_settingsDir.c_str()));
+	m_gcfg1.removeDomain("FAVORITES_INDEX");// earlier test builds' favourites index
+	m_gcfg1.removeDomain("FAVORITES_INDEX_INFO");
+	m_gcfg1.removeDomain("LASTPLAYDOMAIN");// left by a typo in the game list's clean-up
+	const char *played[2] = {"LASTPLAYED", "LASTPLAYED_PLUGINS"};// and never-played games' "=0" lines
+	for(u8 d = 0; d < 2; ++d)
+	{
+		std::vector<std::pair<string, string> > keys = m_gcfg1.domainKeys(played[d]);
+		for(size_t k = 0; k < keys.size(); ++k)
+			if(keys[k].second == "0")
+				m_gcfg1.remove(played[d], keys[k].first);
+	}
+	m_cfg.removeDomain(SERIES_DOMAIN);// the series' settings once shared by all, now one section each
+	if(m_cfg.has("GENERAL", "cat_startpage"))// the categories menu is gone
+		m_cfg.remove("GENERAL", "cat_startpage");
 	m_platform.load(fmt("%s/platform.ini", m_pluginDataDir.c_str()));
 	
 	/* Init plugins */
@@ -453,6 +463,14 @@ bool CMenu::init(bool usb_mounted)
 
 	/* Load theme and coverflow files */
 	m_themeName = m_cfg.getString("GENERAL", "theme", "default");
+	if(!fsop_FileExist(fmt("%s/%s.ini", m_themeDir.c_str(), m_themeName.c_str())))
+	{
+		/* not there (or never set): the first theme there is; "default", WiiFlow's built-in look,
+		   only when there's none */
+		vector<string> themes;
+		listThemes(m_themeDir.c_str(), themes);
+		m_themeName = themes[0];
+	}
 	m_themeDataDir = fmt("%s/%s", m_themeDir.c_str(), m_themeName.c_str());
 	m_theme.load(fmt("%s.ini", m_themeDataDir.c_str()));
 	m_coverflow.load(fmt("%s/%s.ini", m_coverflowsDir.c_str(), m_themeName.c_str()));
@@ -599,10 +617,6 @@ void CMenu::_Theme_Cleanup(void)
 	TexHandle.Cleanup(theme.checkboxoffs);
 	TexHandle.Cleanup(theme.checkboxon);
 	TexHandle.Cleanup(theme.checkboxons);
-	TexHandle.Cleanup(theme.checkboxHid);
-	TexHandle.Cleanup(theme.checkboxHids);
-	TexHandle.Cleanup(theme.checkboxReq);
-	TexHandle.Cleanup(theme.checkboxReqs);
 	/* Progress Bars */
 	TexHandle.Cleanup(theme.pbarTexL);
 	TexHandle.Cleanup(theme.pbarTexR);
@@ -1234,14 +1248,6 @@ void CMenu::_buildMenus(void)
 	theme.checkboxon = _texture("GENERAL", "checkbox_on", theme.checkboxon);
 	TexHandle.fromImageFile(theme.checkboxons, fmt("%s/checkboxons.png", m_imgsDir.c_str()));
 	theme.checkboxons = _texture("GENERAL", "checkbox_on_selected", theme.checkboxons);
-	TexHandle.fromImageFile(theme.checkboxHid, fmt("%s/checkboxhid.png", m_imgsDir.c_str()));
-	theme.checkboxHid = _texture("GENERAL", "checkbox_Hid", theme.checkboxHid);
-	TexHandle.fromImageFile(theme.checkboxHids, fmt("%s/checkboxhids.png", m_imgsDir.c_str()));
-	theme.checkboxHids = _texture("GENERAL", "checkbox_Hid_selected", theme.checkboxHids);
-	TexHandle.fromImageFile(theme.checkboxReq, fmt("%s/checkboxreq.png", m_imgsDir.c_str()));
-	theme.checkboxReq = _texture("GENERAL", "checkbox_Req", theme.checkboxReq);
-	TexHandle.fromImageFile(theme.checkboxReqs, fmt("%s/checkboxreqs.png", m_imgsDir.c_str()));
-	theme.checkboxReqs = _texture("GENERAL", "checkbox_Req_selected", theme.checkboxReqs);
 
 	TexHandle.fromImageFile(theme.pbarTexL, fmt("%s/pbarleft.png", m_imgsDir.c_str()));
 	theme.pbarTexL = _texture("GENERAL", "progressbar_texture_left", theme.pbarTexL);
@@ -1274,7 +1280,6 @@ void CMenu::_buildMenus(void)
 	_initErrorMenu();
 	_initConfigMenu();
 	_initConfigGCMenu();
-	_initConfigSrc();
 	_initConfigHB();
 	_initBoot();
 	_initNandEmuMenu();
@@ -1289,7 +1294,6 @@ void CMenu::_buildMenus(void)
 	_initCheatSettingsMenu(); 
 	_initCoverBanner();
 	_initWBFSMenu();
-	_initCategorySettingsMenu();
 	_initHomeAndExitToMenu();
 	_initAboutMenu();
 	_initExplorer();
@@ -1305,7 +1309,6 @@ void CMenu::_updateText(void)
 {
 	_textConfig();
 	_textConfigGC();
-	_textConfigSrc();
 	_textConfigHB();
 	_textBoot();
 	_textNandEmu();
@@ -1318,7 +1321,6 @@ void CMenu::_updateText(void)
 	_textCheatSettings();
 	_textCoverBanner();
 	_textWBFS();
-	_textCategorySettings();
 	_textHome();
 	_textExitTo();
 	_textShutdown();
@@ -1604,7 +1606,10 @@ s16 CMenu::_addButton(const char *domain, SFont font, const wstringEx &text, int
 	font = _font(domain, "font", font);
 	GuiSound *clickSound = _sound(theme.soundSet, domain, "click_sound", theme.clickSound->GetName());
 	GuiSound *hoverSound = _sound(theme.soundSet, domain, "hover_sound", theme.hoverSound->GetName());
-	return m_btnMgr.addButton(font, text, x, y, width, height, c, btnTexSet, clickSound, hoverSound);
+	s16 id = m_btnMgr.addButton(font, text, x, y, width, height, c, btnTexSet, clickSound, hoverSound);
+	if(m_theme.has(domain, "color_selected"))// the text's colour while selected
+		m_btnMgr.setSelTextColor(id, m_theme.getColor(domain, "color_selected", c));
+	return id;
 }
 
 s16 CMenu::_addPicButton(const char *domain, TexData &texNormal, TexData &texSelected, int x, int y, u32 width, u32 height)
@@ -2028,6 +2033,175 @@ const wstringEx CMenu::_fmt(const char *key, const wchar_t *def)
 	return def;
 }
 
+/* What a homebrew app or a plugin game without an ID is known by: the app's folder, the ROM's
+   file name without its extension, or a ScummVM game's domain (its path). Not its title, which
+   titles.ini or custom_titles.ini may change. */
+static string fileKey(const dir_discHdr *hdr)
+{
+	const char *slash = strrchr(hdr->path, '/');
+	if(slash == NULL)
+		return hdr->path;// scummvm
+	string name(slash + 1);
+	if(hdr->type == TYPE_PLUGIN)
+	{
+		size_t dot = name.rfind('.');
+		if(dot != string::npos && dot > 0)
+			name.erase(dot);
+	}
+	return name;
+}
+
+/* Where a game's settings are kept (see GameKeys). Its key is its ID; a plugin game's
+   platform/ID when the plugin database knows it, else magic/<fileKey>; a homebrew app's
+   fileKey, its folder. A Riivolution mod's or game app's favourite key is its titles.ini key,
+   <ID6>_<xml> or <ID6>_<folder>, so it is favourited apart from its game. In titlesdump.ini a
+   game is [WII], [GAMECUBE], [NAND], [CHANNELS] or [HOMEBREW] and its key, a plugin game
+   [platform] ID, or [magic] <fileKey> without an ID. */
+void CMenu::_gameKeys(const dir_discHdr *hdr, GameKeys &k)
+{
+	k.plugin = hdr->type == TYPE_PLUGIN;
+	if(hdr->type == TYPE_HOMEBREW)
+	{
+		k.key = fileKey(hdr);
+		k.dumpDomain = "HOMEBREW";
+		k.dumpKey = k.key;
+	}
+	else if(k.plugin)
+	{
+		string magic = sfmt("%08x", hdr->settings[0]);
+		string platform = m_platform.has("PLUGINS", magic) ? m_platform.getString("PLUGINS", magic) : "";
+		if(strcmp(hdr->id, "PLUGIN") != 0 && !platform.empty())
+		{
+			k.key = platform + "/" + hdr->id;
+			k.dumpDomain = platform;
+			k.dumpKey = hdr->id;
+		}
+		else
+		{
+			k.dumpDomain = magic;
+			k.dumpKey = fileKey(hdr);
+			k.key = magic + "/" + k.dumpKey;
+		}
+	}
+	else
+	{
+		k.key = hdr->id;
+		k.dumpKey = hdr->id;
+		k.dumpDomain = hdr->type == TYPE_CHANNEL ? "NAND" : (hdr->type == TYPE_EMUCHANNEL ? "CHANNELS"
+			: (hdr->type == TYPE_GC_GAME ? "GAMECUBE" : "WII"));
+	}
+	k.favKey = k.key;
+	if(hdr->type == TYPE_WII_GAME && (hdr->settings[0] == RIIV_MOD_MAGIC || hdr->settings[0] == GAME_APP_MAGIC))
+	{
+		string section, parent;
+		_titleKey(hdr, section, k.favKey, parent);
+	}
+}
+
+/* a setting moved from an old key to a new one, unless the new one is set already */
+static void moveKey(Config &cfg, const string &fromDomain, const string &from, const string &toDomain, const string &to)
+{
+	if(from.empty() || (upperCase(fromDomain) == upperCase(toDomain) && lowerCase(from) == lowerCase(to))
+		|| !cfg.has(fromDomain, from) || cfg.has(toDomain, to))
+		return;
+	cfg.setString(toDomain, to, cfg.getString(fromDomain, from));
+	cfg.remove(fromDomain, from);
+}
+
+/* Moves a game's favourite and adult-only flag to its keys from older ones: homebrew
+   apps and plugin games without an ID were known by their title, and plugin games the database
+   knows were magic/<title> before WiiFlow Lite 5.4.4. Done as games are listed. */
+void CMenu::_moveOldKeys(const dir_discHdr *hdr, const GameKeys &k)
+{
+	if(hdr->type != TYPE_HOMEBREW && !k.plugin)
+		return;
+	char buf[64] = {0};
+	wcstombs(buf, hdr->title, 63);
+	string title = strrchr(hdr->path, '/') != NULL ? string(buf) : string(hdr->path).substr(0, 63);// scummvm: its path
+	if(hdr->type == TYPE_HOMEBREW)
+	{
+		moveKey(m_gcfg1, k.fav(), title, k.fav(), k.favKey);
+		moveKey(m_gcfg1, k.adult(), title, k.adult(), k.key);
+		return;
+	}
+	string magic = sfmt("%08x", hdr->settings[0]);
+	vector<string> olds(1, title);
+	if(k.key.compare(0, magic.size() + 1, magic + "/") != 0)// known to the database: magic/<file name> is old too
+		olds.push_back(fileKey(hdr));
+	for(size_t o = 0; o < olds.size(); ++o)
+	{
+		moveKey(m_gcfg1, k.fav(), magic + "/" + olds[o], k.fav(), k.favKey);
+		moveKey(m_gcfg1, k.adult(), magic + "/" + olds[o], k.adult(), k.key);
+	}
+}
+
+/* a game's favourite flag, read without adding the key (Config::getBool writes a default in) */
+bool CMenu::_isFavorite(const GameKeys &k)
+{
+	return m_gcfg1.has(k.fav(), k.favKey) && m_gcfg1.testOptBool(k.fav(), k.favKey, false);
+}
+
+bool CMenu::_isFavorite(const dir_discHdr *hdr)
+{
+	GameKeys k;
+	_gameKeys(hdr, k);
+	return _isFavorite(k);
+}
+
+/* whether the parental lock lets a game be listed */
+bool CMenu::_gameShown(const GameKeys &k)
+{
+	return !m_locked || !m_gcfg1.has(k.adult(), k.key) || !m_gcfg1.testOptBool(k.adult(), k.key, false);
+}
+
+/* a title for counting games: discs of one game are one */
+string CMenu::_foldTitle(const dir_discHdr *hdr)
+{
+	std::wstring title(hdr->title);
+	size_t disc = title.rfind(L" (Disc ");
+	if(disc != std::wstring::npos && title[title.size() - 1] == L')')
+		title.erase(disc);
+	return TitleDB::sortKey(title.c_str());
+}
+
+/* What the games Select Series counts depend on, besides titles.ini (read at start): the list
+   caches (a rebuilt one is a new file), list updates still to be made, the devices, and the
+   settings that change which games are listed */
+string CMenu::_seriesListSig(void)
+{
+	string sig;
+	DIR *dir = opendir(m_listCacheDir.c_str());
+	if(dir != NULL)
+	{
+		struct dirent *ent;
+		while((ent = readdir(dir)) != NULL)
+		{
+			struct stat st;
+			if(ent->d_name[0] != '.' && stat(fmt("%s/%s", m_listCacheDir.c_str(), ent->d_name), &st) == 0)
+				sig += sfmt("%s:%lld:%lld|", ent->d_name, (long long)st.st_size, (long long)st.st_mtime);
+		}
+		closedir(dir);
+	}
+	const char *domains[] = { WII_DOMAIN, GC_DOMAIN, CHANNEL_DOMAIN, HOMEBREW_DOMAIN, PLUGIN_DOMAIN, "GENERAL" };
+	for(u8 d = 0; d < ARRAY_SIZE(domains); ++d)
+		sig += m_cfg.has(domains[d], "update_cache") && m_cfg.testOptBool(domains[d], "update_cache", false) ? "u" : "-";
+	for(int dev = 0; dev < MAXDEVICES; ++dev)
+		sig += DeviceHandle.IsInserted(dev) ? "1" : "0";
+	const char *keys[][2] = { {WII_DOMAIN, "partition"}, {WII_DOMAIN, "riivolution_mods"}, {WII_DOMAIN, "game_apps"},
+		{GC_DOMAIN, "partition"}, {CHANNEL_DOMAIN, "partition"}, {CHANNEL_DOMAIN, "channels_type"},
+		{CHANNEL_DOMAIN, "homebrew_apps"}, {HOMEBREW_DOMAIN, "partition"}, {PLUGIN_DOMAIN, "partition"},
+		{PLUGIN_DOMAIN, "database_titles"} };
+	for(u8 k = 0; k < ARRAY_SIZE(keys); ++k)
+		sig += "|" + (m_cfg.has(keys[k][0], keys[k][1]) ? m_cfg.getString(keys[k][0], keys[k][1]) : string());
+	return sig;
+}
+
+/* how Select Series counts a game: once per console, the discs of a game as one */
+string CMenu::_countKey(const dir_discHdr *hdr)
+{
+	return sfmt("%d/%08x/", (int)hdr->type, hdr->type == TYPE_PLUGIN ? hdr->settings[0] : 0) + _foldTitle(hdr);
+}
+
 void CMenu::_initCF(void)
 {
 	Config dump;
@@ -2038,221 +2212,34 @@ void CMenu::_initCF(void)
 	CoverFlow.reserve(m_gameList.size());
 	_applyTitles();
 
-	char cfgKey1[74];
-	char cfgKey2[74];
-	char catKey1[64];
-	char catKey2[64];
-	
-	// filter list based on categories, favorites, and adult only
+	/* list the games the series, favourites and parental lock let through */
+	bool favSeries = m_series == SERIES_FAVORITES;// the Favorites series: every favourite
 	for(vector<dir_discHdr>::iterator hdr = m_gameList.begin(); hdr != m_gameList.end(); ++hdr)
 	{
-		if(m_sourceflow)
-		{
-			if(!m_source.getBool(sfmt("button_%i", hdr->settings[0]), "hidden", false))
-				CoverFlow.addItem(&(*hdr), 0, 0);// no filtering for sourceflow
+		size_t g = hdr - m_gameList.begin();
+		if(!m_series.empty() && !favSeries && m_franchises[g] != m_series)
 			continue;
-		}
-		
-		string favDomain = "FAVORITES";
-		string adultDomain = "ADULTONLY";
-		string playcntDomain = "PLAYCOUNT";
-		string lastplayDomain = "LASTPLAYED";
-		
-		if(hdr->type == TYPE_PLUGIN)
+		GameKeys k;
+		_gameKeys(&(*hdr), k);
+		_moveOldKeys(&(*hdr), k);
+		if((m_favorites || favSeries) && !_isFavorite(k))
+			continue;
+		if(!_gameShown(k))
+			continue;
+		bool hasID = hdr->type != TYPE_HOMEBREW && strcmp(hdr->id, "PLUGIN") != 0;
+		if(dumpGameLst && hasID)
+			dump.setWString(k.dumpDomain, k.dumpKey, hdr->title);
+		int playcount = 0;
+		unsigned int lastPlayed = 0;
+		if(hasID)
 		{
-			favDomain = "FAVORITES_PLUGINS";
-			adultDomain = "ADULTONLY_PLUGINS";
-			string playcntDomain = "PLAYCOUNT_PLUGINS";
-			string lastplayDomain = "LASTPLAYED_PLUGINS";
+			if(m_gcfg1.has(k.playcount(), k.key))
+				playcount = m_gcfg1.getInt(k.playcount(), k.key, 0);
+			if(m_gcfg1.has(k.lastplayed(), k.key))
+				lastPlayed = m_gcfg1.getUInt(k.lastplayed(), k.key, 0);
 		}
-		
-		// 1 is the one used. 2 is a temp copied to 1.
-		string catDomain1 = "";
-		string catDomain2 = "";
-		memset(catKey1, 0, 64);
-		memset(catKey2, 0, 64);
-		memset(cfgKey1, 0, 74);
-		memset(cfgKey2, 0, 74);
-		
-		if(hdr->type == TYPE_HOMEBREW)
-		{
-			wcstombs(cfgKey1, hdr->title, 63);// uses title which is the folder name in apps.
-			wcstombs(catKey1, hdr->title, 63);
-		}
-		else if(hdr->type == TYPE_PLUGIN)
-		{
-			strncpy(m_plugin.PluginMagicWord, fmt("%08x", hdr->settings[0]), 8);
-			
-			// old pre 5.4.4 method which uses plugin magic/title of game
-			if(strrchr(hdr->path, '/') != NULL)
-				wcstombs(catKey1, hdr->title, 63);
-			else
-				memcpy(catKey1, hdr->path, 63);// scummvm
-			strcpy(cfgKey1, fmt("%s/%s", m_plugin.PluginMagicWord, catKey1));
-			
-			// if game has an id from the plugin database we use the new method which uses platform name/id
-			if(strcmp(hdr->id, "PLUGIN") != 0 && !m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "").empty())
-			{
-				strcpy(cfgKey2, fmt("%s/%s", m_platform.getString("PLUGINS", m_plugin.PluginMagicWord).c_str(), hdr->id));
-				if(m_gcfg1.has(favDomain, cfgKey1) && !m_gcfg1.has(favDomain, cfgKey2))// convert old [DOMAIN] key= to new [DOMAIN] key=
-				{
-					m_gcfg1.setString(favDomain, cfgKey2, m_gcfg1.getString(favDomain, cfgKey1));
-					m_gcfg1.remove(favDomain, cfgKey1);// remove old method from cfg1
-				}
-				if(m_gcfg1.has(adultDomain, cfgKey1) && !m_gcfg1.has(adultDomain, cfgKey2))// convert old [DOMAIN] key= to new [DOMAIN] key=
-				{
-					m_gcfg1.setString(adultDomain, cfgKey2, m_gcfg1.getString(adultDomain, cfgKey1));
-					m_gcfg1.remove(adultDomain, cfgKey1);// remove old method from cfg1
-				}
-				strcpy(cfgKey1, cfgKey2);// copy 2 temp to 1 to use.
-			}
-		}
-		else // wii, gc, channels
-		{
-			strcpy(cfgKey1, hdr->id);
-			strcpy(catKey1, hdr->id);
-		}
-		
-		if((!m_favorites || m_gcfg1.getBool(favDomain, cfgKey1, false))
-			&& (!m_locked || !m_gcfg1.getBool(adultDomain, cfgKey1, false)))
-		{
-			string requiredCats = m_cat.getString("GENERAL", "required_categories", "");
-			string selectedCats = m_cat.getString("GENERAL", "selected_categories", "");
-			string hiddenCats = m_cat.getString("GENERAL", "hidden_categories", "");
-			
-			if(hdr->type == TYPE_PLUGIN && m_cat.hasDomain("PLUGINS"))// if using the optional PLUGINS domain for categories_lite.ini
-			{
-				requiredCats = m_cat.getString("PLUGINS", "required_categories", "");
-				selectedCats = m_cat.getString("PLUGINS", "selected_categories", "");
-				hiddenCats = m_cat.getString("PLUGINS", "hidden_categories", "");
-			}
-			
-			u8 numReqCats = requiredCats.length();
-			u8 numSelCats = selectedCats.length();
-			u8 numHidCats = hiddenCats.length();
-			
-			if(hdr->type == TYPE_CHANNEL)
-				catDomain1 = "NAND";
-			else if(hdr->type == TYPE_EMUCHANNEL)
-				catDomain1 = "CHANNELS";
-			else if(hdr->type == TYPE_GC_GAME)
-				catDomain1 = "GAMECUBE";
-			else if(hdr->type == TYPE_WII_GAME)
-				catDomain1 = "WII";
-			else if(hdr->type == TYPE_HOMEBREW)
-				catDomain1 = "HOMEBREW";
-			else //hdr->type == TYPE_PLUGIN
-			{
-				// old categories method use [MAGIC] and game title as the key.
-				catDomain1 = m_plugin.PluginMagicWord;
-				// catKey1 already set above
-				
-				// if game has an id from the plugin database we use the new method which uses [platform name] and id as the key
-				if(strcmp(hdr->id, "PLUGIN") != 0 && !m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "").empty())
-				{
-					catDomain2 = m_platform.getString("PLUGINS", m_plugin.PluginMagicWord);
-					strcpy(catKey2, hdr->id);
-					if(m_cat.has(catDomain1, catKey1) && !m_cat.has(catDomain2, catKey2))// convert old [DOMAIN] key= to new [DOMAIN] key=
-					{
-						m_cat.setString(catDomain2, catKey2, m_cat.getString(catDomain1, catKey1));
-						m_cat.remove(catDomain1, catKey1);// remove old method from categories cfg
-					}
-					strcpy(catKey1, catKey2);// copy 2 temp to 1 to use.
-					catDomain1 = catDomain2;
-				}
-			}
-
-			if(numReqCats != 0 || numSelCats != 0 || numHidCats != 0) // if all 0 skip checking cats and show all games
-			{
-				string idCats= m_cat.getString(catDomain1, catKey1, "");
-				u8 numIdCats = idCats.length();
-				if(numIdCats == 0)
-					m_cat.remove(catDomain1, catKey1);
-				bool inaCat = false;
-				bool inHiddenCat = false;
-				int reqMatch = 0;
-				if(numIdCats != 0)
-				{
-					for(u8 j = 0; j < numIdCats; ++j)
-					{
-						int k = (static_cast<int>(idCats[j])) - 32;
-						if(k <= 0)
-							continue;
-						bool match = false;
-						if(numReqCats != 0)
-						{
-							for(u8 l = 0; l < numReqCats; ++l)
-							{
-								if(k == (static_cast<int>(requiredCats[l]) - 32))
-								{
-									match = true;
-									reqMatch++;
-									inaCat = true;
-								}
-							}
-						}
-						if(match)
-							continue;
-						if(numSelCats != 0)
-						{
-							for(u8 l = 0; l < numSelCats; ++l)
-							{
-								if(k == (static_cast<int>(selectedCats[l]) - 32))
-								{
-									match = true;
-									inaCat = true;
-								}
-							}
-						}
-						if(match)
-							continue;
-						if(numHidCats != 0)
-						{
-							for(u8 l = 0; l < numHidCats; ++l)
-							{
-								if(k == (static_cast<int>(hiddenCats[l]) - 32))
-									inHiddenCat = true;
-							}
-						}
-					}
-				}
-				//continue; means don't add game to list (don't show)
-				if(inHiddenCat)
-					continue;
-				if(numReqCats != reqMatch)
-					continue;
-				if(!inaCat)
-				{
-					if(numHidCats == 0)
-						continue;
-					else if(numSelCats > 0)
-						continue;
-				}
-			}
-
-			if(dumpGameLst && hdr->type != TYPE_HOMEBREW && strcmp(hdr->id, "PLUGIN") != 0)
-				dump.setWString(catDomain1, catKey1, hdr->title);
-
-			if(hdr->type != TYPE_HOMEBREW && strcmp(hdr->id, "PLUGIN") != 0)
-			{
-				int playcount = m_gcfg1.getInt(playcntDomain, cfgKey1, 0);
-				if(playcount == 0)
-					m_gcfg1.remove(playcntDomain, cfgKey1);
-				unsigned int lastPlayed = m_gcfg1.getUInt(lastplayDomain, cfgKey1, 0);
-				if(lastPlayed == 0)
-					m_gcfg1.remove("lastplayDomain", cfgKey1);
-				CoverFlow.addItem(&(*hdr), playcount, lastPlayed, m_sortKeys[hdr - m_gameList.begin()],
-					hdr->type == TYPE_PLUGIN ? m_plugin.GetBoxRotation(hdr->settings[0]) : 0);
-			}
-			else
-				CoverFlow.addItem(&(*hdr), 0, 0, m_sortKeys[hdr - m_gameList.begin()],
-					hdr->type == TYPE_PLUGIN ? m_plugin.GetBoxRotation(hdr->settings[0]) : 0);
-		}
-		/* remove them if false to keep file short */
-		if(!m_gcfg1.getBool(favDomain, cfgKey1))
-			m_gcfg1.remove(favDomain, cfgKey1);
-		if(!m_gcfg1.getBool(adultDomain, cfgKey1))
-			m_gcfg1.remove(adultDomain, cfgKey1);
+		CoverFlow.addItem(&(*hdr), playcount, lastPlayed, m_sortKeys[g],
+			hdr->type == TYPE_PLUGIN ? m_plugin.GetBoxRotation(hdr->settings[0]) : 0);
 	}
 
 	if(CoverFlow.empty())
@@ -2271,85 +2258,77 @@ void CMenu::_initCF(void)
 	CoverFlow.setSorting((Sorting)m_cfg.getInt(_domainFromView(), "sort", 0));
 	
 	/*********************** set box mode and small box mode **************************/
-	if(!m_sourceflow)
+	if(m_current_view == COVERFLOW_HOMEBREW)
 	{
-		if(m_current_view == COVERFLOW_HOMEBREW)
+		CoverFlow.setBoxMode(m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode", true));
+		CoverFlow.setSmallBoxMode(m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false));
+	}
+	else if(m_current_view == COVERFLOW_PLUGIN)
+	{
+		if(enabledPluginsCount == 1)// only one plugin enabled
 		{
-			CoverFlow.setBoxMode(m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode", true));
-			CoverFlow.setSmallBoxMode(m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false));
-		}
-		else if(m_current_view == COVERFLOW_PLUGIN)
-		{
-			if(enabledPluginsCount == 1)// only one plugin enabled
+			if(m_plugin.GetEnabledStatus(HB_PMAGIC))// homebrew plugin
 			{
-				if(m_plugin.GetEnabledStatus(HB_PMAGIC))// homebrew plugin
-				{
-					CoverFlow.setBoxMode(m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode", true));
-					CoverFlow.setSmallBoxMode(m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false));
-				}
-				else 
-				{
-					s8 bm = -1;
-					for(u8 i = 0; m_plugin.PluginExist(i); ++i)
-					{
-						if(m_plugin.GetEnabledStatus(i))
-						{
-							bm = m_plugin.GetBoxMode(i);
-							break;
-						}
-					}
-					if(bm < 0)// if negative then use default setting
-						CoverFlow.setBoxMode(m_cfg.getBool("GENERAL", "box_mode", true));
-					else 
-						CoverFlow.setBoxMode(bm == 0 ? false : true);
-					CoverFlow.setSmallBoxMode(false);
-				}
+				CoverFlow.setBoxMode(m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode", true));
+				CoverFlow.setSmallBoxMode(m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false));
 			}
-			else // more than 1 plugin enabled
+			else 
 			{
-				s8 bm1 = -1;
-				s8 bm2 = -1;
-				bool all_same = true;
+				s8 bm = -1;
 				for(u8 i = 0; m_plugin.PluginExist(i); ++i)
 				{
 					if(m_plugin.GetEnabledStatus(i))
 					{
-						if(bm1 == -1)
-						{
-							bm1 = m_plugin.GetBoxMode(i);
-							if(bm1 < 0)
-								bm1 = m_cfg.getBool("GENERAL", "box_mode", true) ? 1 : 0;
-						}
-						else
-						{
-							bm2 = m_plugin.GetBoxMode(i);
-							if(bm2 < 0)
-								bm2 = m_cfg.getBool("GENERAL", "box_mode", true) ? 1 : 0;
-							if(bm2 != bm1)
-							{
-								all_same = false;
-								break;
-							}
-						}
+						bm = m_plugin.GetBoxMode(i);
+						break;
 					}
 				}
-				if(!all_same)
+				if(bm < 0)// if negative then use default setting
 					CoverFlow.setBoxMode(m_cfg.getBool("GENERAL", "box_mode", true));
-				else
-					CoverFlow.setBoxMode(bm1 == 0 ? false : true);
+				else 
+					CoverFlow.setBoxMode(bm == 0 ? false : true);
 				CoverFlow.setSmallBoxMode(false);
 			}
 		}
-		else
+		else // more than 1 plugin enabled
 		{
-			CoverFlow.setBoxMode(m_cfg.getBool("GENERAL", "box_mode", true));
+			s8 bm1 = -1;
+			s8 bm2 = -1;
+			bool all_same = true;
+			for(u8 i = 0; m_plugin.PluginExist(i); ++i)
+			{
+				if(m_plugin.GetEnabledStatus(i))
+				{
+					if(bm1 == -1)
+					{
+						bm1 = m_plugin.GetBoxMode(i);
+						if(bm1 < 0)
+							bm1 = m_cfg.getBool("GENERAL", "box_mode", true) ? 1 : 0;
+					}
+					else
+					{
+						bm2 = m_plugin.GetBoxMode(i);
+						if(bm2 < 0)
+							bm2 = m_cfg.getBool("GENERAL", "box_mode", true) ? 1 : 0;
+						if(bm2 != bm1)
+						{
+							all_same = false;
+							break;
+						}
+					}
+				}
+			}
+			if(!all_same)
+				CoverFlow.setBoxMode(m_cfg.getBool("GENERAL", "box_mode", true));
+			else
+				CoverFlow.setBoxMode(bm1 == 0 ? false : true);
 			CoverFlow.setSmallBoxMode(false);
 		}
 	}
-	else // sourceflow
+	else
 	{
-		CoverFlow.setBoxMode(m_cfg.getBool(SOURCEFLOW_DOMAIN, "box_mode", true));
-		CoverFlow.setSmallBoxMode(m_cfg.getBool(SOURCEFLOW_DOMAIN, "smallbox", false));
+		CoverFlow.setBoxMode(m_cfg.getBool("GENERAL", "box_mode", true));
+		CoverFlow.setSmallBoxMode(false);
 	}
 	
 	/*********************** Setup coverflow covers settings ***********************/
@@ -2364,10 +2343,10 @@ void CMenu::_initCF(void)
 		string ID = "", filename = "";
 		u32 sourceNumber = 0;
 		u32 variant = 0, variantIdx = 0;
-		if(m_current_view == COVERFLOW_PLUGIN && !m_sourceflow)
+		if(m_current_view == COVERFLOW_PLUGIN)
 		{
 			/* the last item may be a VC title or an app listed in a plugin view; keep its magic then */
-			string curMagic = m_cfg.getString(PLUGIN_DOMAIN, "cur_magic", "00000000");
+			string curMagic = m_cfg.getString(PLUGIN_DOMAIN, _posKey("cur_magic"), "00000000");
 			bool listedItem = false;
 			u8 itemType = TYPE_PLUGIN;
 			if(strncasecmp(curMagic.c_str(), NAND_PMAGIC, 8) == 0)
@@ -2378,7 +2357,7 @@ void CMenu::_initCF(void)
 				itemType = TYPE_HOMEBREW;
 			if(itemType != TYPE_PLUGIN)
 			{
-				string curItem = m_cfg.getString("plugin_item", curMagic, "");
+				string curItem = m_cfg.getString(_posKey("plugin_item"), curMagic, "");
 				for(vector<dir_discHdr>::iterator itr = m_gameList.begin(); itr != m_gameList.end() && !listedItem; ++itr)
 					listedItem = itr->type == itemType &&
 						strcmp(itemType == TYPE_HOMEBREW ? CoverFlow.getFilenameId(&(*itr)) : itr->id, curItem.c_str()) == 0;
@@ -2389,34 +2368,32 @@ void CMenu::_initCF(void)
 				{
 					if(m_plugin.GetEnabledStatus(i))
 					{
-						m_cfg.setString(PLUGIN_DOMAIN, "cur_magic", sfmt("%08x", m_plugin.GetPluginMagic(i)));
+						m_cfg.setString(PLUGIN_DOMAIN, _posKey("cur_magic"), sfmt("%08x", m_plugin.GetPluginMagic(i)));
 						break;
 					}
 				}
 			}
 
-			strncpy(m_plugin.PluginMagicWord, m_cfg.getString(PLUGIN_DOMAIN, "cur_magic").c_str(), 8);
+			strncpy(m_plugin.PluginMagicWord, m_cfg.getString(PLUGIN_DOMAIN, _posKey("cur_magic")).c_str(), 8);
 			
 			if(strncasecmp(m_plugin.PluginMagicWord, GC_PMAGIC, 8) == 0)//NGCM
-				ID = m_cfg.getString("plugin_item", m_plugin.PluginMagicWord, "");
+				ID = m_cfg.getString(_posKey("plugin_item"), m_plugin.PluginMagicWord, "");
 			else if(strncasecmp(m_plugin.PluginMagicWord, WII_PMAGIC, 8) == 0)//NWII
-				ID = m_cfg.getString("plugin_item", m_plugin.PluginMagicWord, "");
+				ID = m_cfg.getString(_posKey("plugin_item"), m_plugin.PluginMagicWord, "");
 			else if(strncasecmp(m_plugin.PluginMagicWord, NAND_PMAGIC, 8) == 0)//NAND
-				ID = m_cfg.getString("plugin_item", m_plugin.PluginMagicWord, "");
+				ID = m_cfg.getString(_posKey("plugin_item"), m_plugin.PluginMagicWord, "");
 			else if(strncasecmp(m_plugin.PluginMagicWord, ENAND_PMAGIC, 8) == 0)//EMUNAND
-				ID = m_cfg.getString("plugin_item", m_plugin.PluginMagicWord, "");
+				ID = m_cfg.getString(_posKey("plugin_item"), m_plugin.PluginMagicWord, "");
 			else
-				filename = m_cfg.getString("plugin_item", m_plugin.PluginMagicWord, "");// homebrew and plugins
+				filename = m_cfg.getString(_posKey("plugin_item"), m_plugin.PluginMagicWord, "");// homebrew and plugins
 		}
-		else if(m_sourceflow && sm_numbers.size() > 0)
-			sourceNumber = stoi(sm_numbers[sm_numbers.size() - 1]);
 		else if(m_current_view == COVERFLOW_HOMEBREW) 
-			filename = m_cfg.getString(HOMEBREW_DOMAIN, "current_item", "");
+			filename = m_cfg.getString(HOMEBREW_DOMAIN, _posKey("current_item"), "");
 		else
 		{
-			ID = m_cfg.getString(_domainFromView(), "current_item", "");
+			ID = m_cfg.getString(_domainFromView(), _posKey("current_item"), "");
 			/* a Riivolution mod or game app: find that entry, not its game */
-			string v = m_cfg.getString(_domainFromView(), "current_variant", "");
+			string v = m_cfg.getString(_domainFromView(), _posKey("current_variant"), "");
 			if(v.compare(0, 5, "riiv:") == 0)
 			{
 				for(u32 m = 0; m < m_riivMods.size(); ++m)
@@ -2449,7 +2426,8 @@ void CMenu::_initCF(void)
 	}
 }
 
-bool CMenu::_loadList(void)
+/* allSeries: every console's games, as the series view lists them (for the Select Series counts) */
+bool CMenu::_loadList(bool allSeries)
 {
 	CoverFlow.clear();// clears filtered list (m_items), cover list (m_covers), and cover textures and stops coverloader
 	m_gameList.clear();
@@ -2458,18 +2436,13 @@ bool CMenu::_loadList(void)
 	m_gameApps.clear();
 	NANDemuView = false;
 	
-	if(m_sourceflow)
+	if(allSeries || !m_series.empty())
 	{
-		m_cacheList.createSFList(m_max_source_btn, m_source, m_sourceDir);
-		for(vector<dir_discHdr>::iterator tmp_itr = m_cacheList.begin(); tmp_itr != m_cacheList.end(); tmp_itr++)
-			m_gameList.push_back(*tmp_itr);
+		gprintf("Creating series list\n");
+		_loadSeriesList();
 		m_cacheList.Clear();
-		if(SF_cacheCovers)
-		{
-			SF_cacheCovers = false;
-			cacheCovers = true;
-		}
-		return true;
+		gprintf("Games found: %i\n", m_gameList.size());
+		return m_gameList.size() > 0;
 	}
 	gprintf("Creating Gamelist\n");
 	if(m_current_view & COVERFLOW_PLUGIN)
@@ -2491,6 +2464,67 @@ bool CMenu::_loadList(void)
 
 	gprintf("Games found: %i\n", m_gameList.size());
 	return m_gameList.size() > 0 ? true : false;
+}
+
+/* Every console's games, for the series view: Wii (with mods and game apps), GameCube, the
+   channels list, and every ROM and homebrew plugin with the VC titles listed with them. A plugin
+   that stands for one of those lists (Wii, GameCube, NAND) is left out so nothing is listed twice,
+   and the plugins' enabled state is put back afterwards: only the list needs them all. */
+void CMenu::_loadSeriesList(void)
+{
+	_loadWiiList();
+	_loadGamecubeList();
+	_loadChannelList();
+
+	vector<bool> wasEnabled;
+	u8 count = 0;
+	for(u8 i = 0; m_plugin.PluginExist(i); ++i)
+	{
+		wasEnabled.push_back(m_plugin.GetEnabledStatus(i));
+		const char *magic = fmt("%08x", m_plugin.GetPluginMagic(i));
+		bool listed = strncasecmp(magic, WII_PMAGIC, 8) == 0 || strncasecmp(magic, GC_PMAGIC, 8) == 0
+			|| strncasecmp(magic, NAND_PMAGIC, 8) == 0 || strncasecmp(magic, ENAND_PMAGIC, 8) == 0;
+		m_plugin.SetEnablePlugin(i, listed ? 1 : 2);
+		if(!listed)
+			count++;
+	}
+	if(count > 0)
+	{
+		/* VC titles of consoles without a plugin are in the channels list, unless a source button
+		   lists them with the plugins ("vc" magic): then they come with the plugins here */
+		bool hadOtherVC = m_cfg.has(PLUGIN_DOMAIN, "other_vc"), hadSoftware = m_cfg.has(PLUGIN_DOMAIN, "software_channels");
+		bool otherVC = m_cfg.getBool(PLUGIN_DOMAIN, "other_vc", false);
+		bool software = m_cfg.getBool(PLUGIN_DOMAIN, "software_channels", false);
+		u8 prevCount = enabledPluginsCount;
+		enabledPluginsCount = count;
+		m_cfg.setBool(PLUGIN_DOMAIN, "other_vc", true);
+		m_cfg.setBool(PLUGIN_DOMAIN, "software_channels", false);
+		_loadPluginList();
+		m_cfg.setBool(PLUGIN_DOMAIN, "other_vc", otherVC);// put back, or taken out if they weren't set
+		m_cfg.setBool(PLUGIN_DOMAIN, "software_channels", software);
+		if(!hadOtherVC)
+			m_cfg.remove(PLUGIN_DOMAIN, "other_vc");
+		if(!hadSoftware)
+			m_cfg.remove(PLUGIN_DOMAIN, "software_channels");
+		enabledPluginsCount = prevCount;
+	}
+	for(u8 i = 0; i < wasEnabled.size(); ++i)
+		m_plugin.SetEnablePlugin(i, wasEnabled[i] ? 2 : 1);
+
+	/* an app listed with the channels and by a homebrew plugin: once */
+	for(size_t a = m_gameList.size(); a-- > 0;)
+	{
+		if(m_gameList[a].type != TYPE_HOMEBREW)
+			continue;
+		for(size_t b = 0; b < a; ++b)
+		{
+			if(m_gameList[b].type == TYPE_HOMEBREW && strcasecmp(m_gameList[b].path, m_gameList[a].path) == 0)
+			{
+				m_gameList.erase(m_gameList.begin() + a);
+				break;
+			}
+		}
+	}
 }
 
 bool CMenu::_loadWiiList(void)
@@ -2695,6 +2729,16 @@ void CMenu::_titleKey(const dir_discHdr *hdr, string &section, string &key, stri
 		key.clear();
 }
 
+/* the series of a titles.ini franchise: the part before its "/" */
+static string seriesName(const string &franchise)
+{
+	string s = franchise.substr(0, franchise.find('/'));
+	size_t b = s.find_first_not_of(" \t");
+	if(b == string::npos)
+		return string();
+	return s.substr(b, s.find_last_not_of(" \t") - b + 1);
+}
+
 /* Give every game in m_gameList its titles.ini title and work out its sort key: the title folded
    (TitleDB::sortKey), after its parent's key when it has one, so a mod, hack or extra disc sorts
    directly after the game it belongs to. Read again on every _initCF, so it's never out of step
@@ -2702,8 +2746,7 @@ void CMenu::_titleKey(const dir_discHdr *hdr, string &section, string &key, stri
 void CMenu::_applyTitles(void)
 {
 	m_sortKeys.assign(m_gameList.size(), string());
-	if(m_sourceflow)
-		return;
+	m_franchises.assign(m_gameList.size(), string());
 	TitleDB db;
 	db.load(fmt("%s/" TITLEDB_FILENAME, m_settingsDir.c_str()));
 
@@ -2750,6 +2793,15 @@ void CMenu::_applyTitles(void)
 				sortKey = parentKey + TitleDB::SORT_CHILD + sortKey;
 		}
 		m_sortKeys[i] = sortKey;
+		/* its series; a mod, hack or extra disc without a franchise of its own is in its game's */
+		string franchise = entry != NULL ? entry->franchise : string();
+		if(franchise.empty() && !parent.empty())
+		{
+			const TitleDB::Entry *p = db.find(section, parent);
+			if(p != NULL)
+				franchise = p->franchise;
+		}
+		m_franchises[i] = seriesName(franchise);
 	}
 }
 
@@ -3197,8 +3249,11 @@ void CMenu::_cleanupDefaultFont()
 
 const char *CMenu::_domainFromView()
 {
-	if(m_sourceflow)
-		return SOURCEFLOW_DOMAIN;
+	if(!m_series.empty())// each series its own: [SERIES_SUPER_MARIO], [SERIES_FAVORITES]
+	{
+		m_seriesDomain = upperCase(SERIES_DOMAIN "_" + _seriesKey(m_series));
+		return m_seriesDomain.c_str();
+	}
 	switch(m_current_view)
 	{
 		case COVERFLOW_CHANNEL:
@@ -3358,13 +3413,6 @@ const char *CMenu::getBoxPath(const dir_discHdr *element)
 	}
 	else if(element->type == TYPE_HOMEBREW)// use folder name for the png name
 		return fmt("%s/homebrew/%s.png", m_boxPicDir.c_str(), strrchr(element->path, '/') + 1);
-	else if(element->type == TYPE_SOURCE)//sourceflow
-	{
-		const char *coverImg = strrchr(element->path, '/') + 1;
-		if(coverImg == NULL)
-			return NULL;
-		return fmt("%s/full_covers/%s", m_sourceDir.c_str(), coverImg);
-	}
 	return fmt("%s/%s.png", m_boxPicDir.c_str(), getCoverName(element));
 }
 
@@ -3393,25 +3441,6 @@ const char *CMenu::getFrontPath(const dir_discHdr *element)
 		}
 		else
 			return fmt("%s/homebrew/%s.png", m_picDir.c_str(), strrchr(element->path, '/') + 1);
-	}
-	else if(element->type == TYPE_SOURCE)//sourceflow
-	{
-		const char *coverImg = strrchr(element->path, '/') + 1;
-		if(coverImg == NULL)
-			return NULL;
-		const char *coverPath = fmt("%s/front_covers/%s", m_sourceDir.c_str(), coverImg);
-		if(m_cfg.getBool(SOURCEFLOW_DOMAIN, "smallbox") || !fsop_FileExist(coverPath))
-		{
-			string themeName = m_cfg.getString("GENERAL", "theme", "default");
-			coverPath = fmt("%s/small_covers/%s/%s", m_sourceDir.c_str(), themeName.c_str(), coverImg);
-			if(!fsop_FileExist(coverPath))
-			{
-				coverPath = fmt("%s/small_covers/%s", m_sourceDir.c_str(), coverImg);
-				if(!fsop_FileExist(coverPath))
-					return element->path;
-			}
-		}
-		return coverPath;
 	}
 	return fmt("%s/%s.png", m_picDir.c_str(), getCoverName(element));
 }

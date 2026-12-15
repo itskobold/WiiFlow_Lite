@@ -115,7 +115,6 @@ void CMenu::_launch(const dir_discHdr *hdr)
 	m_gameList.clear();// we no longer need entire gamelist now that we got the header that we need.
 	
 	MusicPlayer.Stop();
-	m_cfg.setInt("GENERAL", "cat_startpage", m_catStartPage);
 	m_gcfg2.load(fmt("%s/" GAME_SETTINGS2_FILENAME, m_settingsDir.c_str()));
 
 	/* change to current game's partition */
@@ -190,7 +189,7 @@ void CMenu::_launch(const dir_discHdr *hdr)
 			bootpath = fmt("%s/boot.elf", launchHdr.path);
 		if(fsop_FileExist(bootpath))
 		{
-			m_cfg.setString(HOMEBREW_DOMAIN, "current_item", strrchr(launchHdr.path, '/') + 1);
+			m_cfg.setString(HOMEBREW_DOMAIN, _posKey("current_item"), strrchr(launchHdr.path, '/') + 1);
 			vector<string> arguments = _getMetaXML(bootpath);
 			gprintf("launching homebrew app\n");
 			_launchHomebrew(bootpath, arguments);
@@ -293,7 +292,6 @@ void CMenu::_launchHomebrew(const char *filepath, vector<string> arguments)
 	_launchShutdown();
 	m_gcfg1.save(true);
 	m_gcfg2.save(true);
-	m_cat.save(true);
 	m_cfg.save(true);
 
 	Playlog_Delete();
@@ -544,7 +542,6 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		/* configs no longer needed */
 		m_gcfg1.save(true);
 		m_gcfg2.save(true);
-		m_cat.save(true);
 		m_cfg.save(true);
 
 		bool ret = (Nintendont_GetLoader(use_slippi) && LoadAppBooter(fmt("%s/app_booter.bin", m_binsDir.c_str())));
@@ -711,7 +708,6 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		/* configs no longer needed */
 		m_gcfg1.save(true);
 		m_gcfg2.save(true);
-		m_cat.save(true);
 		m_cfg.save(true);
 
 		/* remove btns and sounds */
@@ -862,7 +858,6 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 		/* configs no longer needed */
 		m_gcfg1.save(true);
 		m_gcfg2.save(true);
-		m_cat.save(true);
 		m_cfg.save(true);
 		cleanup();//no more error messages we can now cleanup
 		ShutdownBeforeExit();// before wii_launch channel
@@ -954,7 +949,6 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	/* configs no longer needed */
 	m_gcfg1.save(true);
 	m_gcfg2.save(true);
-	m_cat.save(true);
 	m_cfg.save(true);
 
 	/* launch via neek2o */
@@ -1094,7 +1088,6 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 				
 				/* prepare to launch GC disc */
 				MusicPlayer.Stop();
-				m_cfg.setInt("GENERAL", "cat_startpage", m_catStartPage);
 				currentPartition = m_cfg.getInt(GC_DOMAIN, "partition", 1);
 				_launchGC(hdr, dvd);
 				return;
@@ -1118,7 +1111,6 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 			
 			/* prepare to launch Wii disc */
 			MusicPlayer.Stop();
-			m_cfg.setInt("GENERAL", "cat_startpage", m_catStartPage);
 			currentPartition = m_cfg.getInt(WII_DOMAIN, "partition", 1);
 		}
 	}
@@ -1289,7 +1281,6 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	/* save and close config files */
 	m_gcfg1.save(true);
 	m_gcfg2.save(true);
-	m_cat.save(true);
 	m_cfg.save(true);
 
 	/* load external booter bin files */

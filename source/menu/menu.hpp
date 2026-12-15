@@ -70,14 +70,10 @@ private:
 	u8 m_prev_view;
 	u8 m_current_view;
 	u8 enabledPluginsCount;
-	u8 m_catStartPage;
-	u8 m_max_categories;
-	bool m_clearCats;
 	bool m_getFavs;
 	bool m_newGame;
 	bool show_mem;
 	bool cacheCovers;
-	bool SF_cacheCovers;
 	bool CFLocked;
 	bool Auto_hide_icons;
 	bool m_snapshot_loaded;
@@ -91,7 +87,6 @@ private:
 	CFanart m_fa;
 	Config m_cfg;
 	Config m_loc;
-	Config m_cat;
 	Config m_source;
 	Config m_gcfg1;
 	Config m_gcfg2;
@@ -112,7 +107,6 @@ private:
 	char cf_domain[16];
 	volatile bool m_exit;
 	bool m_use_source;// source_menu.ini found & ok to use source menu/flow
-	bool m_sourceflow;// in sourceflow view
 	bool m_refreshGameList;
 	bool m_bnr_settings;
 	bool m_directLaunch;
@@ -210,7 +204,6 @@ private:
 	TexData m_mainCustomBg[2];
 	
 // Main Coverflow
-	s16 m_mainBtnCategories;
 	s16 m_mainBtnConfig;
 	s16 m_mainBtnHome;
 	s16 m_mainBtnFavoritesOn;
@@ -366,7 +359,6 @@ private:
 	};
 	s16 m_gameBtnFavoriteOn;
 	s16 m_gameBtnFavoriteOff;
-	s16 m_gameBtnCategories;
 	s16 m_gameBtnDelete;
 	s16 m_gameBtnSettings;
 	s16 m_gameBtnPlay;
@@ -664,10 +656,6 @@ private:
 		TexData checkboxoffs;
 		TexData checkboxon;
 		TexData checkboxons;
-		TexData checkboxHid;
-		TexData checkboxHids;
-		TexData checkboxReq;
-		TexData checkboxReqs;
 		TexData pbarTexL;
 		TexData pbarTexR;
 		TexData pbarTexC;
@@ -716,7 +704,6 @@ private:
 	void _initErrorMenu();
 	void _initConfigMenu();
 	void _initConfigGCMenu();
-	void _initConfigSrc();
 	void _initConfigHB();
 	void _initBoot(void);
 	void _initNandEmuMenu();
@@ -731,7 +718,6 @@ private:
 	void _initCheatSettingsMenu();
 	void _initCoverBanner();
 	void _initWBFSMenu();
-	void _initCategorySettingsMenu();
 	void _initHomeAndExitToMenu();
 	void _initAboutMenu();
 	void _initExplorer();
@@ -743,7 +729,6 @@ private:
 	void _textError(void);
 	void _textConfig(void);
 	void _textConfigGC(void);
-	void _textConfigSrc(void);
 	void _textConfigHB(void);
 	void _textBoot(void);
 	void _textNandEmu(void);
@@ -757,7 +742,6 @@ private:
 	void _textCheatSettings(void);
 	void _textCoverBanner(void);
 	void _textWBFS(void);
-	void _textCategorySettings(void);
 	void _textHome(void);
 	void _textExitTo(void);
 	void _textShutdown(void);
@@ -773,7 +757,6 @@ private:
 	void _hideConfigMain(bool instant = true);
 	void _hideConfigButtons(bool instant = true);
 	void _hideConfigGC(bool instant = true);
-	void _hideConfigSrc(bool instant = true);
 	void _hideConfigHB(bool instant = true);
 	void _hideBoot(bool instant = true);
 	void _hideNandEmu(bool instant = true);
@@ -789,7 +772,6 @@ private:
 	void _hideCheatSettings(bool instant = false);
 	void _hideCoverBanner(bool instant = true);
 	void _hideWBFS(bool instant = false);
-	void _hideCategorySettings(bool instant = false);
 	void _hideHome(bool instant = false);
 	void _hideExitTo(bool instant = false);
 	void _hideShutdown(bool instant = false);
@@ -799,7 +781,6 @@ private:
 	void _hideSource(bool instant = false);
 	void _hidePluginSettings(bool instant = false);
 	void _hideCheckboxesMenu(bool instant = false);
-	void _hideSM_Editor(bool instant = false);
 // menu shows
 	void _showMain(void);
 	void _showCF(bool refreshList = false);
@@ -807,7 +788,6 @@ private:
 	void _showError(void);
 	void _showConfigMain(void);
 	void _showConfigGC(void);
-	void _showConfigSrc(bool m_sourceflow = false);
 	void _showConfigHB(void);
 	void _showBoot(void);
 	void _showNandEmu(void);
@@ -823,7 +803,6 @@ private:
 	void _showCheatSettings(void);
 	void _showCoverBanner(void);
 	void _showWBFS(WBFS_OP op);
-	void _showCategorySettings(void);
 	void _showHome(void);
 	void _showExitTo(void);
 	void _showShutdown(void);	
@@ -833,12 +812,10 @@ private:
 	void _showSource(void);
 	void _showPluginSettings(void);
 	void _showCheckboxesMenu(void);
-	void _showSM_Editor(void);
 // menu main functions
 	void _error(const wstringEx &msg);
 	void _configMain(void);
 	void _configGC(void);
-	void _ConfigSrc();
 	void _ConfigHB();
 	void _Boot();
 	int _NandEmuCfg(void);
@@ -854,7 +831,6 @@ private:
 	void _CheatSettings();
 	void _CoverBanner(void);
 	bool _wbfsOp(WBFS_OP op);
-	void _CategorySettings(bool fromGameSet = false);
 	bool _Home();
 	bool _homeFromMenu(void);
 	void _homeTheme(int direction);
@@ -867,7 +843,6 @@ private:
 	bool _Source();
 	void _PluginSettings();
 	void _checkboxesMenu(u8 md);
-	void _SM_Editor();
 
 //nand emu functions
 	int _FindEmuPart(bool savesnand, bool searchvalid);
@@ -898,16 +873,39 @@ private:
 	void _buildSourceBtnList(void);
 	void _selectSourceBtn(void);
 	void _saveSourceSel(void);
+	void _buildSeriesList(void);
+	void _sortSeriesList(void);
+	/* where a game's settings are kept: gameconfig1.ini's [FAVORITES], [ADULTONLY], [PLAYCOUNT]
+	   and [LASTPLAYED] (with _PLUGINS for plugin games), and titlesdump.ini (see _gameKeys) */
+	struct GameKeys
+	{
+		bool plugin;
+		string key;// in [ADULTONLY], [PLAYCOUNT], [LASTPLAYED]
+		string favKey;// in [FAVORITES]
+		string dumpDomain, dumpKey;// in titlesdump.ini
+		const char *fav() const { return plugin ? "FAVORITES_PLUGINS" : "FAVORITES"; }
+		const char *adult() const { return plugin ? "ADULTONLY_PLUGINS" : "ADULTONLY"; }
+		const char *playcount() const { return plugin ? "PLAYCOUNT_PLUGINS" : "PLAYCOUNT"; }
+		const char *lastplayed() const { return plugin ? "LASTPLAYED_PLUGINS" : "LASTPLAYED"; }
+	};
+	void _gameKeys(const dir_discHdr *hdr, GameKeys &k);
+	void _moveOldKeys(const dir_discHdr *hdr, const GameKeys &k);
+	bool _isFavorite(const GameKeys &k);
+	bool _isFavorite(const dir_discHdr *hdr);
+	bool _gameShown(const GameKeys &k);
+	string _foldTitle(const dir_discHdr *hdr);
+	string _countKey(const dir_discHdr *hdr);
+	string _seriesListSig(void);
+	static string _seriesKey(const string &series);
+	void _updateSeriesTiles(void);
+	void _selectSeriesTile(void);
+	bool _seriesScrollBar(void);
+	void _switchSourceMenu(bool fromSetupBtn);
 //select plugins menu
 	void _updatePluginText(void);
 	void _updatePluginCheckboxes(void);
 	void _updateCheckboxesText(void);
 	void _updateCheckboxes(void);
-//categories menu
-	void _updateCatCheckboxes(void);
-	void _getGameCategories(void);
-	void _setGameCategories(void);
-	void _setCatGenDomain(void);
 //adjust coverflow menu
 	void _cfParam(bool inc, int i, const SCFParamDesc &p, int cfVersion, bool wide);
 	const char *_cfDomain(bool selected = false);
@@ -946,6 +944,8 @@ private:
 // game selected menu functions
 	void _extractBnr(const dir_discHdr *hdr);
 	void _setCurrentItem(const dir_discHdr *hdr);
+	/* a coverflow position key: the favourites-only list keeps its own ("current_item_fav") */
+	string _posKey(const char *key) { return m_favorites ? string(key) + "_fav" : string(key); }
 	void _cleanupBanner(bool gamechange = false);
 	void _cleanupVideo();
 	bool _startVideo();
@@ -961,7 +961,8 @@ private:
 	bool m_video_playing;
 	
 // gamelist functions
-	bool _loadList(void);
+	bool _loadList(bool allSeries = false);
+	void _loadSeriesList(void);
 	bool _loadWiiList(void);
 	bool _loadGamecubeList(void);
 	struct ChannelFilter
@@ -985,6 +986,17 @@ private:
 	void _applyTitles(void);
 	void _titleKey(const dir_discHdr *hdr, string &section, string &key, string &implicitParent);
 	vector<string> m_sortKeys;// by m_gameList index, set by _applyTitles
+	vector<string> m_franchises;// by m_gameList index: its series (see m_series), set by _applyTitles
+	/* series view: the games of one series from every console. A series is a titles.ini franchise
+	   up to its "/" ("Donkey Kong/Donkey Kong Land" is Donkey Kong; "Other/<name>" is Other). */
+	string m_series;// the series listed, "" when a console is
+	struct SeriesInfo { string name; u32 games; };
+	vector<SeriesInfo> m_seriesList;// the Select Series tiles, most games first
+	/* every game Select Series counts, kept while the lists it was made from stay the same */
+	struct SeriesGame { string series, countKey; GameKeys keys; };
+	vector<SeriesGame> m_seriesGames;
+	string m_seriesGamesSig;// _seriesListSig() of m_seriesGames, "" until it is made
+	string m_seriesDomain;// a series' wiiflow_lite.ini section, for _domainFromView
 	bool _sourceBtnHasMagic(const char *token);
 	void _addChannels(const ChannelFilter &filter);
 	/* Riivolution mods launched through Friivolution (menu_riivolution.cpp) */
@@ -1028,21 +1040,16 @@ private:
 	void _updateBg(void);
 	void _drawBg(void);
 
-//sourceflow functions
-	void _sourceFlow();
-	int _getSrcFlow();
-	void _setSrcFlow(int version);
+//source menu pages (tiers)
 	bool _srcTierBack(bool home);
 	void _srcTierLoad(string fn);
 	void _restoreSrcTiers();
-	void _getSFlowBgTex();
 	
 // misc functions
 	void listThemes(const char * path, vector<string> &themes);
 	void _resetGCSettings(const string &id);
 	void RemoveCover(const char *id);
 	void _setPartition(s8 direction = 0, u8 partition = 0, u8 coverflow = 0);
-	int _sfCacheCoversNeeded();
 	int _cacheCovers(void);
 	int _cacheCover(const dir_discHdr *hdr, bool smallBox);
 	void _mainLoopCommon(bool withCF = false, bool adjusting = false);

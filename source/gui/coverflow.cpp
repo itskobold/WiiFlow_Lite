@@ -2885,9 +2885,6 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 	if(box && m_smallBox)// prevent smallbox from loading full box cover
 		return CL_ERROR;
 		
-	if(blankBoxCover && m_items[i].hdr->type == TYPE_SOURCE)// blank covers not used for sourceflow
-		return CL_ERROR;
-		
 	bool allocFailed = false;
 
 	/* try to find the wfc texture file in the cache folder */
@@ -2915,7 +2912,7 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 		else
 			mainMenu.getCoverNameBuf(m_items[i].hdr, wfcTitle, sizeof(wfcTitle));
 			
-		/* get coverfolder for plugins, sourceflow, and homebrew */
+		/* get coverfolder for plugins and homebrew */
 		if(m_items[i].hdr->type == TYPE_PLUGIN)
 		{
 			wfcCoverDir = m_plugin.GetCoverFolderName(m_items[i].hdr->settings[0]);
@@ -2925,8 +2922,6 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 				return CL_ERROR;
 			}
 		}
-		if(m_items[i].hdr->type == TYPE_SOURCE)
-			wfcCoverDir = "sourceflow";
 		if(m_items[i].hdr->type == TYPE_HOMEBREW)
 			wfcCoverDir = "homebrew";
 			

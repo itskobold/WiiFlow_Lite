@@ -9,7 +9,6 @@
 #define HOMEBREW_DIR			"apps"
 #define DF_GC_GAMES_DIR			"%s:/games"
 #define CFG_FILENAME			"wiiflow_lite.ini"
-#define CAT_FILENAME			"categories_lite.ini"
 #define SOURCE_FILENAME			"source_menu.ini"
 #define CTITLES_FILENAME		"custom_titles.ini"
 #define TITLES_DUMP_FILENAME	"titlesdump.ini"
@@ -23,7 +22,9 @@
 #define CHANNEL_DOMAIN			"CHANNELS"
 #define PLUGIN_DOMAIN			"PLUGINS"
 #define HOMEBREW_DOMAIN			"HOMEBREW"
-#define SOURCEFLOW_DOMAIN		"SOURCEFLOW"
+#define SOURCEFLOW_DOMAIN		"SOURCEFLOW"// the source menu's open pages (tiers); named for the removed sourceflow
+#define SERIES_DOMAIN			"SERIES"
+#define SERIES_FAVORITES		"*Favorites*"// the series name of Select Series' Favorites tile
 
 #define	WII_PMAGIC				"4E574949"
 #define	GC_PMAGIC				"4E47434D"

@@ -198,7 +198,7 @@ bool CMenu::_Home(void)
 	_hideHome();
 	if(!m_exit && m_themeName != openTheme)
 	{
-		/* new theme: reload wiiflow with it (main() clears the sourceflow cache first) */
+		/* new theme: reload wiiflow with it (main() resets the source menu's page first) */
 		m_reload = true;
 		m_exit = true;
 	}
@@ -533,57 +533,6 @@ void CMenu::_textShutdown(void)
 }
 /*******************************************************************************/
 
-int CMenu::_sfCacheCoversNeeded()// for sourceflow
-{
-	CoverFlow.stopCoverLoader(true);
-	
-	string coverPath;
-	string wfcPath;
-	string cachePath = m_cacheDir + "/sourceflow/";
-	string gameNameOrID;
-
-	bool smallBox = m_cfg.getBool(SOURCEFLOW_DOMAIN, "smallbox", false);
-	int missing = 0;
-	
-	for(vector<dir_discHdr>::iterator hdr = m_gameList.begin(); hdr != m_gameList.end(); ++hdr)
-	{
-		/* get cover png path */
-		bool blankCover = false;
-		bool fullCover = true;
-		coverPath.assign(getBoxPath(&(*hdr)));
-		if(!fsop_FileExist(coverPath.c_str()) || smallBox)
-		{
-			fullCover = false;
-			coverPath.assign(getFrontPath(&(*hdr)));
-			if(!fsop_FileExist(coverPath.c_str()) && !smallBox)
-			{
-				fullCover = true;
-				coverPath.assign(getBlankCoverPath(&(*hdr)));
-				blankCover = true;
-				if(!fsop_FileExist(coverPath.c_str()))
-					continue;
-			}
-		}
-
-		/* get game name or ID */
-		if(!blankCover)
-			gameNameOrID.assign(getCoverName(&(*hdr)));
-		else
-			gameNameOrID.assign(coverPath.substr(coverPath.find_last_of("/") + 1));
-		
-		/* get cover wfc path */
-		if(smallBox)
-			wfcPath.assign(cachePath + gameNameOrID + "_small.wfc");
-		else
-			wfcPath.assign(cachePath + gameNameOrID);
-		
-		/* if wfc doesn't exist or is flat and have full cover */
-		if(!fsop_FileExist(wfcPath.c_str()) || (!CoverFlow.fullCoverCached(wfcPath.c_str()) && fullCover))
-			missing++;
-	}
-	return missing;
-}
-
 int CMenu::_cacheCovers()
 {
 	CoverFlow.stopCoverLoader(true);
@@ -593,11 +542,9 @@ int CMenu::_cacheCovers()
 	u32 index = 0;
 	
 	bool smallBox = false;
-	if(m_current_view == COVERFLOW_HOMEBREW && !m_sourceflow)
+	if(m_current_view == COVERFLOW_HOMEBREW)
 		smallBox = m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false);
-	else if(m_sourceflow)
-		smallBox = m_cfg.getBool(SOURCEFLOW_DOMAIN, "smallbox", false);
-	else if(m_current_view == COVERFLOW_PLUGIN && !m_sourceflow)
+	else if(m_current_view == COVERFLOW_PLUGIN)
 	{
 		if(enabledPluginsCount == 1 && m_plugin.GetEnabledStatus(HB_PMAGIC))
 			smallBox = m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false);
@@ -647,7 +594,7 @@ int CMenu::_cacheCover(const dir_discHdr *hdr, bool smallBox)// fix hdr
 	/* get cover png path */
 	bool blankCover = false;
 	bool fullCover = true;
-	if(smallBox)// homebrew or sourceflow
+	if(smallBox)// homebrew
 	{
 		fullCover = false;
 		strlcpy(coverPath, getFrontPath(hdr), sizeof(coverPath));
@@ -678,8 +625,6 @@ int CMenu::_cacheCover(const dir_discHdr *hdr, bool smallBox)// fix hdr
 	/* get cache folder path */
 	if(hdr->type == TYPE_PLUGIN)
 		snprintf(cachePath, sizeof(cachePath), "%s/%s", m_cacheDir.c_str(), m_plugin.GetCoverFolderName(hdr->settings[0]));
-	else if(m_sourceflow)
-		snprintf(cachePath, sizeof(cachePath), "%s/sourceflow", m_cacheDir.c_str());
 	else if(hdr->type == TYPE_HOMEBREW)
 		snprintf(cachePath, sizeof(cachePath), "%s/homebrew", m_cacheDir.c_str());
 	else

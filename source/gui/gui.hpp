@@ -44,6 +44,8 @@ public:
 	void setBtnTexture(s16 id, TexData &texNormal, TexData &texSelected, bool cleanup = true);
 	void freeBtnTexture(s16 id);
 	void setPointerOnly(s16 id, bool pointerOnly = true);// skipped by d-pad up/down
+	void setFixedSize(s16 id, bool fixedSize = true);// not enlarged when selected or clicked
+	void setSelTextColor(s16 id, const CColor &color);// a button's text colour while selected
 	void setTexture(s16 id ,TexData &bg);
 	void setTexture(s16 id, TexData &bg, int width, int height);
 	void setTexture(s16 id, TexData &bg, int x_pos, int y_pos, int width, int height);
@@ -124,7 +126,10 @@ private:
 		GuiSound *hoverSound;
 		bool pointerOnly;
 	public:
-		SButton(void) { t = GUIELT_BUTTON; pointerOnly = false; }
+		bool fixedSize;
+		bool hasTextColorSel;
+		CColor textColorSel;// the text's colour while selected, when hasTextColorSel
+		SButton(void) { t = GUIELT_BUTTON; pointerOnly = false; fixedSize = false; hasTextColorSel = false; }
 		virtual void tick(void);
 	};
 	struct SLabel : public SElement
@@ -163,6 +168,7 @@ private:
 	int m_navX;// column kept while stepping up/down through wider buttons
 	s32 m_navXFor;// the button m_navX was kept for
 private:
+	static float _selScale(const SElement &e, float scale);// how much a selected element grows
 	void _drawBtn(SButton &b, bool selected, bool click);
 	void _drawLbl(SLabel &b);
 	void _drawPBar(const SProgressBar &b);

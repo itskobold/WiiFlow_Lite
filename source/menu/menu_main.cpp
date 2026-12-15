@@ -23,7 +23,6 @@ void CMenu::_hideMain(bool instant)
 {
 	m_btnMgr.hide(m_mainBtnNext, instant);
 	m_btnMgr.hide(m_mainBtnPrev, instant);
-	m_btnMgr.hide(m_mainBtnCategories, instant);
 	m_btnMgr.hide(m_mainBtnConfig, instant);
 	m_btnMgr.hide(m_mainBtnHome, instant);
 	m_btnMgr.hide(m_mainBtnHomebrew, instant);
@@ -45,67 +44,62 @@ void CMenu::_hideMain(bool instant)
 
 void CMenu::_getCustomBgTex()
 {
-	if(m_sourceflow)
-		_getSFlowBgTex();
-	else
+	curCustBg = loopNum(curCustBg + 1, 2);
+	string fn = "";
+	if(m_platform.loaded())
 	{
-		curCustBg = loopNum(curCustBg + 1, 2);
-		string fn = "";
-		if(m_platform.loaded())
+		m_plugin.PluginMagicWord[0] = '\0';
+		u8 i = 0;
+		switch(m_current_view)
 		{
-			m_plugin.PluginMagicWord[0] = '\0';
-			u8 i = 0;
-			switch(m_current_view)
-			{
-				case COVERFLOW_CHANNEL:
-					if(m_cfg.getInt(CHANNEL_DOMAIN, "channels_type") & CHANNELS_REAL)
-						strncpy(m_plugin.PluginMagicWord, NAND_PMAGIC, 9);
-					else
-						strncpy(m_plugin.PluginMagicWord, ENAND_PMAGIC, 9);
-					break;
-				case COVERFLOW_HOMEBREW:
-					strncpy(m_plugin.PluginMagicWord, HB_PMAGIC, 9);
-					break;
-				case COVERFLOW_GAMECUBE:
-					strncpy(m_plugin.PluginMagicWord, GC_PMAGIC, 9);
-					break;
-				case COVERFLOW_PLUGIN:
-					while(m_plugin.PluginExist(i) && !m_plugin.GetEnabledStatus(i)) { ++i; }
-					if(m_plugin.PluginExist(i))
-						strncpy(m_plugin.PluginMagicWord, fmt("%08x", m_plugin.GetPluginMagic(i)), 8);
-					else if(m_cfg.getBool(PLUGIN_DOMAIN, "software_channels", false))// a channels-only button
-						strncpy(m_plugin.PluginMagicWord, (m_cfg.getInt(CHANNEL_DOMAIN, "channels_type") & CHANNELS_REAL) ? NAND_PMAGIC : ENAND_PMAGIC, 9);
-					break;
-				default:// wii
-					strncpy(m_plugin.PluginMagicWord, WII_PMAGIC, 9);
-			}
-			if(strlen(m_plugin.PluginMagicWord) == 8)
-				fn = m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "");
+			case COVERFLOW_CHANNEL:
+				if(m_cfg.getInt(CHANNEL_DOMAIN, "channels_type") & CHANNELS_REAL)
+					strncpy(m_plugin.PluginMagicWord, NAND_PMAGIC, 9);
+				else
+					strncpy(m_plugin.PluginMagicWord, ENAND_PMAGIC, 9);
+				break;
+			case COVERFLOW_HOMEBREW:
+				strncpy(m_plugin.PluginMagicWord, HB_PMAGIC, 9);
+				break;
+			case COVERFLOW_GAMECUBE:
+				strncpy(m_plugin.PluginMagicWord, GC_PMAGIC, 9);
+				break;
+			case COVERFLOW_PLUGIN:
+				while(m_plugin.PluginExist(i) && !m_plugin.GetEnabledStatus(i)) { ++i; }
+				if(m_plugin.PluginExist(i))
+					strncpy(m_plugin.PluginMagicWord, fmt("%08x", m_plugin.GetPluginMagic(i)), 8);
+				else if(m_cfg.getBool(PLUGIN_DOMAIN, "software_channels", false))// a channels-only button
+					strncpy(m_plugin.PluginMagicWord, (m_cfg.getInt(CHANNEL_DOMAIN, "channels_type") & CHANNELS_REAL) ? NAND_PMAGIC : ENAND_PMAGIC, 9);
+				break;
+			default:// wii
+				strncpy(m_plugin.PluginMagicWord, WII_PMAGIC, 9);
 		}
-		if(fn.length() > 0)
-		{
-			if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s/%s.png", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str())) != TE_OK)
-			{	
-				if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s/%s.jpg", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str())) != TE_OK)
+		if(strlen(m_plugin.PluginMagicWord) == 8)
+			fn = m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "");
+	}
+	if(fn.length() > 0)
+	{
+		if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s/%s.png", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str())) != TE_OK)
+		{	
+			if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s/%s.jpg", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str())) != TE_OK)
+			{
+				if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s.png", m_bckgrndsDir.c_str(), fn.c_str())) != TE_OK)
 				{
-					if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s.png", m_bckgrndsDir.c_str(), fn.c_str())) != TE_OK)
+					if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s.jpg", m_bckgrndsDir.c_str(), fn.c_str())) != TE_OK)
 					{
-						if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s.jpg", m_bckgrndsDir.c_str(), fn.c_str())) != TE_OK)
-						{
-							curCustBg = loopNum(curCustBg + 1, 2);// reset it
-							customBg = false;
-							return;
-						}
+						curCustBg = loopNum(curCustBg + 1, 2);// reset it
+						customBg = false;
+						return;
 					}
 				}
 			}
-			customBg = true;
 		}
-		else
-		{
-			curCustBg = loopNum(curCustBg + 1, 2);// reset it
-			customBg = false;
-		}
+		customBg = true;
+	}
+	else
+	{
+		curCustBg = loopNum(curCustBg + 1, 2);// reset it
+		customBg = false;
 	}
 }
 
@@ -127,7 +121,10 @@ void CMenu::_showMain()
 void CMenu::_showTotalGames(const int numberOfGames)
 {
 	m_showtimer = 240;
-	m_btnMgr.setText(m_mainLblNotice, wfmt(_fmt("main7", L"Total Games: %i"), numberOfGames));
+	if(numberOfGames == 0 && m_favorites)
+		m_btnMgr.setText(m_mainLblNotice, _t("main9", L"No favorite games for this flow."));
+	else
+		m_btnMgr.setText(m_mainLblNotice, wfmt(_fmt("main7", L"Total Games: %i"), numberOfGames));
 	m_btnMgr.show(m_mainLblNotice);
 }
 
@@ -242,51 +239,30 @@ void CMenu::_showCF(bool refreshList)
 		if(cacheCovers)
 		{
 			cacheCovers = false;
-			if(!m_sourceflow || _sfCacheCoversNeeded() > 0)
+			m_btnMgr.setProgress(m_downloadPBar, 0.f, true);
+			m_btnMgr.setText(m_downloadLblMessage, L"0%");
+			m_btnMgr.setText(m_downloadLblDialog, L"");
+			m_btnMgr.show(m_downloadPBar);
+			m_btnMgr.show(m_downloadLblMessage);
+			m_btnMgr.show(m_downloadLblDialog);
+		
+			_start_pThread();
+			_cacheCovers();
+			_stop_pThread();
+			m_btnMgr.setText(m_downloadLblDialog, _t("dlmsg14", L"Done."));
+			u8 pause = 150;
+			do
 			{
-				m_btnMgr.setProgress(m_downloadPBar, 0.f, true);
-				m_btnMgr.setText(m_downloadLblMessage, L"0%");
-				m_btnMgr.setText(m_downloadLblDialog, L"");
-				m_btnMgr.show(m_downloadPBar);
-				m_btnMgr.show(m_downloadLblMessage);
-				m_btnMgr.show(m_downloadLblDialog);
-			
-				_start_pThread();
-				_cacheCovers();
-				_stop_pThread();
-				m_btnMgr.setText(m_downloadLblDialog, _t("dlmsg14", L"Done."));
-				u8 pause = 150;
-				if(m_sourceflow)
-					pause = 1;
-				do
+				_mainLoopCommon();
+				pause--;
+				if(pause == 0)
 				{
-					_mainLoopCommon();
-					pause--;
-					if(pause == 0)
-					{
-						m_btnMgr.hide(m_downloadPBar);
-						m_btnMgr.hide(m_downloadLblMessage);
-						m_btnMgr.hide(m_downloadLblDialog);
-					}
-				}while(!m_exit && pause > 0);
-			}
+					m_btnMgr.hide(m_downloadPBar);
+					m_btnMgr.hide(m_downloadLblMessage);
+					m_btnMgr.hide(m_downloadLblDialog);
+				}
+			}while(!m_exit && pause > 0);
 		}
-		/* setup categories and favorites for filtering the game list below */
-		if(m_clearCats)// false on boot up and if a source menu button selects a category
-		{
-			if(m_autoboot_hdr.type == TYPE_PLUGIN && m_cat.hasDomain("PLUGINS"))
-			{
-				m_cat.remove("PLUGINS", "selected_categories");
-				m_cat.remove("PLUGINS", "required_categories");
-			}
-			else
-			{
-				// do not clear hidden categories to keep games hidden
-				m_cat.remove("GENERAL", "selected_categories");
-				m_cat.remove("GENERAL", "required_categories");
-			}
-		}
-		m_clearCats = true;// set to true for next source
 		
 		m_favorites = false;
 		if(m_getFavs || m_cfg.getBool("GENERAL", "save_favorites_mode", false))
@@ -297,11 +273,9 @@ void CMenu::_showCF(bool refreshList)
 	}
 	
 	strcpy(cf_domain, "_COVERFLOW");
-	if(!m_sourceflow && m_current_view == COVERFLOW_HOMEBREW && m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", true))
+	if(m_current_view == COVERFLOW_HOMEBREW && m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", true))
 		strcpy(cf_domain, "_SMALLFLOW");
-	if(m_sourceflow && m_cfg.getBool(SOURCEFLOW_DOMAIN, "smallbox", true))
-		strcpy(cf_domain, "_SMALLFLOW");
-	if(m_current_view == COVERFLOW_PLUGIN && !m_sourceflow)
+	if(m_current_view == COVERFLOW_PLUGIN)
 	{
 		/* check if homebrew plugin */
 		if(enabledPluginsCount == 1 && m_plugin.GetEnabledStatus(HB_PMAGIC) && m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox"))
@@ -347,8 +321,8 @@ void CMenu::_showCF(bool refreshList)
 
 	gprintf("Displaying covers\n");
 
-	/* display game count if not sourceflow or homebrew */
-	if(m_sourceflow || m_current_view == COVERFLOW_HOMEBREW)
+	/* display game count if not homebrew (but say so when its favourites list is empty) */
+	if(m_current_view == COVERFLOW_HOMEBREW && !(m_favorites && CoverFlow.empty()))
 		return;
 
 	_showTotalGames(CoverFlow.size());
@@ -357,10 +331,6 @@ void CMenu::_showCF(bool refreshList)
 int CMenu::main(void)
 {
 	string prevTheme = m_themeName;
-	bool show_channel = !m_cfg.getBool(CHANNEL_DOMAIN, "disable", false);
-	bool show_plugin = !m_cfg.getBool(PLUGIN_DOMAIN, "disable", false);
-	bool show_gamecube = !m_cfg.getBool(GC_DOMAIN, "disable", false);
-	bool show_homebrew = !m_cfg.getBool(HOMEBREW_DOMAIN, "disable", false);
 	bool m_source_on_start = m_cfg.getBool("GENERAL", "source_on_start", false);
 	bool bheld = false;// bheld to indicate btn b was pressed or held
 	bool bUsed = false;// bused to indicate that it was actually used for something
@@ -372,8 +342,10 @@ int CMenu::main(void)
 
 	m_prev_view = 0;
 	m_current_view = m_cfg.getUInt("GENERAL", "sources", COVERFLOW_WII);
+	m_series = m_use_source ? m_cfg.getString("GENERAL", "series", "") : "";
+	if(!m_series.empty())
+		m_current_view = SERIES_VIEW;
 	
-	m_catStartPage = m_cfg.getInt("GENERAL", "cat_startpage", 1);
 	
 	if(m_cfg.getBool("GENERAL", "update_cache", false))
 	{
@@ -415,65 +387,34 @@ int CMenu::main(void)
 		/* Main Loop */
 		if(!m_source_on_start && !srcBtn)// source button: open the menu now, like the other buttons do
 			_mainLoopCommon(true);
-		//this will make the source menu/flow display. what happens when a sourceflow cover is selected is taken care of later.
+		// this makes the source menu display
 		if(m_source_on_start || srcBtn || (bheld && !BTN_B_HELD))//if button b was held and now released
 		{
 			bool fromSrcBtn = srcBtn;
 			srcBtn = false;
 			bheld = false;
-			if(bUsed && !fromSrcBtn)//if b button used for something don't show souce menu or sourceflow
+			if(bUsed && !fromSrcBtn)//if b button used for something don't show the source menu
 				bUsed = false;
 			else
 			{
 				bUsed = false;
-				if(m_sourceflow)//back a tier or exit sourceflow
-				{
-					if(!_srcTierBack(false))// not back a tier - exit sourceflow and return to coverflow
-					{
-						_restoreSrcTiers();
-						m_sourceflow = false;
-					}
-					_getCustomBgTex();
-					_setMainBg();
-					_showCF(true);//refresh coverflow or sourceflow list
-					continue;
-				}
-				else if(m_use_source)//if source_menu enabled
+				if(m_use_source)//if source_menu enabled
 				{
 					_hideMain();
-					if(m_cfg.getBool(SOURCEFLOW_DOMAIN, "enabled", false))//if sourceflow show it
+					m_refreshGameList = _Source();
+					if(m_exit || m_reload)// exit or reboot chosen in the Home Menu
+						break;
+					if(prevTheme != m_themeName)
 					{
-						sm_numbers_backup = m_cfg.getString(SOURCEFLOW_DOMAIN, "numbers");//backup for possible restore later
-						sm_tiers_backup = m_cfg.getString(SOURCEFLOW_DOMAIN, "tiers");
-						m_sourceflow = true;
-						_getCustomBgTex();
-						_setMainBg();
-						_showCF(true);//refresh sourceflow list
+						/* new theme chosen via the Home Menu - exit wiiflow and reload */
+						m_reload = true;
+						break;
 					}
-					else //show source menu
-					{
-						m_refreshGameList = _Source();
-						if(m_exit || m_reload)// exit or reboot chosen in the Home Menu
-							break;
-						if(prevTheme != m_themeName)
-						{
-							/* new theme chosen via the Home Menu - exit wiiflow and reload */
-							fsop_deleteFolder(fmt("%s/sourceflow", m_cacheDir.c_str()));
-							m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
-							m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
-							m_reload = true;
-							break;
-						}
-						show_channel = !m_cfg.getBool(CHANNEL_DOMAIN, "disable", false);
-						show_plugin = !m_cfg.getBool(PLUGIN_DOMAIN, "disable", false);
-						show_gamecube = !m_cfg.getBool(GC_DOMAIN, "disable", false);
-						show_homebrew = !m_cfg.getBool(HOMEBREW_DOMAIN, "disable", false);
-						if(BTN_B_HELD)
-							bUsed = true;
-						_getCustomBgTex();
-						_setMainBg();
-						_showCF(m_refreshGameList || m_source_on_start);//refresh coverflow list if new source selected
-					}
+					if(BTN_B_HELD)
+						bUsed = true;
+					_getCustomBgTex();
+					_setMainBg();
+					_showCF(m_refreshGameList || m_source_on_start);//refresh coverflow list if new source selected
 					m_source_on_start = false;
 					continue;
 				}
@@ -481,45 +422,24 @@ int CMenu::main(void)
 		}
 		if(BTN_HOME_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_mainBtnHome)))
 		{
-			if(m_sourceflow && !m_locked)// open Source Menu Editor Menu
+			// open Home Menu
+			_hideMain();
+			if(_Home())
+				break;// if exit or shutdown option was selected then exit wiiflow
+			if(prevTheme != m_themeName)
 			{
-				_hideMain();
-				_SM_Editor();
-				if(BTN_B_HELD)
-				{
-					bheld = true;
-					bUsed = true;
-				}
-				_setMainBg();
-				_showCF(true);
+				/* new theme - exit wiiflow and reload */
+				m_reload = true;// reload for new theme
+				break;
 			}
-			else // open Home Menu 
+			if(BTN_B_HELD)
 			{
-				_hideMain();
-				if(_Home())
-					break;// if exit or shutdown option was selected then exit wiiflow
-				if(prevTheme != m_themeName)
-				{
-					/* new theme - exit wiiflow and reload */
-					fsop_deleteFolder(fmt("%s/sourceflow", m_cacheDir.c_str()));
-					m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
-					m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
-					m_reload = true;// reload for new theme
-					break;
-				}
-				if(BTN_B_HELD)
-				{
-					bheld = true;
-					bUsed = true;
-				}
-				show_channel = !m_cfg.getBool(CHANNEL_DOMAIN, "disable", false);
-				show_plugin = !m_cfg.getBool(PLUGIN_DOMAIN, "disable", false);
-				show_gamecube = !m_cfg.getBool(GC_DOMAIN, "disable", false);
-				show_homebrew = !m_cfg.getBool(HOMEBREW_DOMAIN, "disable", false);
-				if(m_refreshGameList)
-					_getCustomBgTex();
-				_showMain();
+				bheld = true;
+				bUsed = true;
 			}
+			if(m_refreshGameList)
+				_getCustomBgTex();
+			_showMain();
 		}
 		else if(BTN_A_PRESSED)
 		{
@@ -535,16 +455,17 @@ int CMenu::main(void)
 			else if(m_btnMgr.selected(m_mainBtnChannel) || m_btnMgr.selected(m_mainBtnWii) || m_btnMgr.selected(m_mainBtnGamecube) 
 					|| m_btnMgr.selected(m_mainBtnPlugin) || m_btnMgr.selected(m_mainBtnHomebrew))
 			{
-				/* change source via view button on main menu */
-				if(m_current_view == COVERFLOW_WII) 
-					m_current_view = show_gamecube ? COVERFLOW_GAMECUBE : (show_channel ? COVERFLOW_CHANNEL : 
-									(show_plugin ? COVERFLOW_PLUGIN : (show_homebrew ? COVERFLOW_HOMEBREW : COVERFLOW_WII)));
+				/* change source via view button on main menu (no source menu): Wii, GC, channels, plugins, homebrew */
+				m_series.clear();
+				m_cfg.remove("GENERAL", "series");
+				if(m_current_view == COVERFLOW_WII)
+					m_current_view = COVERFLOW_GAMECUBE;
 				else if(m_current_view == COVERFLOW_GAMECUBE)
-					m_current_view = show_channel ? COVERFLOW_CHANNEL : (show_plugin ? COVERFLOW_PLUGIN : (show_homebrew ? COVERFLOW_HOMEBREW : COVERFLOW_WII));
+					m_current_view = COVERFLOW_CHANNEL;
 				else if(m_current_view == COVERFLOW_CHANNEL)
-					m_current_view = show_plugin ? COVERFLOW_PLUGIN : (show_homebrew ? COVERFLOW_HOMEBREW : COVERFLOW_WII);
+					m_current_view = COVERFLOW_PLUGIN;
 				else if(m_current_view == COVERFLOW_PLUGIN)
-					m_current_view = show_homebrew ? COVERFLOW_HOMEBREW : COVERFLOW_WII;
+					m_current_view = COVERFLOW_HOMEBREW;
 				else if(m_current_view == COVERFLOW_HOMEBREW)
 					m_current_view = COVERFLOW_WII;
 				if(m_use_source)
@@ -554,7 +475,6 @@ int CMenu::main(void)
 					_restoreSrcTiers();
 				}
 				m_cfg.setUInt("GENERAL", "sources", m_current_view);
-				m_catStartPage = 1;
 				_getCustomBgTex();
 				_setMainBg();
 				_showCF(true);
@@ -567,9 +487,6 @@ int CMenu::main(void)
 				if(prevTheme != m_themeName)
 				{
 					// new theme - exit wiiflow and reload
-					fsop_deleteFolder(fmt("%s/sourceflow", m_cacheDir.c_str()));
-					m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
-					m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
 					m_reload = true;// reload for new theme
 					break;
 				}
@@ -578,28 +495,7 @@ int CMenu::main(void)
 					bheld = true;
 					bUsed = true;
 				}
-				show_channel = !m_cfg.getBool(CHANNEL_DOMAIN, "disable", false);
-				show_plugin = !m_cfg.getBool(PLUGIN_DOMAIN, "disable", false);
-				show_gamecube = !m_cfg.getBool(GC_DOMAIN, "disable", false);
-				show_homebrew = !m_cfg.getBool(HOMEBREW_DOMAIN, "disable", false);
 				_showMain();
-			}
-			else if(m_btnMgr.selected(m_mainBtnCategories))
-			{
-				_hideMain();
-				_CategorySettings();
-				if(BTN_B_HELD)// returned using the b btn
-				{
-					bheld = true;
-					bUsed = true;
-				}
-				_setMainBg();
-				if(m_refreshGameList)
-				{
-					m_refreshGameList = false;
-					_initCF();
-					_showTotalGames(CoverFlow.size());
-				}
 			}
 			else if(m_btnMgr.selected(m_mainBtnDVD))
 			{
@@ -633,7 +529,9 @@ int CMenu::main(void)
 			}
 			else if(m_btnMgr.selected(m_mainBtnFavoritesOn) || m_btnMgr.selected(m_mainBtnFavoritesOff))
 			{
-				/* switch favorite games only on/off */
+				/* switch favorite games only on/off; each list keeps its own position */
+				if(!CoverFlow.empty())
+					_setCurrentItem(CoverFlow.getHdr());
 				m_favorites = !m_favorites;
 				m_cfg.setBool(_domainFromView(), "favorites", m_favorites);
 				_initCF();
@@ -645,36 +543,25 @@ int CMenu::main(void)
 			}
 			else if(!CoverFlow.empty() && CoverFlow.select())
 			{
-				/* select game cover or sourceflow cover */
+				/* select game cover */
 				_hideMain();
-				if(m_sourceflow)
+				_game(BTN_B_HELD);
+				if(m_exit)
+					break;
+				if(BTN_B_HELD)
 				{
-					_sourceFlow();// set the source selected or new source tier
-					_getCustomBgTex();
-					_setMainBg();
-					_showCF(true);// refresh coverflow or sourceflow list
-					continue;
+					bheld = true;
+					bUsed = true;
+				}
+				_setMainBg();
+				if(m_refreshGameList)// if changes were made to favorites or the parental lock
+				{
+					m_refreshGameList = false;
+					_initCF();
+					_showTotalGames(CoverFlow.size());
 				}
 				else
-				{
-					_game(BTN_B_HELD);
-					if(m_exit)
-						break;
-					if(BTN_B_HELD)
-					{
-						bheld = true;
-						bUsed = true;
-					}
-					_setMainBg();
-					if(m_refreshGameList)// if changes were made to favorites, parental lock, or categories
-					{
-						m_refreshGameList = false;
-						_initCF();
-						_showTotalGames(CoverFlow.size());
-					}
-					else
-						CoverFlow.cancel();
-				}
+					CoverFlow.cancel();
 			}
 		}
 		else if(BTN_B_PRESSED)
@@ -687,6 +574,8 @@ int CMenu::main(void)
 		{
 			CoverFlow.right();
 		}
+		bool cfNextPressed = wBtn_Pressed(WPAD_BUTTON_UP, WPAD_EXP_NONE) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_Y, WPAD_EXP_CLASSIC) || GBTN_1_PRESSED;
+		bool cfPrevPressed = wBtn_Pressed(WPAD_BUTTON_DOWN, WPAD_EXP_NONE) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_X, WPAD_EXP_CLASSIC) || GBTN_2_PRESSED;
 		if(!BTN_B_HELD)
 		{
 			/* move coverflow: left/right only */
@@ -699,11 +588,13 @@ int CMenu::main(void)
 			else if(BTN_PLUS_PRESSED)
 				CoverFlow.pageDown();
 				
-			/* change coverflow layout/mode: up = next, down = previous (was 1 and 2) */
-			else if((BTN_UP_PRESSED || BTN_DOWN_PRESSED) && !CFLocked && !CoverFlow.empty())
+			/* change coverflow layout/mode: Wii Remote d-pad up = next, down = previous; Classic
+			   Controller and GameCube controller Y = next, X = previous, their d-pad up/down do
+			   nothing here. A DS4 is paired as a Wii Remote, so it is its d-pad up/down. */
+			else if((cfNextPressed || cfPrevPressed) && !CFLocked && !CoverFlow.empty())
 			{
 				u32 curPos = CoverFlow._currentPos();
-				s8 direction = BTN_UP_PRESSED ? 1 : -1;
+				s8 direction = cfNextPressed ? 1 : -1;
 				int cfVersion = 1 + loopNum((_getCFVersion() - 1) + direction, m_numCFVersions);
 				_setCFVersion(cfVersion);
 				_loadCFLayout(cfVersion);
@@ -747,7 +638,7 @@ int CMenu::main(void)
 						bheld = false;
 					if(m_refreshGameList)
 					{
-						/* if changes were made to favorites, parental lock, or categories */
+						/* if changes were made to favorites or the parental lock */
 						_initCF();
 						m_refreshGameList = false;
 					}
@@ -778,74 +669,56 @@ int CMenu::main(void)
 		m_btnMgr.hide(m_mainBtnPrev);
 		m_btnMgr.hide(m_mainBtnNext);
 			
-		if((!Auto_hide_icons || m_show_zone_main) && !m_sourceflow)
+		if((!Auto_hide_icons || m_show_zone_main))
 		{
 			m_btnMgr.show(m_mainLblUser[0]);
 			m_btnMgr.show(m_mainLblUser[1]);
-			m_btnMgr.show(m_mainBtnCategories);
 			m_btnMgr.show(m_mainBtnConfig);
 			m_btnMgr.show(m_mainBtnHome);
-			m_btnMgr.show(m_favorites ? m_mainBtnFavoritesOn : m_mainBtnFavoritesOff);
-			m_btnMgr.hide(m_favorites ? m_mainBtnFavoritesOff : m_mainBtnFavoritesOn);
+			if(m_series == SERIES_FAVORITES)// all favourites already: no favourites-only switch
+			{
+				m_btnMgr.hide(m_mainBtnFavoritesOn);
+				m_btnMgr.hide(m_mainBtnFavoritesOff);
+			}
+			else
+			{
+				m_btnMgr.show(m_favorites ? m_mainBtnFavoritesOn : m_mainBtnFavoritesOff);
+				m_btnMgr.hide(m_favorites ? m_mainBtnFavoritesOff : m_mainBtnFavoritesOn);
+			}
 		}
 		else
 		{
 			m_btnMgr.hide(m_mainLblUser[0]);
 			m_btnMgr.hide(m_mainLblUser[1]);
 			m_btnMgr.hide(m_mainBtnConfig);
-			m_btnMgr.hide(m_mainBtnCategories);
 			m_btnMgr.hide(m_mainBtnHome);
 			m_btnMgr.hide(m_mainBtnFavoritesOn);
 			m_btnMgr.hide(m_mainBtnFavoritesOff);
 		}
-		if(!m_cfg.getBool("GENERAL", "hideviews", false) && (!Auto_hide_icons || m_show_zone_main2) && !m_sourceflow && m_use_source)
+		if((!Auto_hide_icons || m_show_zone_main2) && m_use_source)
 		{
 			/* the view button opens the source menu */
 			m_btnMgr.show(m_mainBtnSource);
 			m_btnMgr.show(m_mainLblUser[2]);
 			m_btnMgr.show(m_mainLblUser[3]);
 		}
-		else if(!m_cfg.getBool("GENERAL", "hideviews", false) && (!Auto_hide_icons || m_show_zone_main2) && !m_sourceflow)
+		else if((!Auto_hide_icons || m_show_zone_main2))
 		{
 			/* no source menu - the view button moves to the next view */
 			m_btnMgr.hide(m_mainBtnSource);
 			switch(m_current_view)
 			{
 				case COVERFLOW_WII:
-					if(show_gamecube)
-						m_btnMgr.show(m_mainBtnGamecube);
-					else if(show_channel)
-						m_btnMgr.show(m_mainBtnChannel);
-					else if(show_plugin)
-						m_btnMgr.show(m_mainBtnPlugin);
-					else if(show_homebrew)
-						m_btnMgr.show(m_mainBtnHomebrew);
-					else
-						m_btnMgr.show(m_mainBtnWii);
+					m_btnMgr.show(m_mainBtnGamecube);
 					break;
 				case COVERFLOW_GAMECUBE:
-					if(show_channel)
-						m_btnMgr.show(m_mainBtnChannel);
-					else if(show_plugin)
-						m_btnMgr.show(m_mainBtnPlugin);
-					else if(show_homebrew)
-						m_btnMgr.show(m_mainBtnHomebrew);
-					else 
-						m_btnMgr.show(m_mainBtnWii);
+					m_btnMgr.show(m_mainBtnChannel);
 					break;
 				case COVERFLOW_CHANNEL:
-					if(show_plugin)
-						m_btnMgr.show(m_mainBtnPlugin);
-					else if(show_homebrew)
-						m_btnMgr.show(m_mainBtnHomebrew);
-					else
-						m_btnMgr.show(m_mainBtnWii);
+					m_btnMgr.show(m_mainBtnPlugin);
 					break;
 				case COVERFLOW_PLUGIN:
-					if(show_homebrew)
-						m_btnMgr.show(m_mainBtnHomebrew);
-					else
-						m_btnMgr.show(m_mainBtnWii);
+					m_btnMgr.show(m_mainBtnHomebrew);
 					break;
 				default:
 					m_btnMgr.show(m_mainBtnWii);
@@ -865,7 +738,7 @@ int CMenu::main(void)
 			m_btnMgr.hide(m_mainLblUser[2]);
 			m_btnMgr.hide(m_mainLblUser[3]);
 		}
-		if((!Auto_hide_icons || m_show_zone_main3) && !m_sourceflow)
+		if((!Auto_hide_icons || m_show_zone_main3))
 		{
 			m_btnMgr.show(m_mainBtnDVD);
 			m_btnMgr.show(m_mainLblUser[4]);
@@ -887,9 +760,8 @@ int CMenu::main(void)
 	}
 	if(m_reload)// rebooting wiiflow (forced in Home Menu or new theme)
 	{
-		if(prevTheme != m_themeName)// new theme: its sourceflow covers and positions start afresh
+		if(prevTheme != m_themeName)// new theme: its source menu starts from the first page
 		{
-			fsop_deleteFolder(fmt("%s/sourceflow", m_cacheDir.c_str()));
 			m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
 			m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
 		}
@@ -901,15 +773,12 @@ int CMenu::main(void)
 	//gprintf("Saving configuration files\n");
 	m_gcfg1.save(true);// save configs on power off or exit wiiflow
 	m_gcfg2.save(true);
-	m_cat.save(true);
 	m_cfg.save(true);
 	return 0;
 }
 
 void CMenu::_initMainMenu()
 {
-	TexData texCategories;
-	TexData texCategoriesS;
 	TexData texHome;
 	TexData texHomeS;
 	TexData texConfig;
@@ -944,8 +813,6 @@ void CMenu::_initMainMenu()
 	if(m_theme.loaded() && TexHandle.fromImageFile(bgLQ, fmt("%s/%s", m_themeDataDir.c_str(), m_theme.getString("MAIN/BG", "texture").c_str()), GX_TF_CMPR, 64, 64) == TE_OK)
 		m_mainBgLQ = bgLQ;
 
-	TexHandle.fromImageFile(texCategories, fmt("%s/btncat.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texCategoriesS, fmt("%s/btncats.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texHome, fmt("%s/btnquit.png", m_imgsDir.c_str()));// home button
 	TexHandle.fromImageFile(texHomeS, fmt("%s/btnquits.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texConfig, fmt("%s/btnconfig.png", m_imgsDir.c_str()));
@@ -976,7 +843,6 @@ void CMenu::_initMainMenu()
 
 	_addUserLabels(m_mainLblUser, ARRAY_SIZE(m_mainLblUser), "MAIN");
 
-	m_mainBtnCategories = _addPicButton("MAIN/CATEGORIES_BTN", texCategories, texCategoriesS, 126, 400, 48, 48);
 	m_mainBtnFavoritesOn = _addPicButton("MAIN/FAVORITES_ON", texFavOn, texFavOnS, 194, 400, 48, 48);
 	m_mainBtnFavoritesOff = _addPicButton("MAIN/FAVORITES_OFF", texFavOff, texFavOffS, 194, 400, 48, 48);
 	m_mainBtnConfig = _addPicButton("MAIN/CONFIG_BTN", texConfig, texConfigS, 262, 400, 48, 48);
@@ -1035,7 +901,6 @@ void CMenu::_initMainMenu()
 	//
 	_setHideAnim(m_mainBtnNext, "MAIN/NEXT_BTN", 0, 0, 0.f, 0.f);
 	_setHideAnim(m_mainBtnPrev, "MAIN/PREV_BTN", 0, 0, 0.f, 0.f);
-	_setHideAnim(m_mainBtnCategories, "MAIN/CATEGORIES_BTN", 0, 40, 0.f, 0.f);
 	_setHideAnim(m_mainBtnConfig, "MAIN/CONFIG_BTN", 0, 40, 0.f, 0.f);
 	_setHideAnim(m_mainBtnHome, "MAIN/QUIT_BTN", 0, 40, 0.f, 0.f);
 	_setHideAnim(m_mainBtnChannel, "MAIN/CHANNEL_BTN", 0, 40, 0.f, 0.f);
@@ -1164,19 +1029,14 @@ void CMenu::exitHandler(int ExitTo)
 }
 
 /* The coverflow layout (changed with d-pad up/down) is shared by every source: [GENERAL] cf_mode.
-   It starts from the Wii games' layout. Sourceflow keeps its own. */
+   It starts from the Wii games' layout. */
 int CMenu::_getCFVersion()
 {
-	if(m_sourceflow)
-		return _getSrcFlow();
 	return m_cfg.getInt("GENERAL", "cf_mode", m_cfg.getInt(WII_DOMAIN, "last_cf_mode", 1));
 }
 
 void CMenu::_setCFVersion(int version)
 {
-	if(m_sourceflow)
-		_setSrcFlow(version);
-	else
-		m_cfg.setInt("GENERAL", "cf_mode", version);
+	m_cfg.setInt("GENERAL", "cf_mode", version);
 }
 

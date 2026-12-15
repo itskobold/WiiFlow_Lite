@@ -523,9 +523,9 @@ bool CMenu::_wbfsOp(CMenu::WBFS_OP op)
 		if(op == WO_ADD_GAME)
 		{
 			if(game_type == TYPE_WII_GAME)
-				m_cfg.setString(WII_DOMAIN, "current_item", cfPos);
+				m_cfg.setString(WII_DOMAIN, _posKey("current_item"), cfPos);
 			else
-				m_cfg.setString(GC_DOMAIN, "current_item", cfPos);
+				m_cfg.setString(GC_DOMAIN, _posKey("current_item"), cfPos);
 		}
 		if(upd_gc)
 			m_cfg.setBool(GC_DOMAIN, "update_cache", true);

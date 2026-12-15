@@ -1,5 +1,7 @@
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include "menu.hpp"
 #include "loader/wdvd.h"
 
@@ -9,10 +11,80 @@ s16 m_sourceBtnPageM;
 s16 m_sourceBtnPageP;
 s16 m_sourceBtnDisc;// Read Disc: boots the disc in the drive, like the disc icon in the games menus
 s16 m_sourceBtnConfig;// opens the WiiFlow settings
-s16 m_sourceBtnSetup;// "Source" in the title bar - opens Source Menu Setup
+s16 m_sourceBtnSetup;// "Series" / "Consoles" in the title bar: switches between Select Console and Select Series
 s16 m_sourceLblTitle;
 s16 m_sourceBtnSource[12];
 s16 m_sourceLblUser[4];
+
+/* Select Series: the source menu's second page, a scrolling column of tiles with a scroll bar */
+#define SERIES_TILES 3
+s16 m_sourceBtnSeries[SERIES_TILES];// the tile
+s16 m_sourceLblSeriesName[SERIES_TILES];// on it: the series name, bold
+s16 m_sourceLblSeriesGames[SERIES_TILES];// and under that its number of games
+s16 m_sourceLblSeriesLogo[SERIES_TILES];// on its left: the series' logo
+s16 m_sourceLblSeriesTrack;// the scroll bar's track
+s16 m_sourceLblSeriesThumb;// and its thumb, which the pointer drags
+TexData m_seriesBg;// [SOURCE/SERIES_BG]: the page without the source menu's panel
+TexData m_seriesThumb;
+TexData m_seriesThumbS;// held or pointed at
+static bool seriesMenu = false;// showing Select Series, not Select Console
+static u32 seriesTop = 0;// m_seriesList index of the top tile
+static int trackX, trackY, trackW, trackH;// the scroll bar
+static int thumbY, thumbH;// the thumb where it was last put
+static int thumbGrab = -1;// dragging the thumb: where it was grabbed, from its top; -1 when not
+static bool thumbHot = false;// showing the thumb's selected texture
+
+/* Series logos: <data dir>/series_logos/<name>.png, <name> the series name folded to lower case
+   ASCII with every run of anything but a-z and 0-9 made one "_" (favorites.png for Favorites).
+   ~/Wii/tools/make_series_logos.py makes them: LOGO_H tall, at most LOGO_W wide, a multiple of 4,
+   on the tile's flat inside colour rather than transparent. Loaded as tiles show them, kept until
+   the source menu closes. */
+#define LOGO_X		32// from the tile's left
+#define LOGO_W		180
+#define LOGO_H		60
+#define LOGO_TEXT_X	(LOGO_X + LOGO_W + 16)// the name and count are centred right of the logos
+static std::map<string, TexData> seriesLogos;// series -> its logo, no data when it has none
+static int logoX, logoY[SERIES_TILES];// where the logos go
+
+/* a series' name in file and section names: its letters and digits, "_" between words */
+string CMenu::_seriesKey(const string &series)
+{
+	string folded = TitleDB::foldKey(series), name;
+	for(size_t c = 0; c < folded.size(); ++c)
+	{
+		char ch = folded[c];
+		if((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+			name += ch;
+		else if(!name.empty() && name[name.size() - 1] != '_')
+			name += '_';
+	}
+	while(!name.empty() && name[name.size() - 1] == '_')
+		name.erase(name.size() - 1);
+	return name;
+}
+
+static TexData &seriesLogo(const string &dataDir, const string &series, const string &file)
+{
+	std::map<string, TexData>::iterator l = seriesLogos.find(series);
+	if(l != seriesLogos.end())
+		return l->second;
+	TexData &tex = seriesLogos[series];
+	string path = sfmt("%s/series_logos/%s.png", dataDir.c_str(), file.c_str());
+	if(fsop_FileExist(path.c_str()) && TexHandle.fromImageFile(tex, path.c_str()) != TE_OK)
+	{
+		TexHandle.Cleanup(tex);
+		tex = TexData();
+	}
+	return tex;
+}
+
+static void freeSeriesLogos(void)
+{
+	for(std::map<string, TexData>::iterator l = seriesLogos.begin(); l != seriesLogos.end(); ++l)
+		if(l->second.data != NULL)
+			TexHandle.Cleanup(l->second);
+	seriesLogos.clear();
+}
 
 TexData m_sourceBg;
 
@@ -26,7 +98,6 @@ vector<string> magicNums;
 
 char btn_selected[16];
 char current_btn[16];
-int curflow = 1;
 bool sm_tier = false;
 int channels_type;
 
@@ -62,152 +133,6 @@ void CMenu::_buildSourceBtnList(void)
 	numPages = nonHiddenSources.empty() ? 1 : ((nonHiddenSources.size() - 1) / 12) + 1;
 }
 
-/* this is what happens when a sourceflow cover is clicked on */
-void CMenu::_sourceFlow()
-{
-	string numbers;
-	string trs;
-	const dir_discHdr *hdr = CoverFlow.getHdr();
-	
-	// save source menu button number for centering coverflow on that cover when we come back to sourceflow.
-	// we use a vector because of the tiers
-	sm_numbers[sm_numbers.size() - 1] = std::to_string(hdr->settings[0]);// hdr->settings[0] is the number of the source menu button.
-	// create string of numbers to save in wiiflow_lite.ini.
-	numbers = sm_numbers[0];
-	for(i = 1; i < sm_numbers.size(); i++)
-		numbers.append(',' + sm_numbers[i]);
-	m_cfg.setString(SOURCEFLOW_DOMAIN, "numbers", numbers);
-
-	memset(btn_selected, 0, 16);
-	strncpy(btn_selected, fmt("BUTTON_%i", hdr->settings[0]), 15);
-	source = m_source.getString(btn_selected, "source", "");
-	
-	if(source == "dml")
-		m_current_view = COVERFLOW_GAMECUBE;
-	else if(source == "emunand")
-	{
-		m_cfg.setInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_EMU);
-		m_current_view = COVERFLOW_CHANNEL;
-	}
-	else if(source == "realnand")
-	{
-		m_cfg.setInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
-		m_current_view = COVERFLOW_CHANNEL;
-	}
-	else if(source == "bothnand")
-	{
-		m_cfg.setInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_BOTH);
-		m_current_view = COVERFLOW_CHANNEL;
-	}
-	else if(source == "homebrew")
-		m_current_view = COVERFLOW_HOMEBREW;
-	else if(source == "plugin")
-	{
-		magicNums.clear();
-		magicNums = m_source.getStrings(btn_selected, "magic", ',');
-		m_cfg.setBool(PLUGIN_DOMAIN, "other_vc", std::find(magicNums.begin(), magicNums.end(), OTHER_VC_MAGIC) != magicNums.end());
-		m_cfg.setBool(PLUGIN_DOMAIN, "software_channels", std::find(magicNums.begin(), magicNums.end(), SOFTWARE_CHANNELS_MAGIC) != magicNums.end());
-		if(magicNums.size() > 0)
-		{
-			for(u8 pos = 0; m_plugin.PluginExist(pos); pos++)
-				m_plugin.SetEnablePlugin(pos, 1); // force disable all
-			enabledPluginsCount = 0;
-			string enabledMagics;
-			channels_type = m_cfg.getInt(CHANNEL_DOMAIN, "channels_type");
-			u8 first = 1;
-			for(i = 0; i < magicNums.size(); i++)
-			{
-				u8 pos = m_plugin.GetPluginPosition(strtoul(magicNums[i].c_str(), NULL, 16));
-				if(pos < 255)// if pos == 255 then it doesn't exist
-				{
-					enabledPluginsCount++;
-					m_plugin.SetEnablePlugin(pos, 2);
-					if(enabledPluginsCount == 1)
-						enabledMagics = magicNums[i];
-					else
-						enabledMagics.append(',' + magicNums[i]);
-					strncpy(m_plugin.PluginMagicWord, fmt("%08x", m_plugin.GetPluginMagic(pos)), 8);
-					if(strncasecmp(m_plugin.PluginMagicWord, ENAND_PMAGIC, 8) == 0 || strncasecmp(m_plugin.PluginMagicWord, NAND_PMAGIC, 8) == 0)
-					{
-						if(first)
-						{
-							first--;
-							channels_type = 0;
-						}
-						if(strncasecmp(m_plugin.PluginMagicWord, ENAND_PMAGIC, 8) == 0)
-							channels_type |= CHANNELS_EMU;
-						else if(strncasecmp(m_plugin.PluginMagicWord, NAND_PMAGIC, 8) == 0)
-							channels_type |= CHANNELS_REAL;
-					}
-				}
-			}
-			m_cfg.setInt(CHANNEL_DOMAIN, "channels_type", channels_type);
-			m_cfg.setString(PLUGIN_DOMAIN, "enabled_plugins", enabledMagics);
-			m_current_view = COVERFLOW_PLUGIN;
-		}
-	}
-	else if(source =="new_source")
-	{
-		string fn = m_source.getString(btn_selected, "magic", "");
-		if(fsop_FileExist(fmt("%s/%s", m_sourceDir.c_str(), fn.c_str())))
-		{
-			if(fn == SOURCE_FILENAME)
-			{
-				sm_tier = false;
-				tiers.erase(tiers.begin() + 1, tiers.end());
-				sm_numbers.erase(sm_numbers.begin() + 1, sm_numbers.end());
-			}
-			else
-			{
-				sm_tier = true;
-				tiers.push_back(fn);
-				sm_numbers.push_back("0");
-			}
-			trs = tiers[0];
-			numbers = sm_numbers[0];
-			for(i = 1; i < tiers.size(); i++)
-			{
-				trs.append(',' + tiers[i]);
-				numbers.append(',' + sm_numbers[i]);
-			}
-			m_cfg.setString(SOURCEFLOW_DOMAIN, "tiers", trs);
-			m_cfg.setString(SOURCEFLOW_DOMAIN, "numbers", numbers);
-			
-			_srcTierLoad(fn);
-			return;
-		}
-	}
-	else if(source == "back_tier")
-	{
-		_srcTierBack(false);
-		return;
-	}
-	else //(source == "wii")
-		m_current_view = COVERFLOW_WII;
-	m_sourceflow = false;
-	m_cfg.setUInt("GENERAL", "sources", m_current_view);
-	_setSrcOptions();
-}
-
-/* get sourceflow cover layout number */
-int CMenu::_getSrcFlow(void)
-{
-	return curflow;
-}
-
-/* set sourceflow cover layout to version number and set it in wiiflow_lite.ini */
-void CMenu::_setSrcFlow(int version)
-{
-	curflow = version;
-	string fn = tiers[tiers.size() - 1];
-	fn.replace(fn.find("."), 4, "_flow");
-	m_cfg.setInt(SOURCEFLOW_DOMAIN, fn, curflow);
-	if(!sm_tier)
-		m_cfg.setInt(SOURCEFLOW_DOMAIN, "last_cf_mode", curflow);
-	if(m_source.has("general", "flow"))
-		m_source.setInt("general", "flow", curflow);// saved later when exiting or launching a game.
-}
-
 /* return back to previous tier or home base tier */
 bool CMenu::_srcTierBack(bool home)
 {
@@ -239,19 +164,7 @@ void CMenu::_srcTierLoad(string fn)
 {
 	m_source.unload();
 	m_source.load(fmt("%s/%s", m_sourceDir.c_str(), fn.c_str()));
-	
-	fn.replace(fn.find("."), 4, "_flow");
-	if(m_source.has("general", "flow"))
-		curflow = m_source.getInt("general", "flow", 1);
-	else
-		curflow = m_cfg.getInt(SOURCEFLOW_DOMAIN, fn, m_cfg.getInt(SOURCEFLOW_DOMAIN, "last_cf_mode", 1));
-	
-	if(m_source.has("general", "box_mode"))
-		m_cfg.setBool(SOURCEFLOW_DOMAIN, "box_mode", m_source.getBool("general", "box_mode", true));
-	if(m_source.has("general", "smallbox"))
-		m_cfg.setBool(SOURCEFLOW_DOMAIN, "smallbox", m_source.getBool("general", "smallbox", false));
-	
-	SF_cacheCovers = true;
+
 	
 	/* get max source button # */
 	m_max_source_btn = 0;
@@ -269,8 +182,7 @@ void CMenu::_srcTierLoad(string fn)
 		srcDomain = m_source.nextDomain().c_str();
 	}
 	
-	if(!m_sourceflow)
-		_buildSourceBtnList();
+	_buildSourceBtnList();
 }
 
 void CMenu::_restoreSrcTiers()
@@ -287,33 +199,7 @@ void CMenu::_restoreSrcTiers()
 	_srcTierLoad(tiers[tiers.size() - 1]);
 }
 
-/* get custom sourceflow background image if available */
-void CMenu::_getSFlowBgTex(void)
-{
-	curCustBg = loopNum(curCustBg + 1, 2);
-	string fn = m_source.getString("general", "background", "");
-	if(fn.length() > 0)
-	{
-		if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/backgrounds/%s/%s", m_sourceDir.c_str(), m_themeName.c_str(), fn.c_str())) != TE_OK)
-		{
-			if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/backgrounds/%s", m_sourceDir.c_str(), fn.c_str())) != TE_OK)
-			{
-				curCustBg = loopNum(curCustBg + 1, 2);//reset it
-				customBg = false;
-				return;
-			}
-		}
-		customBg = true;
-	}
-	else
-	{
-		curCustBg = loopNum(curCustBg + 1, 2);//reset it
-		customBg = false;
-	}
-}
-
 // *******************************************************************************************
-/* end of sourceflow stuff - start of source menu stuff */
 void CMenu::_hideSource(bool instant)
 {
 	m_btnMgr.hide(m_sourceLblTitle, instant);
@@ -323,6 +209,17 @@ void CMenu::_hideSource(bool instant)
 	m_btnMgr.hide(m_sourceBtnDisc, instant);
 	m_btnMgr.hide(m_sourceBtnConfig, instant);
 	m_btnMgr.hide(m_sourceBtnSetup, instant);
+	for(i = 0; i < SERIES_TILES; ++i)
+	{
+		m_btnMgr.hide(m_sourceBtnSeries[i], instant);
+		m_btnMgr.hide(m_sourceLblSeriesName[i], instant);
+		m_btnMgr.hide(m_sourceLblSeriesGames[i], instant);
+	}
+	for(i = 0; i < SERIES_TILES; ++i)
+		m_btnMgr.hide(m_sourceLblSeriesLogo[i], instant);
+	m_btnMgr.hide(m_sourceLblSeriesTrack, instant);
+	m_btnMgr.hide(m_sourceLblSeriesThumb, instant);
+	thumbGrab = -1;
 
 	for(i = 0; i < ARRAY_SIZE(m_sourceLblUser); ++i)
 		if(m_sourceLblUser[i] != -1)
@@ -337,12 +234,18 @@ void CMenu::_hideSource(bool instant)
 
 void CMenu::_showSource(void)
 {
-	_setBg(m_sourceBg, m_sourceBg);
+	if(seriesMenu)
+		_setBg(m_seriesBg, m_seriesBg);
+	else
+		_setBg(m_sourceBg, m_sourceBg);
 	
 	for(i = 0; i < ARRAY_SIZE(m_sourceLblUser); ++i)
 		if(m_sourceLblUser[i] != -1)
 			m_btnMgr.show(m_sourceLblUser[i]);
 
+	/* the title and the title bar button say which menu this is and lead to the other one */
+	m_btnMgr.setText(m_sourceLblTitle, seriesMenu ? _t("srcseries2", L"Select Series") : _t("stup1", L"Select Console"));
+	m_btnMgr.setText(m_sourceBtnSetup, seriesMenu ? _t("srcconsoles", L"Consoles") : _t("srcseries", L"Series"));
 	m_btnMgr.show(m_sourceLblTitle);
 	m_btnMgr.show(m_sourceBtnDisc);
 	if(!m_locked)
@@ -364,6 +267,17 @@ void CMenu::_saveSourceSel(void)
 	s16 sel = m_btnMgr.getSelected();
 	if(sel < 0)
 		return;
+	if(seriesMenu)// [GENERAL] series_menu_sel = the series highlighted last
+	{
+		for(i = 0; i < SERIES_TILES; ++i)
+			if(sel == m_sourceBtnSeries[i] && seriesTop + i < m_seriesList.size())
+			{
+				if(m_seriesList[seriesTop + i].name != m_cfg.getString("GENERAL", "series_menu_sel", ""))
+					m_cfg.setString("GENERAL", "series_menu_sel", m_seriesList[seriesTop + i].name);
+				break;
+			}
+		return;
+	}
 	string val;
 	if(sel == m_sourceBtnDisc)
 		val = "disc";
@@ -387,6 +301,11 @@ void CMenu::_saveSourceSel(void)
 
 void CMenu::_selectSourceBtn(void)
 {
+	if(seriesMenu)
+	{
+		_selectSeriesTile();
+		return;
+	}
 	string val = m_cfg.getString("GENERAL", "source_menu_sel", "");
 	s16 id = -1;
 	if(val == "disc")
@@ -432,6 +351,27 @@ void CMenu::_launchDisc(void)
 
 void CMenu::_updateSourceBtns(void)
 {
+	if(seriesMenu)
+	{
+		m_btnMgr.hide(m_sourceLblPage, true);
+		m_btnMgr.hide(m_sourceBtnPageM, true);
+		m_btnMgr.hide(m_sourceBtnPageP, true);
+		for(i = 0; i < 12; ++i)
+			m_btnMgr.hide(m_sourceBtnSource[i], true);
+		_updateSeriesTiles();
+		return;
+	}
+	for(i = 0; i < SERIES_TILES; ++i)
+	{
+		m_btnMgr.hide(m_sourceBtnSeries[i], true);
+		m_btnMgr.hide(m_sourceLblSeriesName[i], true);
+		m_btnMgr.hide(m_sourceLblSeriesGames[i], true);
+	}
+	for(i = 0; i < SERIES_TILES; ++i)
+		m_btnMgr.hide(m_sourceLblSeriesLogo[i], true);
+	m_btnMgr.hide(m_sourceLblSeriesTrack, true);
+	m_btnMgr.hide(m_sourceLblSeriesThumb, true);
+
 	if(numPages > 1)
 	{
 		m_btnMgr.setText(m_sourceLblPage, wfmt(L"%i / %i", curPage, numPages));
@@ -484,6 +424,238 @@ void CMenu::_updateSourceBtns(void)
 	}
 }
 
+/* The Select Series tiles: every series in titles.ini that has games in the library, with how
+   many. A game counts once per console, as the series' flow lists it: the discs of a multi-disc
+   game, "<Title> (Disc N)", are one game, and games the parental lock hides
+   are left out. Favorites, every favourite, comes first when there is one, Other (the franchises
+   of one game each) last. Making the list loads every console's games, so it is kept
+   (m_seriesGames) until the game lists change; favourites, the lock and the filters are read
+   anew each time. The coverflow is rebuilt anyway once a console or series is picked. */
+void CMenu::_buildSeriesList(void)
+{
+	string sig = _seriesListSig();
+	if(m_seriesGamesSig.empty() || sig != m_seriesGamesSig || m_refreshGameList)
+	{
+		m_seriesGames.clear();
+		_loadList(true);
+		_applyTitles();
+		m_seriesGames.resize(m_gameList.size());
+		for(size_t g = 0; g < m_gameList.size(); ++g)
+		{
+			SeriesGame &game = m_seriesGames[g];
+			game.series = m_franchises[g];
+			game.countKey = _countKey(&m_gameList[g]);
+			_gameKeys(&m_gameList[g], game.keys);
+			_moveOldKeys(&m_gameList[g], game.keys);
+		}
+		m_seriesGamesSig = _seriesListSig();// loading may have rebuilt a list cache
+	}
+	std::map<string, std::set<string> > games;// series -> its games
+	std::set<string> favorites;
+	for(size_t g = 0; g < m_seriesGames.size(); ++g)
+	{
+		const SeriesGame &game = m_seriesGames[g];
+		if(!_gameShown(game.keys))
+			continue;
+		if(!game.series.empty())
+			games[game.series].insert(game.countKey);
+		if(_isFavorite(game.keys))
+			favorites.insert(game.countKey);
+	}
+	m_seriesList.clear();
+	for(std::map<string, std::set<string> >::iterator s = games.begin(); s != games.end(); ++s)
+	{
+		SeriesInfo info;
+		info.name = s->first;
+		info.games = s->second.size();
+		m_seriesList.push_back(info);
+	}
+	if(!favorites.empty())
+	{
+		SeriesInfo info;
+		info.name = SERIES_FAVORITES;
+		info.games = favorites.size();
+		m_seriesList.push_back(info);
+	}
+	_sortSeriesList();
+}
+
+/* Favorites first and Other last always; between them by number of games (most first), or by
+   name when [GENERAL] series_sort_alpha is set (+/- in Select Series) */
+void CMenu::_sortSeriesList(void)
+{
+	bool alpha = m_cfg.getBool("GENERAL", "series_sort_alpha", false);
+	std::sort(m_seriesList.begin(), m_seriesList.end(), [alpha](const SeriesInfo &a, const SeriesInfo &b)
+	{
+		int ra = a.name == SERIES_FAVORITES ? 0 : (a.name == "Other" ? 2 : 1);
+		int rb = b.name == SERIES_FAVORITES ? 0 : (b.name == "Other" ? 2 : 1);
+		if(ra != rb)
+			return ra < rb;
+		if(!alpha && a.games != b.games)
+			return a.games > b.games;
+		return TitleDB::sortKey(a.name) < TitleDB::sortKey(b.name);
+	});
+}
+
+void CMenu::_updateSeriesTiles(void)
+{
+	u32 n = m_seriesList.size();
+	if(seriesTop + SERIES_TILES > n)
+		seriesTop = n > SERIES_TILES ? n - SERIES_TILES : 0;
+	for(i = 0; i < SERIES_TILES; ++i)
+	{
+		u32 idx = seriesTop + i;
+		if(idx < n)
+		{
+			wstringEx name;
+			if(m_seriesList[idx].name == SERIES_FAVORITES)
+				name = _t("srcseries6", L"Favorites");
+			else
+				name.fromUTF8(m_seriesList[idx].name);
+			int games = m_seriesList[idx].games;
+			m_btnMgr.setText(m_sourceLblSeriesName[i], name);
+			m_btnMgr.setText(m_sourceLblSeriesGames[i], wfmt(games == 1 ? _fmt("srcseries4", L"%i total game") : _fmt("srcseries3", L"%i total games"), games));
+			m_btnMgr.show(m_sourceBtnSeries[i]);
+			m_btnMgr.show(m_sourceLblSeriesName[i]);
+			m_btnMgr.show(m_sourceLblSeriesGames[i]);
+			TexData &logo = seriesLogo(m_dataDir, m_seriesList[idx].name, _seriesKey(m_seriesList[idx].name));
+			if(logo.data != NULL)
+			{
+				m_btnMgr.setTexture(m_sourceLblSeriesLogo[i], logo, logoX, logoY[i], min((int)logo.width, LOGO_W), LOGO_H);
+				m_btnMgr.show(m_sourceLblSeriesLogo[i]);
+			}
+			else
+				m_btnMgr.hide(m_sourceLblSeriesLogo[i], true);
+		}
+		else
+		{
+			m_btnMgr.hide(m_sourceLblSeriesLogo[i], true);
+			m_btnMgr.hide(m_sourceBtnSeries[i], true);
+			m_btnMgr.hide(m_sourceLblSeriesName[i], true);
+			m_btnMgr.hide(m_sourceLblSeriesGames[i], true);
+		}
+	}
+	if(n == 0)
+	{
+		m_btnMgr.setText(m_sourceLblSeriesName[0], _t("srcseries5", L"No series found"));
+		m_btnMgr.show(m_sourceLblSeriesName[0]);
+	}
+	/* the scroll bar, when there's more than fits: the thumb's size is the part shown */
+	if(n > SERIES_TILES)
+	{
+		thumbH = max(48, trackH * SERIES_TILES / (int)n);
+		thumbY = trackY + (trackH - thumbH) * (int)seriesTop / (int)(n - SERIES_TILES);
+		m_btnMgr.setTexture(m_sourceLblSeriesThumb, thumbHot ? m_seriesThumbS : m_seriesThumb, trackX, thumbY, trackW, thumbH);
+		m_btnMgr.show(m_sourceLblSeriesTrack);
+		m_btnMgr.show(m_sourceLblSeriesThumb);
+	}
+	else
+	{
+		m_btnMgr.hide(m_sourceLblSeriesTrack, true);
+		m_btnMgr.hide(m_sourceLblSeriesThumb, true);
+	}
+}
+
+/* The scroll bar with the pointer: A on the thumb and drag, or A on the track above or below it
+   for a page. Run every frame in Select Series; true while it has the A button. */
+bool CMenu::_seriesScrollBar(void)
+{
+	u32 n = m_seriesList.size();
+	if(n <= SERIES_TILES)
+		return false;
+	int px = 0, py = 0;
+	bool pointer = false;
+	for(int chan = WPAD_MAX_WIIMOTES - 1; chan >= 0 && !pointer; chan--)
+	{
+		if(WPadIR_Valid(chan) || m_show_pointer[chan])
+		{
+			px = m_cursor[chan].x();
+			py = m_cursor[chan].y();
+			pointer = true;
+		}
+	}
+	bool onBar = pointer && px >= trackX - 10 && px < trackX + trackW + 10 && py >= trackY && py < trackY + trackH;
+	bool onThumb = onBar && py >= thumbY && py < thumbY + thumbH;
+	bool used = false;
+
+	if(thumbGrab >= 0)
+	{
+		if(!BTN_A_HELD || !pointer)
+			thumbGrab = -1;
+		else
+		{
+			int range = trackH - thumbH;
+			int top = min(max(py - thumbGrab - trackY, 0), range);
+			u32 newTop = range > 0 ? (u32)((top * (int)(n - SERIES_TILES) + range / 2) / range) : 0;
+			if(newTop != seriesTop)
+			{
+				seriesTop = newTop;
+				_updateSeriesTiles();
+			}
+			used = true;
+		}
+	}
+	else if(onBar && BTN_A_PRESSED)
+	{
+		if(onThumb)
+			thumbGrab = py - thumbY;
+		else
+		{
+			if(py < thumbY)
+				seriesTop = seriesTop > SERIES_TILES ? seriesTop - SERIES_TILES : 0;
+			else
+				seriesTop += SERIES_TILES;// _updateSeriesTiles stops at the last page
+			_updateSeriesTiles();
+		}
+		used = true;
+	}
+
+	bool hot = thumbGrab >= 0 || onThumb;
+	if(hot != thumbHot)
+	{
+		thumbHot = hot;
+		m_btnMgr.setTexture(m_sourceLblSeriesThumb, thumbHot ? m_seriesThumbS : m_seriesThumb, trackX, thumbY, trackW, thumbH);
+	}
+	return used;
+}
+
+/* highlight the series highlighted last, else the one listed, scrolled into view */
+void CMenu::_selectSeriesTile(void)
+{
+	string want = m_cfg.getString("GENERAL", "series_menu_sel", m_series);
+	u32 idx = 0;
+	for(u32 s = 0; s < m_seriesList.size(); ++s)
+		if(m_seriesList[s].name == want)
+		{
+			idx = s;
+			break;
+		}
+	if(idx < seriesTop || idx >= seriesTop + SERIES_TILES)
+		seriesTop = idx > SERIES_TILES / 2 ? idx - SERIES_TILES / 2 : 0;
+	_updateSeriesTiles();// may move seriesTop back for the last page
+	m_btnMgr.deselect();
+	m_btnMgr.setSelected(m_seriesList.empty() ? m_sourceBtnDisc : m_sourceBtnSeries[idx - seriesTop]);
+}
+
+/* Select Console <-> Select Series: the title bar button; from Select Console also +/- (Wii
+   Remote, so a DS4's Share/Options, or Classic Controller); GameCube controller Z either way */
+void CMenu::_switchSourceMenu(bool fromSetupBtn)
+{
+	seriesMenu = !seriesMenu;
+	m_cfg.setBool("GENERAL", "series_menu", seriesMenu);// the source menu opens on it next time
+	if(seriesMenu)
+		_buildSeriesList();
+	_showSource();
+	_updateSourceBtns();
+	if(fromSetupBtn && !m_locked)
+	{
+		m_btnMgr.deselect();
+		m_btnMgr.setSelected(m_sourceBtnSetup);
+	}
+	else
+		_selectSourceBtn();
+}
+
 bool CMenu::_Source()
 {
 	bool newSource = false;
@@ -496,6 +668,10 @@ bool CMenu::_Source()
 
 	SetupInput();
 	_buildSourceBtnList();// parental lock may have changed since the list was built
+	/* open on the menu last open ([GENERAL] series_menu), at first the one of what's listed */
+	seriesMenu = m_cfg.getBool("GENERAL", "series_menu", !m_series.empty());
+	if(seriesMenu)
+		_buildSeriesList();
 	_showSource();
 	_updateSourceBtns();
 	_selectSourceBtn();
@@ -506,7 +682,9 @@ bool CMenu::_Source()
 	{
 		_mainLoopCommon();
 		_saveSourceSel();
-		if(BTN_HOME_PRESSED)// open Home Menu, same as from the games list
+		if(seriesMenu && _seriesScrollBar())
+			;// the pointer is on the scroll bar
+		else if(BTN_HOME_PRESSED)// open Home Menu, same as from the games list
 		{
 			_hideSource();
 			bool exitWiiflow = _Home();
@@ -521,9 +699,12 @@ bool CMenu::_Source()
 			if(m_refreshGameList)// reload cache or settings changed
 			{
 				m_refreshGameList = false;
+				m_seriesGamesSig.clear();// and Select Series' counts with them
 				newSource = true;// in case no source is selected and they return via B button
 			}
 			_buildSourceBtnList();// parental lock may have changed
+			if(seriesMenu)
+				_buildSeriesList();
 			SetupInput();
 			_showSource();
 			_updateSourceBtns();
@@ -555,27 +736,114 @@ bool CMenu::_Source()
 			if(m_refreshGameList)// settings changed
 			{
 				m_refreshGameList = false;
+				m_seriesGamesSig.clear();// and Select Series' counts with them
 				newSource = true;
 			}
 			_buildSourceBtnList();// parental lock may have changed
+			if(seriesMenu)
+				_buildSeriesList();
 			SetupInput();
 			_showSource();
 			_updateSourceBtns();
 			_selectSourceBtn();
 		}
-		else if(BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnSetup))// open Source Menu Setup
+		else if(BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnSetup))// "Series" / "Consoles"
+			_switchSourceMenu(true);
+		/* Select Series' sort, by number of games or by name: Wii Remote +/- (a DS4 paired as a
+		   Wii Remote: Share/Options), Classic Controller +/-, X or Y, GameCube controller X or Y */
+		else if(seriesMenu && (WBTN_PLUS_PRESSED || WBTN_MINUS_PRESSED || GBTN_1_PRESSED || GBTN_2_PRESSED
+			|| wBtn_Pressed(WPAD_CLASSIC_BUTTON_X, WPAD_EXP_CLASSIC) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_Y, WPAD_EXP_CLASSIC)))
 		{
-			_hideSource();
-			_SM_Editor();
-			if(m_refreshGameList)// if romdir changed
+			/* the series in focus (the selected tile's, else the top one) stays where it is on screen,
+			   the list reordered around it */
+			u32 n = m_seriesList.size();
+			int tile = -1;
+			m_btnMgr.noClick(true);// only looking
+			for(i = 0; i < SERIES_TILES; ++i)
+				if(m_btnMgr.selected(m_sourceBtnSeries[i]))
+					tile = i;
+			m_btnMgr.noClick();
+			int row = tile >= 0 ? tile : 0;
+			string focus = seriesTop + row < n ? m_seriesList[seriesTop + row].name : "";
+			m_cfg.setBool("GENERAL", "series_sort_alpha", !m_cfg.getBool("GENERAL", "series_sort_alpha", false));
+			_sortSeriesList();
+			u32 idx = 0;
+			while(idx < n && m_seriesList[idx].name != focus)
+				idx++;
+			if(idx == n)
+				idx = 0;
+			seriesTop = idx > (u32)row ? idx - row : 0;
+			_updateSeriesTiles();// keeps the last page full, which can move the focus down a row
+			if(tile >= 0 && (int)(idx - seriesTop) != tile)
 			{
-				m_refreshGameList = false;
-				newSource = true;// in case no source is selected and they return via B button
+				m_btnMgr.deselect();
+				m_btnMgr.setSelected(m_sourceBtnSeries[idx - seriesTop]);
 			}
-			_buildSourceBtnList();
-			_showSource();
-			_updateSourceBtns();
-			_selectSourceBtn();
+		}
+		/* Select Console <-> Select Series: +/- from Select Console, GameCube Z either way (and the
+		   title bar's Series / Consoles button) */
+		else if(WBTN_PLUS_PRESSED || WBTN_MINUS_PRESSED || GBTN_Z_PRESSED)
+			_switchSourceMenu(false);
+		else if(seriesMenu)
+		{
+			/* d-pad: up/down through the tiles, scrolling at the top and bottom, or while pointing
+			   (no highlight to move then) a series at a time; left/right a page */
+			int tile = -1;
+			m_btnMgr.noClick(true);// only looking: selected() clicks the button otherwise, every frame
+			for(i = 0; i < SERIES_TILES; ++i)
+				if(m_btnMgr.selected(m_sourceBtnSeries[i]))
+					tile = i;
+			m_btnMgr.noClick();
+			u32 n = m_seriesList.size();
+			if(BTN_UP_PRESSED)
+			{
+				if(tile == 0 && seriesTop > 0)
+				{
+					seriesTop--;
+					_updateSeriesTiles();
+				}
+				else if(m_btnMgr.stepDir(0, -1) < 0 && seriesTop > 0)// pointing
+				{
+					seriesTop--;
+					_updateSeriesTiles();
+				}
+			}
+			else if(BTN_DOWN_PRESSED)
+			{
+				if(tile == SERIES_TILES - 1 && seriesTop + SERIES_TILES < n)
+				{
+					seriesTop++;
+					_updateSeriesTiles();
+				}
+				else if(m_btnMgr.stepDir(0, 1) < 0 && seriesTop + SERIES_TILES < n)// pointing
+				{
+					seriesTop++;
+					_updateSeriesTiles();
+				}
+			}
+			else if((BTN_LEFT_PRESSED || BTN_RIGHT_PRESSED) && tile < 0)
+				m_btnMgr.stepDir(BTN_LEFT_PRESSED ? -1 : 1, 0);
+			else if(BTN_LEFT_PRESSED)// a page up
+			{
+				seriesTop = seriesTop > SERIES_TILES ? seriesTop - SERIES_TILES : 0;
+				_updateSeriesTiles();
+			}
+			else if(BTN_RIGHT_PRESSED)// a page down
+			{
+				seriesTop += SERIES_TILES;// _updateSeriesTiles stops at the last page
+				_updateSeriesTiles();
+			}
+			else if(BTN_A_PRESSED && tile >= 0 && seriesTop + tile < n)
+			{
+				m_btnMgr.click(m_sourceBtnSeries[tile]);// the click sound
+				/* list the series: every console's games of it */
+				m_series = m_seriesList[seriesTop + tile].name;
+				m_current_view = SERIES_VIEW;
+				m_cfg.setString("GENERAL", "series", m_series);
+				m_cfg.setUInt("GENERAL", "sources", m_current_view);
+				newSource = true;
+				break;
+			}
 		}
 		/* d-pad: around the grid; left/right past its edge turns the page */
 		else if(BTN_UP_PRESSED)
@@ -621,7 +889,6 @@ bool CMenu::_Source()
 			if(i < 12)
 			{
 				exitSource = true;
-				m_catStartPage = 1;
 				if(source == "dml")
 				{
 					m_current_view = COVERFLOW_GAMECUBE;
@@ -716,8 +983,6 @@ bool CMenu::_Source()
 			
 						m_source.unload();
 						m_source.load(fmt("%s/%s", m_sourceDir.c_str(), fn.c_str()));
-						fn.replace(fn.find("."), 4, "_flow");
-						curflow = m_cfg.getInt(SOURCEFLOW_DOMAIN, fn, m_cfg.getInt(SOURCEFLOW_DOMAIN, "last_cf_mode", 1));
 						exitSource = false;
 						/* get max source button # */
 						m_max_source_btn = 0;
@@ -753,6 +1018,8 @@ bool CMenu::_Source()
 		}
 		if(exitSource)// a new source has been chosen
 		{
+			m_series.clear();
+			m_cfg.remove("GENERAL", "series");
 			// save source number for return
 			sm_numbers[sm_numbers.size() - 1] = std::to_string(selected_button);
 			string numbers = sm_numbers[0];
@@ -766,22 +1033,15 @@ bool CMenu::_Source()
 	}
 	m_cfg.setInt(CHANNEL_DOMAIN, "channels_type", channels_type);
 	_hideSource(true);
+	TexData none;
+	for(i = 0; i < SERIES_TILES; ++i)
+		m_btnMgr.setTexture(m_sourceLblSeriesLogo[i], none);// nothing left pointing at them
+	freeSeriesLogos();
 	return newSource;
 }
 
 void CMenu::_setSrcOptions(void)
 {
-	m_catStartPage = m_source.getInt(btn_selected, "cat_page", 1);
-	u8 category = m_source.getInt(btn_selected, "category", 0);
-	if(category > 0)
-	{
-		m_cat.remove("GENERAL", "selected_categories");
-		m_cat.remove("GENERAL", "required_categories");
-		char cCh = static_cast<char>(category + 32);
-		string newSelCats(1, cCh);
-		m_cat.setString("GENERAL", "selected_categories", newSelCats);
-		m_clearCats = false;
-	}
 	/* autoboot */
 	char autoboot[64];
 	autoboot[63] = '\0';
@@ -877,7 +1137,7 @@ void CMenu::_initSourceMenu()
 	m_sourceBtnDisc = _addButton("SOURCE/DISC_BTN", theme.btnFont, L"", 100, 400, 220, 48, theme.btnFontColor);
 	m_sourceBtnConfig = _addButton("SOURCE/CONFIG_BTN", theme.btnFont, L"", 340, 400, 220, 48, theme.btnFontColor);
 
-	/* small "Source" button in the title bar, right of the title, like Plugins in the Home menu */
+	/* small "Series" button in the title bar, right of the title, like Plugins in the Home menu */
 	SFont setupFont = theme.txtFont;
 	setupFont.lineSpacing = setupFont.fSize;// text is centred on its line height: the text font's taller lines sit it too low
 	m_sourceBtnSetup = _addButton("SOURCE/SETUP_BTN", setupFont, L"", 540, 25, 80, 30, theme.btnFontColor);
@@ -897,6 +1157,67 @@ void CMenu::_initSourceMenu()
 		m_sourceBtnSource[i] = _addPicButton(fmt("SOURCE/SOURCE_BTN_%i", i), texConsoleImg, texConsoleImgs, (100 + 120 * col), (90 + 100 * row), 100, 80);
 		_setHideAnim(m_sourceBtnSource[i], fmt("SOURCE/SOURCE_BTN_%i", i), 0, 0, -2.f, 0.f);
 	}
+	/* Select Series tiles: a button with two labels on it. The name is in the button font made
+	   bold: FreeType thickens glyphs by the weight rounded to whole pixels (64ths), so 32 = 1 px.
+	   Both fonts get a line height of their size, which centres a line in its label. */
+	SFont boldFont = theme.btnFont;
+	SFont bold;
+	string boldName = sfmt("%s (bold)", theme.btnFont.name);
+	if(bold.fromFile(fmt("%s/%s", m_themeDataDir.c_str(), theme.btnFont.name), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str())
+		|| bold.fromFile(fmt("%s/font.ttf", m_imgsDir.c_str()), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str()))
+	{
+		theme.fontSet.push_back(bold);// freed with the theme's fonts
+		boldFont = bold;
+	}
+	boldFont.lineSpacing = boldFont.fSize;
+	SFont gamesFont = theme.lblFont;
+	gamesFont.lineSpacing = gamesFont.fSize;
+
+	/* the tiles fill the space between the title bar and the Read Disc and Settings buttons: from
+	   Read Disc's left edge to Settings' right edge, less the scroll bar there */
+	int discX = m_theme.getInt("SOURCE/DISC_BTN", "x", 100);
+	int discY = m_theme.getInt("SOURCE/DISC_BTN", "y", 400);
+	int right = m_theme.getInt("SOURCE/CONFIG_BTN", "x", 340) + m_theme.getInt("SOURCE/CONFIG_BTN", "width", 220);
+	const int top = 92, gap = 12;
+	trackW = 36;
+	trackX = right - trackW;
+	trackY = top;
+	trackH = discY - gap - top;
+	int tileW = trackX - gap - discX;
+	int tileH = (trackH - gap * (SERIES_TILES - 1)) / SERIES_TILES;
+	/* a tile is [SOURCE/SERIES_TILE]'s picture (texture, texture_selected), like the console
+	   buttons, else a button in the theme's button style */
+	TexData noTex;
+	TexData tileTex = _texture("SOURCE/SERIES_TILE", "texture", noTex, false);
+	TexData tileTexS = _texture("SOURCE/SERIES_TILE", "texture_selected", tileTex, false);
+	for(i = 0; i < SERIES_TILES; ++i)
+	{
+		int y = top + (tileH + gap) * i;
+		if(tileTex.data != NULL)
+			m_sourceBtnSeries[i] = _addPicButton(fmt("SOURCE/SERIES_BTN_%i", i), tileTex, tileTexS, discX, y, tileW, tileH);
+		else
+			m_sourceBtnSeries[i] = _addButton(fmt("SOURCE/SERIES_BTN_%i", i), theme.btnFont, L"", discX, y, tileW, tileH, theme.btnFontColor);
+		TexData noLogo;
+		logoX = discX + LOGO_X;
+		logoY[i] = y + (tileH - LOGO_H) / 2;
+		m_sourceLblSeriesLogo[i] = _addLabel(fmt("SOURCE/SERIES_LOGO_%i", i), gamesFont, L"", discX + LOGO_X, y + (tileH - LOGO_H) / 2, LOGO_W, LOGO_H, theme.lblFontColor, 0, noLogo);
+		m_sourceLblSeriesName[i] = _addLabel(fmt("SOURCE/SERIES_NAME_%i", i), boldFont, L"", discX + LOGO_TEXT_X, y + tileH / 2 - 27, tileW - LOGO_TEXT_X - 20, 28, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
+		m_sourceLblSeriesGames[i] = _addLabel(fmt("SOURCE/SERIES_GAMES_%i", i), gamesFont, L"", discX + LOGO_TEXT_X, y + tileH / 2 + 1, tileW - LOGO_TEXT_X - 20, 24, theme.lblFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
+		_setHideAnim(m_sourceLblSeriesLogo[i], fmt("SOURCE/SERIES_LOGO_%i", i), 0, 0, -2.f, 0.f);
+		m_btnMgr.setFixedSize(m_sourceBtnSeries[i]);// the labels on it don't grow with it
+		_setHideAnim(m_sourceBtnSeries[i], fmt("SOURCE/SERIES_BTN_%i", i), 0, 0, -2.f, 0.f);
+		_setHideAnim(m_sourceLblSeriesName[i], fmt("SOURCE/SERIES_NAME_%i", i), 0, 0, -2.f, 0.f);
+		_setHideAnim(m_sourceLblSeriesGames[i], fmt("SOURCE/SERIES_GAMES_%i", i), 0, 0, -2.f, 0.f);
+	}
+	m_seriesBg = _texture("SOURCE/SERIES_BG", "texture", m_sourceBg, false);
+	TexData trackTex = _texture("SOURCE/SERIES_SCROLL", "texture", theme.btnTexC, false);
+	m_seriesThumb = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS, false);
+	m_seriesThumbS = _texture("SOURCE/SERIES_THUMB", "texture_selected", m_seriesThumb, false);
+	m_sourceLblSeriesTrack = _addLabel("SOURCE/SERIES_SCROLL", gamesFont, L"", trackX, trackY, trackW, trackH, theme.lblFontColor, 0, trackTex);
+	m_sourceLblSeriesThumb = _addLabel("SOURCE/SERIES_THUMB", gamesFont, L"", trackX, trackY, trackW, 48, theme.lblFontColor, 0, m_seriesThumb);
+	_setHideAnim(m_sourceLblSeriesTrack, "SOURCE/SERIES_SCROLL", 0, 0, 0.f, 0.f);
+	_setHideAnim(m_sourceLblSeriesThumb, "SOURCE/SERIES_THUMB", 0, 0, 0.f, 0.f);
+
 	_setHideAnim(m_sourceLblTitle, "SOURCE/TITLE", 0, 0, -2.f, 0.f);
 	_setHideAnim(m_sourceLblPage, "SOURCE/PAGE_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_sourceBtnPageM, "SOURCE/PAGE_MINUS", 0, 0, 1.f, -1.f);
@@ -914,5 +1235,5 @@ void CMenu::_textSource(void)
 	m_btnMgr.setText(m_sourceLblTitle, _t("stup1", L"Select Console"));
 	m_btnMgr.setText(m_sourceBtnDisc, _t("srcdisc", L"Read Disc"));
 	m_btnMgr.setText(m_sourceBtnConfig, _t("srcsettings", L"Settings"));
-	m_btnMgr.setText(m_sourceBtnSetup, _t("stup2", L"Source"));
+	m_btnMgr.setText(m_sourceBtnSetup, _t("srcseries", L"Series"));
 }

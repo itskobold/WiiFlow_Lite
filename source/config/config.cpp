@@ -97,6 +97,21 @@ bool Config::hasDomain(const std::string &domain) const
 	return m_domains.find(domain) != m_domains.end();
 }
 
+std::vector<std::pair<std::string, std::string> > Config::domainKeys(const std::string &domain) const
+{
+	std::vector<std::pair<std::string, std::string> > keys;
+	DomainMap::const_iterator d = m_domains.find(upperCase(domain));
+	if(d != m_domains.end())
+		keys.assign(d->second.begin(), d->second.end());
+	return keys;
+}
+
+void Config::removeDomain(const std::string &domain)
+{
+	if(m_domains.erase(upperCase(domain)) > 0)
+		m_changed = true;
+}
+
 void Config::copyDomain(const std::string &dst, const std::string &src)
 {
 	m_domains[upperCase(dst)] = m_domains[upperCase(src)];

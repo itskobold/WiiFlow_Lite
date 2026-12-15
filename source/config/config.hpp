@@ -54,6 +54,8 @@ public:
 	const std::string &prevDomain(const std::string &start) const;
 	bool hasDomain(const std::string &domain) const;
 	void copyDomain(const std::string &dst, const std::string &src);
+	std::vector<std::pair<std::string, std::string> > domainKeys(const std::string &domain) const;// its keys and values
+	void removeDomain(const std::string &domain);
 private:
 	typedef std::map<std::string, std::string> KeyMap;
 	typedef std::map<std::string, KeyMap> DomainMap;

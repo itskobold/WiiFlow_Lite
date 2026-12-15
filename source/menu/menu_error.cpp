@@ -37,7 +37,6 @@ void CMenu::_error(const wstringEx &msg)
 	_hideMain();
 	_hideWBFS();
 	_hideCFTheme();
-	_hideCategorySettings();
 	_hideGameInfo();
 	_hideConfigGame();
 	_hideWaitMessage();

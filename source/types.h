@@ -32,6 +32,8 @@ enum {
 	COVERFLOW_HOMEBREW	= 0x10,
 	COVERFLOW_MAX		= 0xFF
 };
+/* the series view (CMenu::m_series) lists every console's games */
+#define SERIES_VIEW (COVERFLOW_WII | COVERFLOW_GAMECUBE | COVERFLOW_CHANNEL | COVERFLOW_PLUGIN)
 
 enum
 {

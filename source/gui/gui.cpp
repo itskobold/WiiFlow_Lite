@@ -214,6 +214,27 @@ void CButtonsMgr::setPointerOnly(s16 id, bool pointerOnly)
 		((SButton*)m_elts[id])->pointerOnly = pointerOnly;
 }
 
+void CButtonsMgr::setFixedSize(s16 id, bool fixedSize)
+{
+	if(id >= 0 && id < (s32)m_elts.size() && m_elts[id]->t == GUIELT_BUTTON)
+		((SButton*)m_elts[id])->fixedSize = fixedSize;
+}
+
+void CButtonsMgr::setSelTextColor(s16 id, const CColor &color)
+{
+	if(id >= 0 && id < (s32)m_elts.size() && m_elts[id]->t == GUIELT_BUTTON)
+	{
+		((SButton*)m_elts[id])->textColorSel = color;
+		((SButton*)m_elts[id])->hasTextColorSel = true;
+	}
+}
+
+/* how much a selected element is enlarged: scale, or 1 for a fixed size button */
+float CButtonsMgr::_selScale(const SElement &e, float scale)
+{
+	return e.t == GUIELT_BUTTON && ((const SButton*)&e)->fixedSize ? 1.f : scale;
+}
+
 void CButtonsMgr::freeBtnTexture(s16 id)
 {
 	if(id == -1) return;
@@ -495,8 +516,8 @@ void CButtonsMgr::setSelected(s16 button)
 {
 	SElement &e = *m_elts[button];
 	m_selected[0] = button;
-	e.targetScaleX = 1.1f;
-	e.targetScaleY = 1.1f;
+	e.targetScaleX = _selScale(e, 1.1f);
+	e.targetScaleY = _selScale(e, 1.1f);
 }
 
 
@@ -516,9 +537,10 @@ void CButtonsMgr::click(s16 id)
 		if (id < (s32)m_elts.size() && m_elts[id]->t == GUIELT_BUTTON)
 		{
 			SButton *b = (SButton*)m_elts[id];
-			b->click = 1.f;
-			b->scaleX = 1.1f;
-			b->scaleY = 1.1f;
+			if (!b->fixedSize)// fixed-size buttons don't do the growing, fading copy either
+				b->click = 1.f;
+			b->scaleX = _selScale(*b, 1.1f);
+			b->scaleY = _selScale(*b, 1.1f);
 			if (m_soundVolume > 0) b->clickSound->Play(m_soundVolume);
 		}
 	}
@@ -554,8 +576,8 @@ void CButtonsMgr::mouse(int chan, int x, int y)
 			if(but.visible && (float)x >= but.pos.x - w && (float)x < but.pos.x + w && (float)y >= but.pos.y - h && (float)y < but.pos.y + h)
 			{
 				m_selected[chan] = i;
-				but.targetScaleX = 1.05f;
-				but.targetScaleY = 1.05f;
+				but.targetScaleX = _selScale(but, 1.05f);
+				but.targetScaleY = _selScale(but, 1.05f);
 				// 
 				if(start != m_selected[chan])// if it's a new button play hover sound and rumble
 				{
@@ -672,8 +694,8 @@ void CButtonsMgr::_stepSelection(bool forward)
 
 	SElement &e = *m_elts[order[next].idx];
 	m_selected[0] = order[next].idx;
-	e.targetScaleX = 1.1f;// mouse only enlarges 1.05
-	e.targetScaleY = 1.1f;
+	e.targetScaleX = _selScale(e, 1.1f);// mouse only enlarges 1.05
+	e.targetScaleY = _selScale(e, 1.1f);
 	SButton &but = *(SButton*)&e;
 	if(m_soundVolume > 0)
 		but.hoverSound->Play(m_soundVolume);
@@ -737,8 +759,8 @@ int CButtonsMgr::stepDir(int dx, int dy)
 		m_selected[chan] = -1;
 	m_selected[0] = best;
 	SElement &e = *m_elts[best];
-	e.targetScaleX = 1.1f;
-	e.targetScaleY = 1.1f;
+	e.targetScaleX = _selScale(e, 1.1f);
+	e.targetScaleY = _selScale(e, 1.1f);
 	m_navX = dy != 0 ? navX : e.x;
 	m_navXFor = best;
 	SButton &but = *(SButton*)&e;
@@ -900,7 +922,8 @@ void CButtonsMgr::_drawBtn(CButtonsMgr::SButton &b, bool selected, bool click)
 	b.font.font->reset();
 	b.font.font->setXScale(scaleX);
 	b.font.font->setYScale(scaleY);
-	b.text.setColor(CColor(b.textColor.r, b.textColor.g, b.textColor.b, (u8)((int)b.textColor.a * (int)alpha / 0xFF)));
+	const CColor &tc = selected && b.hasTextColorSel ? b.textColorSel : b.textColor;
+	b.text.setColor(CColor(tc.r, tc.g, tc.b, (u8)((int)tc.a * (int)alpha / 0xFF)));
 	b.text.setFrame(b.w, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, true, true);
 	b.text.draw();
 }

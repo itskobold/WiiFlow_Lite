@@ -27,31 +27,26 @@ void CMenu::_showConfigHB(void)
 		if(m_cfghbLblUser[i] != -1)
 			m_btnMgr.show(m_cfghbLblUser[i]);
 
-	m_btnMgr.setText(m_configLbl1, _t("cfghb5", L"Hide homebrew button"));
-	m_btnMgr.setText(m_configLbl2, _t("cfghb2", L"Coverflow Smallbox"));
-	m_btnMgr.setText(m_configLbl3, _t("cfghb4", L"Box Mode"));
-	m_btnMgr.setText(m_configLbl4, _t("cfghb3", L"Homebrew Partition"));
+	m_btnMgr.setText(m_configLbl1, _t("cfghb2", L"Coverflow Smallbox"));
+	m_btnMgr.setText(m_configLbl2, _t("cfghb4", L"Box Mode"));
+	m_btnMgr.setText(m_configLbl3, _t("cfghb3", L"Homebrew Partition"));
 	
-	m_btnMgr.setText(m_configBtn1, m_cfg.getBool(HOMEBREW_DOMAIN, "disable", false) ? _t("yes", L"Yes") : _t("no", L"No"));
-	m_btnMgr.setText(m_configBtn2, m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox") ? _t("on", L"On") : _t("off", L"Off"));
-	m_btnMgr.setText(m_configBtn3, m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode") ? _t("on", L"On") : _t("off", L"Off"));
+	m_btnMgr.setText(m_configBtn1, m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox") ? _t("on", L"On") : _t("off", L"Off"));
+	m_btnMgr.setText(m_configBtn2, m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode") ? _t("on", L"On") : _t("off", L"Off"));
 	
 	currentPartition = m_cfg.getInt(HOMEBREW_DOMAIN, "partition", SD);
-	m_btnMgr.setText(m_configLbl4Val, upperCase(DeviceName[currentPartition]));
+	m_btnMgr.setText(m_configLbl3Val, upperCase(DeviceName[currentPartition]));
 
 	m_btnMgr.show(m_configLbl1);
 	m_btnMgr.show(m_configBtn1);
 	
 	m_btnMgr.show(m_configLbl2);
 	m_btnMgr.show(m_configBtn2);
-	
-	m_btnMgr.show(m_configLbl3);
-	m_btnMgr.show(m_configBtn3);
 
-	m_btnMgr.show(m_configLbl4);
-	m_btnMgr.show(m_configLbl4Val);
-	m_btnMgr.show(m_configBtn4P);
-	m_btnMgr.show(m_configBtn4M);
+	m_btnMgr.show(m_configLbl3);
+	m_btnMgr.show(m_configLbl3Val);
+	m_btnMgr.show(m_configBtn3P);
+	m_btnMgr.show(m_configBtn3M);
 }
 
 void CMenu::_ConfigHB(void)
@@ -81,28 +76,23 @@ void CMenu::_ConfigHB(void)
 				break;
 			else if (m_btnMgr.selected(m_configBtn1))
 			{
-				m_cfg.setBool(HOMEBREW_DOMAIN, "disable", !m_cfg.getBool(HOMEBREW_DOMAIN, "disable"));
-				m_btnMgr.setText(m_configBtn1, m_cfg.getBool(HOMEBREW_DOMAIN, "disable") ? _t("yes", L"Yes") : _t("no", L"No"));
+				m_refreshGameList = true;
+				m_cfg.setBool(HOMEBREW_DOMAIN, "update_cache", true);
+				m_cfg.setBool(HOMEBREW_DOMAIN, "smallbox", !m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false));
+				m_btnMgr.setText(m_configBtn1, m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox") ? _t("on", L"On") : _t("off", L"Off"));
 			}
 			else if (m_btnMgr.selected(m_configBtn2))
 			{
 				m_refreshGameList = true;
-				m_cfg.setBool(HOMEBREW_DOMAIN, "update_cache", true);
-				m_cfg.setBool(HOMEBREW_DOMAIN, "smallbox", !m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false));
-				m_btnMgr.setText(m_configBtn2, m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox") ? _t("on", L"On") : _t("off", L"Off"));
-			}
-			else if (m_btnMgr.selected(m_configBtn3))
-			{
-				m_refreshGameList = true;
 				m_cfg.setBool(HOMEBREW_DOMAIN, "box_mode", !m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode", false));
-				m_btnMgr.setText(m_configBtn3, m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode") ? _t("on", L"On") : _t("off", L"Off"));
+				m_btnMgr.setText(m_configBtn2, m_cfg.getBool(HOMEBREW_DOMAIN, "box_mode") ? _t("on", L"On") : _t("off", L"Off"));
 			}
-			else if (m_btnMgr.selected(m_configBtn4P) || m_btnMgr.selected(m_configBtn4M))
+			else if (m_btnMgr.selected(m_configBtn3P) || m_btnMgr.selected(m_configBtn3M))
 			{
-				s8 direction = m_btnMgr.selected(m_configBtn4P) ? 1 : -1;
+				s8 direction = m_btnMgr.selected(m_configBtn3P) ? 1 : -1;
 				_setPartition(direction, m_cfg.getInt(HOMEBREW_DOMAIN, "partition"), COVERFLOW_HOMEBREW);
 				m_cfg.setInt(HOMEBREW_DOMAIN, "partition", currentPartition);
-				m_btnMgr.setText(m_configLbl4Val, upperCase(DeviceName[currentPartition]));
+				m_btnMgr.setText(m_configLbl3Val, upperCase(DeviceName[currentPartition]));
 				if(m_current_view & COVERFLOW_HOMEBREW || 
 					(m_current_view & COVERFLOW_PLUGIN && m_plugin.GetEnabledStatus(HB_PMAGIC)))
 				{

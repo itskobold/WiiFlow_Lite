@@ -175,39 +175,13 @@ void CMenu::_showConfigGame()
 	vector<string> custom_servers = stringToVector(m_cfg.getString("custom_servers", "servers"), '|');
 	
 	bool b;
-	string adultDomain;
-	if(GameHdr->type == TYPE_PLUGIN)
-		adultDomain = "ADULTONLY_PLUGINS";
-	else
-		adultDomain = "ADULTONLY";
-
+	GameKeys keys;
+	_gameKeys(GameHdr, keys);
+	string adultDomain = keys.adult();
 	u8 i;
-	string id;
-	char gameTitle[64];
-	memset(gameTitle, 0 , 64);
-	
-	if(GameHdr->type == TYPE_HOMEBREW)
-	{
-		wcstombs(gameTitle, GameHdr->title, 63);
-		id = gameTitle;
-	}
-	else if(GameHdr->type == TYPE_PLUGIN)
-	{
+	string id = keys.key;// its ID, or a homebrew app's or plugin game's key (see _gameKeys)
+	if(GameHdr->type == TYPE_PLUGIN)
 		strncpy(m_plugin.PluginMagicWord, fmt("%08x", GameHdr->settings[0]), 8);
-		// if game has an id from the plugin database we use the new method which uses platform name/id
-		if(strcmp(GameHdr->id, "PLUGIN") != 0 && !m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "").empty())
-			id =sfmt("%s/%s", m_platform.getString("PLUGINS", m_plugin.PluginMagicWord).c_str(), GameHdr->id);
-		else // old pre 5.4.4 method which uses plugin magic/title of game
-		{
-			if(strrchr(GameHdr->path, '/') != NULL)
-				wcstombs(gameTitle, GameHdr->title, 63);
-			else
-				memcpy(gameTitle, GameHdr->path, 63);// scummvm
-			id = sfmt("%s/%s", m_plugin.PluginMagicWord, gameTitle);
-		}
-	}
-	else
-		id = GameHdr->id;
 	
 	_setBg(m_gameSettingsBg, m_gameSettingsBg);
 	for(i = 0; i < ARRAY_SIZE(m_gameSettingsLblUser); ++i)
@@ -483,39 +457,14 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 		_error(_t("errgapp2", L"This starts a homebrew app, which has no settings here."));
 		return;
 	}
-	string adultDomain;
-	if(hdr->type == TYPE_PLUGIN)
-		adultDomain = "ADULTONLY_PLUGINS";
-	else
-		adultDomain = "ADULTONLY";
+	GameKeys keys;
+	_gameKeys(GameHdr, keys);
+	string adultDomain = keys.adult();
 	u8 i;
-	string id;
 	//s8 direction;
-	char gameTitle[64];
-	memset(gameTitle, 0 , 64);
-	
-	if(GameHdr->type == TYPE_HOMEBREW)
-	{
-		wcstombs(gameTitle, GameHdr->title, 63);
-		id = gameTitle;
-	}
-	else if(GameHdr->type == TYPE_PLUGIN)
-	{
+	string id = keys.key;// its ID, or a homebrew app's or plugin game's key (see _gameKeys)
+	if(GameHdr->type == TYPE_PLUGIN)
 		strncpy(m_plugin.PluginMagicWord, fmt("%08x", GameHdr->settings[0]), 8);
-		// if game has an id from the plugin database we use the new method which uses platform name/id
-		if(strcmp(GameHdr->id, "PLUGIN") != 0 && !m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "").empty())
-			id = sfmt("%s/%s", m_platform.getString("PLUGINS", m_plugin.PluginMagicWord).c_str(), GameHdr->id);
-		else // old pre 5.4.4 method which uses plugin magic/title of game
-		{
-			if(strrchr(GameHdr->path, '/') != NULL)
-				wcstombs(gameTitle, GameHdr->title, 63);
-			else
-				memcpy(gameTitle, GameHdr->path, 63);// scummvm
-			id = sfmt("%s/%s", m_plugin.PluginMagicWord, gameTitle);
-		}
-	}
-	else
-		id = GameHdr->id;
 	
 	m_configGamePage = 1;
 	_showConfigGame();
@@ -586,11 +535,9 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 					CoverFlow.stopCoverLoader(true);
 					
 					bool smallBox = false;
-					if(m_current_view == COVERFLOW_HOMEBREW && !m_sourceflow)
+					if(m_current_view == COVERFLOW_HOMEBREW)
 						smallBox = m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false);
-					//else if(m_sourceflow)
-					//	smallBox = m_cfg.getBool(SOURCEFLOW_DOMAIN, "smallbox", false);
-					else if(m_current_view == COVERFLOW_PLUGIN && !m_sourceflow)
+					else if(m_current_view == COVERFLOW_PLUGIN)
 					{
 						if(enabledPluginsCount == 1 && m_plugin.GetEnabledStatus(HB_PMAGIC))
 							smallBox = m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false);

@@ -9,7 +9,8 @@
    extension, homebrew app folder, <ID6>_<xml name> for a Riivolution mod and <ID6>_<app folder>
    for a game app. Keys are matched without case and accents, so a precomposed "é" in the file
    matches a decomposed one in a FAT filename. Parent is another key of the same section; the
-   entry then sorts directly after it. Franchise is kept for later use and not acted on yet. */
+   entry then sorts directly after it. A franchise's part before its "/" is the game's series in
+   Select Series ("Donkey Kong/Donkey Kong Land" is Donkey Kong; "Other/<name>" is Other). */
 #ifndef TITLEDB_HPP
 #define TITLEDB_HPP
 
