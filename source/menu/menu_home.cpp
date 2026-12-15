@@ -30,9 +30,14 @@ s16 m_homeBtnLogo;// wiiflow logo in the title bar - shows the credits
 
 s16 m_homeBtnShutdown;
 s16 m_homeBtnWiiMenu;
-s16 m_homeBtnExitTo;
+s16 m_homeLblTheme;// theme spinner, where Exit To was (Exit To is in the settings now)
+s16 m_homeBtnThemeM;
+s16 m_homeBtnThemeP;
 
 s16 m_homeLblBattery;
+
+static vector<string> homeThemes;
+static int homeCurTheme = 0;
 
 /* exit to menu */
 s16 m_exittoLblTitle;
@@ -52,21 +57,65 @@ s16 m_shutdownBtnCancel;
 TexData m_homeBg;
 static const wstringEx PLAYER_BATTERY_LABEL("P1 %003.f%% | P2 %003.f%% | P3 %003.f%% | P4 %003.f%%");
 
+/* Home pressed in a menu. Call it with that menu hidden. Inside the Home menu (one of its
+   submenus) it closes the Home menu; elsewhere it shows the Home menu on top. true: the calling
+   menu has to close too (leaving the Home menu, exiting, reloading, or the games list changes) */
+bool CMenu::_homeFromMenu(void)
+{
+	if(m_homeDepth > 0)
+	{
+		m_homeClose = true;
+		return true;
+	}
+	bool refresh = m_refreshGameList;
+	bool gameSelected = m_gameSelected;// opened over a game's menus: don't draw its banner
+	m_gameSelected = false;
+	_Home();
+	m_gameSelected = gameSelected;
+	if(!refresh && m_refreshGameList)// reload cache or plugin choice: the list is reloaded in the games menu
+		m_reloadCacheReq = true;
+	SetupInput();
+	return m_exit || m_reloadCacheReq;
+}
+
+/* theme spinner: the new theme is loaded (WiiFlow reloads) when the Home menu closes */
+void CMenu::_homeTheme(int direction)
+{
+	if(homeThemes.empty())
+		return;
+	homeCurTheme = (homeCurTheme + direction + (int)homeThemes.size()) % (int)homeThemes.size();
+	m_themeName = homeThemes[homeCurTheme];
+	m_cfg.setString("GENERAL", "theme", m_themeName);
+	m_btnMgr.setText(m_homeLblTheme, wstringEx(m_themeName));
+}
+
 bool CMenu::_Home(void)
 {
+	string openTheme = m_themeName;
+	listThemes(m_themeDir.c_str(), homeThemes);
+	homeCurTheme = 0;
+	for(u32 t = 0; t < homeThemes.size(); ++t)
+		if(homeThemes[t] == m_themeName)
+		{
+			homeCurTheme = t;
+			break;
+		}
+	m_homeDepth++;
+	m_homeClose = false;
 	SetupInput();
-	if(isWiiVC || m_locked)
-		m_btnMgr.setText(m_homeBtnExitTo, _t("home12", L"Exit"));
-	else
-		m_btnMgr.setText(m_homeBtnExitTo, _t("home5", L"Exit To"));
 	_showHome();
+	/* start on Shutdown */
+	m_btnMgr.deselect();
+	m_btnMgr.setSelected(m_locked ? m_homeBtnSelPlugin : m_homeBtnShutdown);
 
 	while(!m_exit)
 	{
 		/* battery gets refreshed in here... */
 		_mainLoopCommon();
+		if(m_homeClose)// Home pressed in a submenu
+			break;
 		/* and it always changes so... */
-		m_btnMgr.setText(m_homeLblBattery, wfmt(PLAYER_BATTERY_LABEL, min((float)wd[0]->battery_level, 100.f), 
+		m_btnMgr.setText(m_homeLblBattery, wfmt(PLAYER_BATTERY_LABEL, min((float)wd[0]->battery_level, 100.f),
 			min((float)wd[1]->battery_level, 100.f), min((float)wd[2]->battery_level, 100.f), min((float)wd[3]->battery_level, 100.f)));
 		if(BTN_UP_PRESSED)
 			m_btnMgr.up();
@@ -95,12 +144,15 @@ bool CMenu::_Home(void)
 				if(m_current_view & COVERFLOW_HOMEBREW)
 					m_cfg.setBool(HOMEBREW_DOMAIN, "update_cache", true);
 				m_refreshGameList = true;
+				m_reloadCacheReq = true;
 				break;
 			}
 			else if(m_btnMgr.selected(m_homeBtnShutdown))
 			{
 				_hideHome();
 				_Shutdown();
+				if(m_homeClose)
+					break;
 				_showHome();
 			}
 			else if(m_btnMgr.selected(m_homeBtnWiiMenu))
@@ -112,24 +164,17 @@ bool CMenu::_Home(void)
 			{
 				_hideHome();
 				_about();
-				_showHome();
-			}
-			else if(m_btnMgr.selected(m_homeBtnExitTo))
-			{
-				_hideHome();
-				if(isWiiVC)
-				{
-					exitHandler(EXIT_TO_MENU);
+				if(m_homeClose)
 					break;
-				}
-				_ExitTo();
 				_showHome();
 			}
+			else if(m_btnMgr.selected(m_homeBtnThemeM) || m_btnMgr.selected(m_homeBtnThemeP))
+				_homeTheme(m_btnMgr.selected(m_homeBtnThemeP) ? 1 : -1);
 			else if(m_btnMgr.selected(m_homeBtnSelPlugin))
 			{
 				_hideHome();
 				_PluginSettings();
-				if(m_refreshGameList)
+				if(m_refreshGameList || m_homeClose)
 					break;
 				_showHome();
 			}
@@ -139,21 +184,24 @@ bool CMenu::_Home(void)
 			if(BTN_B_HELD)// reboot wiiflow if B button held and HOME button pressed.
 			{
 				m_reload = true;
-				return true;
-			}
-			if(isWiiVC)
-			{
-				exitHandler(EXIT_TO_MENU);
+				m_exit = true;// leave every open menu
 				break;
 			}
-			exitHandler(WIIFLOW_DEF);// WIIFLOW_DEF is what is set in main config as the exit to option
-			break;
+			break;// Home again closes the Home menu
 		}
 		else if(BTN_B_PRESSED)
 			break;
 	}
 
+	m_homeDepth--;
+	m_homeClose = false;
 	_hideHome();
+	if(!m_exit && m_themeName != openTheme)
+	{
+		/* new theme: reload wiiflow with it (main() clears the sourceflow cache first) */
+		m_reload = true;
+		m_exit = true;
+	}
 	return m_exit;
 }
 
@@ -211,8 +259,10 @@ bool CMenu::_ExitTo(void)
 		}
 		else if(BTN_HOME_PRESSED)
 		{
-			exitHandler(WIIFLOW_DEF);
-			break;
+			_hideExitTo();
+			if(_homeFromMenu())
+				break;
+			_showExitTo();
 		}
 		else if(BTN_B_PRESSED)
 			break;
@@ -235,6 +285,11 @@ void CMenu::_Shutdown(void)
 			m_btnMgr.down();
 		else if(BTN_B_PRESSED)
 			break;
+		else if(BTN_HOME_PRESSED)// a Home menu submenu: close the Home menu
+		{
+			if(_homeFromMenu())
+				break;
+		}
 		else if(BTN_A_PRESSED)// note exitHandler sets m_exit = true
 		{
 			if(m_btnMgr.selected(m_shutdownBtnFull))
@@ -258,7 +313,9 @@ void CMenu::_showHome(void)
 		m_btnMgr.show(m_homeBtnShutdown);
 		if(!isWiiVC)
 			m_btnMgr.show(m_homeBtnWiiMenu);
-		m_btnMgr.show(m_homeBtnExitTo);
+		m_btnMgr.show(m_homeLblTheme);
+		m_btnMgr.show(m_homeBtnThemeM);
+		m_btnMgr.show(m_homeBtnThemeP);
 		m_btnMgr.show(m_homeBtnReloadCache);
 		m_btnMgr.show(m_homeBtnLogo);
 	}
@@ -309,7 +366,9 @@ void CMenu::_hideHome(bool instant)
 
 	m_btnMgr.hide(m_homeBtnShutdown, instant);
 	m_btnMgr.hide(m_homeBtnWiiMenu, instant);
-	m_btnMgr.hide(m_homeBtnExitTo, instant);
+	m_btnMgr.hide(m_homeLblTheme, instant);
+	m_btnMgr.hide(m_homeBtnThemeM, instant);
+	m_btnMgr.hide(m_homeBtnThemeP, instant);
 
 	m_btnMgr.hide(m_homeLblBattery, instant);
 
@@ -349,10 +408,17 @@ void CMenu::_initHomeAndExitToMenu()
 	_addUserLabels(m_homeLblUser, ARRAY_SIZE(m_homeLblUser), "HOME");
 	m_homeLblTitle = _addLabel("HOME/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 
-	/* one column, top to bottom: shutdown, wii menu, exit to, reload cache */
+	/* one column, top to bottom: shutdown, wii menu, theme, reload cache */
 	m_homeBtnShutdown = _addButton("HOME/SHUTDOWN", theme.btnFont, L"", 180, 120, 280, 58, theme.btnFontColor);// larger, the main option
 	m_homeBtnWiiMenu = _addButton("HOME/WII_MENU", theme.btnFont, L"", 195, 196, 250, 48, theme.btnFontColor);
-	m_homeBtnExitTo = _addButton("HOME/EXIT_TO", theme.btnFont, L"", 195, 262, 250, 48, theme.btnFontColor);
+	/* theme spinner where Exit To was: placed from the theme's HOME/EXIT_TO unless it sets HOME/THEME* */
+	int thX = m_theme.getInt("HOME/EXIT_TO", "x", 195);
+	int thY = m_theme.getInt("HOME/EXIT_TO", "y", 262);
+	int thW = max(m_theme.getInt("HOME/EXIT_TO", "width", 250), 144);
+	int thH = m_theme.getInt("HOME/EXIT_TO", "height", 48);
+	m_homeBtnThemeM = _addPicButton("HOME/THEME_MINUS", theme.btnTexMinus, theme.btnTexMinusS, thX, thY, thH, thH);
+	m_homeLblTheme = _addLabel("HOME/THEME", theme.btnFont, L"", thX + thH, thY, thW - 2 * thH, thH, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
+	m_homeBtnThemeP = _addPicButton("HOME/THEME_PLUS", theme.btnTexPlus, theme.btnTexPlusS, thX + thW - thH, thY, thH, thH);
 	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 195, 328, 250, 48, theme.btnFontColor);
 
 	/* small plugins button in the title bar, right of the title */
@@ -374,7 +440,16 @@ void CMenu::_initHomeAndExitToMenu()
 
 	_setHideAnim(m_homeBtnShutdown, "HOME/SHUTDOWN", -50, 0, 1.f, 0.f);
 	_setHideAnim(m_homeBtnWiiMenu, "HOME/WII_MENU", -50, 0, 1.f, 0.f);
-	_setHideAnim(m_homeBtnExitTo, "HOME/EXIT_TO", -50, 0, 1.f, 0.f);
+	/* the spinner moves like the Exit To button it replaced, unless the theme gives it its own effect */
+	{
+		int ex = m_theme.getInt("HOME/EXIT_TO", "effect_x", -50);
+		int ey = m_theme.getInt("HOME/EXIT_TO", "effect_y", 0);
+		float esx = m_theme.getFloat("HOME/EXIT_TO", "effect_scale_x", 1.f);
+		float esy = m_theme.getFloat("HOME/EXIT_TO", "effect_scale_y", 0.f);
+		_setHideAnim(m_homeBtnThemeM, "HOME/THEME_MINUS", ex, ey, esx, esy);
+		_setHideAnim(m_homeLblTheme, "HOME/THEME", ex, ey, esx, esy);
+		_setHideAnim(m_homeBtnThemeP, "HOME/THEME_PLUS", ex, ey, esx, esy);
+	}
 	_setHideAnim(m_homeBtnReloadCache, "HOME/RELOAD_CACHE", -50, 0, 1.f, 0.f);
 
 	_setHideAnim(m_homeBtnSelPlugin, "HOME/PLUGINS", 0, 0, -2.f, 0.f);
@@ -433,7 +508,7 @@ void CMenu::_textHome(void)
 
 	m_btnMgr.setText(m_homeBtnShutdown, _t("home13", L"Shutdown"));
 	m_btnMgr.setText(m_homeBtnWiiMenu, _t("home15", L"Wii Menu"));
-	m_btnMgr.setText(m_homeBtnExitTo, _t("home5", L"Exit To"));
+	m_btnMgr.setText(m_homeLblTheme, wstringEx(m_themeName));
 }
 
 void CMenu::_textExitTo(void)

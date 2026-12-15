@@ -56,8 +56,15 @@ void CMenu::_CoverBanner(void)
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_coverbnrBtnBack)))
+		if(BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_coverbnrBtnBack)))
 			break;
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideCoverBanner();
+			if(_homeFromMenu())
+				break;
+			_showCoverBanner();
+		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED)

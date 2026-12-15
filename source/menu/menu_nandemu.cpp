@@ -205,8 +205,15 @@ int CMenu::_NandEmuCfg(void)
 				m_btnMgr.click(m_nandemuBtnPageP);
 			_showNandEmu();
 		}
-		else if((BTN_HOME_PRESSED || BTN_B_PRESSED) && !m_thrdWorking)
+		else if(BTN_B_PRESSED && !m_thrdWorking)
 			break;
+		else if(BTN_HOME_PRESSED && !m_thrdWorking)// the Home menu on top of this one
+		{
+			_hideNandEmu();
+			if(_homeFromMenu())
+				break;
+			_showNandEmu();
+		}
 		else if(BTN_UP_PRESSED && !m_thrdWorking)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED && !m_thrdWorking)

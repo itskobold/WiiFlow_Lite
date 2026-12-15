@@ -53,7 +53,10 @@ public:
 	void startCoverLoader(void);
 	u32 _currentPos(void) const;
 	void _setCurPos(u32 index);
-	bool _setCurPosToCurItem(const char *id, const char *filename, u32 sourceNumber, bool instant = false);
+	/* variant: 0 for a game itself, else the settings[0] magic of an entry that shares its ID
+	   (a Riivolution mod or a game app) with variantIdx its settings[1] */
+	bool _setCurPosToCurItem(const char *id, const char *filename, u32 sourceNumber, bool instant = false,
+		u32 variant = 0, u32 variantIdx = 0);
 	// 
 	void simulateOtherScreenFormat(bool s);
 	// Commands
@@ -74,6 +77,7 @@ public:
 	void up(void);
 	void down(void);
 	bool select(void);
+	bool jumpToPointed(void);
 	void flip(bool force = false, bool f = true);
 	void cancel(void);
 	bool selected(void) const { return m_selected; }

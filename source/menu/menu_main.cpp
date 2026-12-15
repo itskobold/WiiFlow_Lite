@@ -73,6 +73,8 @@ void CMenu::_getCustomBgTex()
 					while(m_plugin.PluginExist(i) && !m_plugin.GetEnabledStatus(i)) { ++i; }
 					if(m_plugin.PluginExist(i))
 						strncpy(m_plugin.PluginMagicWord, fmt("%08x", m_plugin.GetPluginMagic(i)), 8);
+					else if(m_cfg.getBool(PLUGIN_DOMAIN, "software_channels", false))// a channels-only button
+						strncpy(m_plugin.PluginMagicWord, (m_cfg.getInt(CHANNEL_DOMAIN, "channels_type") & CHANNELS_REAL) ? NAND_PMAGIC : ENAND_PMAGIC, 9);
 					break;
 				default:// wii
 					strncpy(m_plugin.PluginMagicWord, WII_PMAGIC, 9);
@@ -132,6 +134,8 @@ void CMenu::_showTotalGames(const int numberOfGames)
 void CMenu::_showCF(bool refreshList)
 {
 	m_refreshGameList = false;
+	if(refreshList)
+		m_reloadCacheReq = false;
 	_hideMain(true);
 
 	if(refreshList)
@@ -170,7 +174,9 @@ void CMenu::_showCF(bool refreshList)
 					break;
 				case COVERFLOW_PLUGIN:
 					Pth = "";
-					if(enabledPluginsCount == 0)
+					if(enabledPluginsCount == 0 && m_cfg.getBool(PLUGIN_DOMAIN, "software_channels", false))
+						Msg = _t("main5", L"No roms/items found.");// a channels-only button
+					else if(enabledPluginsCount == 0)
 						Msg = _t("main6", L"No plugins selected.");
 					else if(enabledPluginsCount > 1)
 						Msg = _t("main5", L"No roms/items found.");
@@ -350,7 +356,6 @@ void CMenu::_showCF(bool refreshList)
 
 int CMenu::main(void)
 {
-	wstringEx curLetter;
 	string prevTheme = m_themeName;
 	bool show_channel = !m_cfg.getBool(CHANNEL_DOMAIN, "disable", false);
 	bool show_plugin = !m_cfg.getBool(PLUGIN_DOMAIN, "disable", false);
@@ -398,6 +403,13 @@ int CMenu::main(void)
 
 	while(!m_exit)
 	{
+		/* Reload Cache (or a new plugin choice) in a Home menu opened from another menu */
+		if(m_reloadCacheReq && !m_source_on_start)
+		{
+			_getCustomBgTex();
+			_setMainBg();
+			_showCF(true);
+		}
 		/* IMPORTANT check if a disc is inserted */
 		WDVD_GetCoverStatus(&disc_check);
 		/* Main Loop */
@@ -627,6 +639,10 @@ int CMenu::main(void)
 				_initCF();
 				_showTotalGames(CoverFlow.size());
 			}
+			else if(!CoverFlow.empty() && CoverFlow.jumpToPointed())
+			{
+				/* pointing at another cover: A scrolls to it; A again opens it */
+			}
 			else if(!CoverFlow.empty() && CoverFlow.select())
 			{
 				/* select game cover or sourceflow cover */
@@ -662,36 +678,7 @@ int CMenu::main(void)
 			}
 		}
 		else if(BTN_B_PRESSED)
-		{
 			bheld = true;
-			// B on next or prev icon - move to next/prev sort item
-			if(m_btnMgr.selected(m_mainBtnNext) || m_btnMgr.selected(m_mainBtnPrev))
-			{
-				bUsed = true;
-				const char *domain = _domainFromView();
-				int sorting = m_cfg.getInt(domain, "sort", SORT_ALPHA);
-				// sorting playcount, lastplayed, and source numbers there is no need for prev or next. playcount maybe.
-				// lastplayed time and source numbers will be different for every single game. playcount might be the same.
-				// sort gameid not useful for wii and gc. best for the different VC systems.
-				if(sorting == SORT_ALPHA || sorting == SORT_PLAYERS || sorting == SORT_WIFIPLAYERS || 
-					sorting == SORT_GAMEID || sorting == SORT_YEAR)
-				{
-					wchar_t c[5] = {0, 0, 0, 0, 0};// long enuff for year
-					m_btnMgr.selected(m_mainBtnPrev) ? CoverFlow.prevLetter(c) : CoverFlow.nextLetter(c);
-					m_showtimer = 120;
-					curLetter.clear();
-					curLetter = wstringEx(c);
-
-					if(sorting != SORT_ALPHA && sorting != SORT_YEAR)// #players, #wifiplayers, id = VC type, wiiware, wii, or GC listed as unknown
-						curLetter = _getNoticeTranslation(sorting, curLetter);
-					m_showtimer = 120;
-					m_btnMgr.setText(m_mainLblNotice, curLetter);
-					m_btnMgr.show(m_mainLblNotice);
-				}
-				else
-					m_btnMgr.selected(m_mainBtnPrev) ? CoverFlow.pageUp() : CoverFlow.pageDown();
-			}
-		}
 		else if(WROLL_LEFT)
 		{
 			CoverFlow.left();
@@ -702,13 +689,9 @@ int CMenu::main(void)
 		}
 		if(!BTN_B_HELD)
 		{
-			/* move coverflow */
-			if(BTN_UP_REPEAT || RIGHT_STICK_UP)
-				CoverFlow.up();
-			else if(BTN_RIGHT_REPEAT || RIGHT_STICK_RIGHT)
+			/* move coverflow: left/right only */
+			if(BTN_RIGHT_REPEAT || RIGHT_STICK_RIGHT)
 				CoverFlow.right();
-			else if(BTN_DOWN_REPEAT ||  RIGHT_STICK_DOWN)
-				CoverFlow.down();
 			else if(BTN_LEFT_REPEAT || RIGHT_STICK_LEFT)
 				CoverFlow.left();
 			else if(BTN_MINUS_PRESSED)
@@ -731,34 +714,8 @@ int CMenu::main(void)
 		else // Button B Held
 		{
 			bheld = true;
-			/* b+down or up = move to previous or next cover in sort order */
-			if(!CoverFlow.empty() && (BTN_DOWN_PRESSED || BTN_UP_PRESSED))
-			{
-				bUsed = true;
-				const char *domain = _domainFromView();
-				int sorting = m_cfg.getInt(domain, "sort", SORT_ALPHA);
-				// sorting playcount, lastplayed, and source numbers there is no need for prev or next. playcount maybe.
-				// lastplayed time and source numbers will be different for every single game. playcount might be the same.
-				// sort gameid not useful for wii and gc. best for the different VC systems.
-				if(sorting == SORT_ALPHA || sorting == SORT_PLAYERS || sorting == SORT_WIFIPLAYERS || 
-					sorting == SORT_GAMEID || sorting == SORT_YEAR)
-				{
-					wchar_t c[5] = {0, 0, 0, 0, 0};// long enuough for year
-					BTN_UP_PRESSED ? CoverFlow.prevLetter(c) : CoverFlow.nextLetter(c);
-					m_showtimer = 120;
-					curLetter.clear();
-					curLetter = wstringEx(c);
-
-					if(sorting != SORT_ALPHA  && sorting != SORT_YEAR)// #players, #wifiplayers, id = VC type, wiiware, wii, or GC listed as unknown
-						curLetter = _getNoticeTranslation(sorting, curLetter);
-					m_showtimer = 120;
-					m_btnMgr.setText(m_mainLblNotice, curLetter);
-					m_btnMgr.show(m_mainLblNotice);
-				}
-				else
-					BTN_UP_PRESSED ? CoverFlow.pageUp() : CoverFlow.pageDown();
-			}
-			else if(BTN_LEFT_PRESSED)// b+left = previous song
+			/* no b+up/down search by letter and no b+plus sort (the sort stays as set in the ini) */
+			if(BTN_LEFT_PRESSED)// b+left = previous song
 			{
 				bUsed = true;
 				MusicPlayer.Previous();
@@ -767,60 +724,6 @@ int CMenu::main(void)
 			{
 				bUsed = true;
 				MusicPlayer.Next();
-			}
-			/* b+plus = change sort mode */
-			else if(!CoverFlow.empty() && BTN_PLUS_PRESSED && !m_locked && (m_current_view < COVERFLOW_HOMEBREW || m_sourceflow))// homebrew not allowed
-			{
-				bUsed = true;
-				const char *domain = _domainFromView();
-				u8 sort = 0;
-				if(m_sourceflow)// change sourceflow sort mode
-				{
-					sort = m_cfg.getInt(SOURCEFLOW_DOMAIN, "sort", SORT_ALPHA);
-					if(sort == SORT_ALPHA)
-						sort = SORT_BTN_NUMBERS;
-					else
-						sort = SORT_ALPHA;
-					m_cfg.setInt(SOURCEFLOW_DOMAIN, "sort", sort);
-				}
-				else // change all other coverflow sort mode
-				{
-					while(true)
-					{
-						sort = loopNum((m_cfg.getInt(domain, "sort", 0)) + 1, SORT_MAX);
-						m_cfg.setInt(domain, "sort", sort);
-						if(sort == SORT_GAMEID && m_current_view & COVERFLOW_CHANNEL)
-							break;
-						if(sort == SORT_WIFIPLAYERS && (m_current_view & COVERFLOW_WII || m_current_view & COVERFLOW_CHANNEL))
-							break;
-						if(sort != SORT_GAMEID && sort != SORT_WIFIPLAYERS)
-							break;
-					}
-				}
-				
-				/* set coverflow to new sorting */
-				_initCF();
-				/* set sort mode text and display it */
-				wstringEx curSort;
-				if(sort == SORT_ALPHA)
-					curSort = m_loc.getWString(m_curLanguage, "alphabetically", L"Alphabetically");
-				else if(sort == SORT_PLAYCOUNT)
-					curSort = m_loc.getWString(m_curLanguage, "byplaycount", L"By Play Count");
-				else if(sort == SORT_LASTPLAYED)
-					curSort = m_loc.getWString(m_curLanguage, "bylastplayed", L"By Last Played");
-				else if(sort == SORT_GAMEID)
-					curSort = m_loc.getWString(m_curLanguage, "bygameid", L"By Game I.D.");
-				else if(sort == SORT_WIFIPLAYERS)
-					curSort = m_loc.getWString(m_curLanguage, "bywifiplayers", L"By Wifi Players");
-				else if(sort == SORT_PLAYERS)
-					curSort = m_loc.getWString(m_curLanguage, "byplayers", L"By Players");
-				else if(sort == SORT_BTN_NUMBERS)
-					curSort = m_loc.getWString(m_curLanguage, "bybtnnumbers", L"By Button Numbers");
-				else if(sort == SORT_YEAR)
-					curSort = m_loc.getWString(m_curLanguage, "byyear", L"By Year Released");
-				m_showtimer = 120;
-				m_btnMgr.setText(m_mainLblNotice, curSort);
-				m_btnMgr.show(m_mainLblNotice);
 			}
 			/* b+minus = select random game or boot random game */ 
 			else if(BTN_MINUS_PRESSED && !CoverFlow.empty())
@@ -871,15 +774,9 @@ int CMenu::main(void)
 			}
 		}
 		/*zones, showing and hiding buttons */
-		if(!m_gameList.empty() && m_show_zone_prev && !m_sourceflow)
-			m_btnMgr.show(m_mainBtnPrev);
-		else
-			m_btnMgr.hide(m_mainBtnPrev);
-			
-		if(!m_gameList.empty() && m_show_zone_next && !m_sourceflow)
-			m_btnMgr.show(m_mainBtnNext);
-		else
-			m_btnMgr.hide(m_mainBtnNext);
+		/* the prev/next arrows are never shown: the covers scroll with left/right */
+		m_btnMgr.hide(m_mainBtnPrev);
+		m_btnMgr.hide(m_mainBtnNext);
 			
 		if((!Auto_hide_icons || m_show_zone_main) && !m_sourceflow)
 		{
@@ -990,6 +887,12 @@ int CMenu::main(void)
 	}
 	if(m_reload)// rebooting wiiflow (forced in Home Menu or new theme)
 	{
+		if(prevTheme != m_themeName)// new theme: its sourceflow covers and positions start afresh
+		{
+			fsop_deleteFolder(fmt("%s/sourceflow", m_cacheDir.c_str()));
+			m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
+			m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
+		}
 		vector<string> arguments = _getMetaXML(fmt("%s/boot.dol", m_appDir.c_str()));
 		_launchHomebrew(fmt("%s/boot.dol", m_appDir.c_str()), arguments);
 		return 0;
@@ -1260,64 +1163,20 @@ void CMenu::exitHandler(int ExitTo)
 		Sys_ExitTo(ExitTo);
 }
 
+/* The coverflow layout (changed with 1/2) is shared by every source: [GENERAL] cf_mode.
+   It starts from the Wii games' layout. Sourceflow keeps its own. */
 int CMenu::_getCFVersion()
 {
 	if(m_sourceflow)
 		return _getSrcFlow();
-	else if(m_current_view == COVERFLOW_PLUGIN)
-	{
-		int first = 0;
-		for(u8 i = 0; m_plugin.PluginExist(i); ++i)
-		{
-			if(m_plugin.GetEnabledStatus(i))
-			{
-				string magic = sfmt("%08x", m_plugin.GetPluginMagic(i));
-				if(m_cfg.has("PLUGIN_CFVERSION", magic))
-				{
-					if(first > 0 && m_cfg.getInt("PLUGIN_CFVERSION", magic, 1) != first)
-						return m_cfg.getInt(_domainFromView(), "last_cf_mode", 1);
-					else if(first == 0)	
-						first = m_cfg.getInt("PLUGIN_CFVERSION", magic, 1);
-				}
-			}
-		}
-		if(first == 0)
-			first++;
-		return first;
-	}
-	return m_cfg.getInt(_domainFromView(), "last_cf_mode", 1);
+	return m_cfg.getInt("GENERAL", "cf_mode", m_cfg.getInt(WII_DOMAIN, "last_cf_mode", 1));
 }
 
 void CMenu::_setCFVersion(int version)
 {
 	if(m_sourceflow)
 		_setSrcFlow(version);
-	else if(m_current_view == COVERFLOW_PLUGIN)
-	{
-		int first = 0;
-		for(u8 i = 0; m_plugin.PluginExist(i); ++i)
-		{
-			if(m_plugin.GetEnabledStatus(i))
-			{
-				string magic = sfmt("%08x", m_plugin.GetPluginMagic(i));
-				if(m_cfg.has("PLUGIN_CFVERSION", magic))
-				{
-					if(first > 0 && m_cfg.getInt("PLUGIN_CFVERSION", magic, 1) != first)
-					{
-						m_cfg.setInt(_domainFromView(), "last_cf_mode", version);
-						return;
-					}
-					else if(first == 0)	
-						first = m_cfg.getInt("PLUGIN_CFVERSION", magic, 1);
-				}
-			}
-		}
-		for(u8 i = 0; m_plugin.PluginExist(i); ++i)
-		{
-			if(m_plugin.GetEnabledStatus(i))
-				m_cfg.setInt("PLUGIN_CFVERSION", sfmt("%08x", m_plugin.GetPluginMagic(i)), version);
-		}
-	}
 	else
-		m_cfg.setInt(_domainFromView(), "last_cf_mode", version);
+		m_cfg.setInt("GENERAL", "cf_mode", version);
 }
+

@@ -105,9 +105,14 @@ void CMenu::_PluginSettings()
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_pluginBtnBack)))
-		{
+		if(BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_pluginBtnBack)))
 			break;
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hidePluginSettings();
+			if(_homeFromMenu())
+				break;
+			_showPluginSettings();
 		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();

@@ -240,7 +240,14 @@ void CMenu::_download(string gameId, int dl_type)
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED)
+		if(BTN_HOME_PRESSED && !settingsmenu && !dl_finished)// the Home menu on top of this one
+		{
+			_hideDownload();
+			if(_homeFromMenu())
+				break;
+			_showDownload();
+		}
+		else if(BTN_HOME_PRESSED || BTN_B_PRESSED)
 		{
 			if(settingsmenu)
 			{

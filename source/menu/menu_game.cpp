@@ -65,6 +65,15 @@ void CMenu::_setCurrentItem(const dir_discHdr *hdr)
 	else
 	{
 		m_cfg.setString(_domainFromView(), "current_item", fn_id);
+		/* a Riivolution mod or game app has its game's ID: also keep which entry it was */
+		const RiivModEntry *mod = _riivMod(hdr);
+		const GameAppEntry *app = mod == NULL ? _gameApp(hdr) : NULL;
+		if(mod != NULL)
+			m_cfg.setString(_domainFromView(), "current_variant", "riiv:" + mod->xml);
+		else if(app != NULL)
+			m_cfg.setString(_domainFromView(), "current_variant", "app:" + app->folder);
+		else
+			m_cfg.remove(_domainFromView(), "current_variant");
 	}
 }
 
@@ -299,11 +308,22 @@ void CMenu::_game(bool launch)
 			}
 			CoverFlow.setCoverFlipPos(v);
 		}
-		/* exit game menu */
+		/* Home menu on top of the game menu */
 		if(BTN_HOME_PRESSED)
 		{
-			_cleanupBanner();// also cleans up trailer movie including trailer sound
-			break;
+			_hideGame();
+			m_banner.SetShowBanner(false);
+			m_gameSelected = false;
+			bool leave = _homeFromMenu();
+			m_gameSelected = true;
+			if(leave)
+			{
+				_cleanupBanner();// also cleans up trailer movie including trailer sound
+				break;
+			}
+			_showGame();
+			if(!coverFlipped)
+				m_banner.SetShowBanner(true);
 		}
 		else if(BTN_B_PRESSED)
 		{
@@ -545,20 +565,10 @@ void CMenu::_game(bool launch)
 		}
 		if(!coverFlipped && !m_video_playing)
 		{
-			/* move to new cover if needed */
-			if((startGameSound == 1 || startGameSound < -8) && (BTN_UP_REPEAT || RIGHT_STICK_UP))
-			{
-				CoverFlow.up();
-				startGameSound = -10;
-			}
+			/* move to new cover if needed: left/right only */
 			if((startGameSound == 1 || startGameSound < -8) && (BTN_RIGHT_REPEAT || RIGHT_STICK_RIGHT))
 			{
 				CoverFlow.right();
-				startGameSound = -10;
-			}
-			if((startGameSound == 1 || startGameSound < -8) && (BTN_DOWN_REPEAT || RIGHT_STICK_DOWN))
-			{
-				CoverFlow.down();
 				startGameSound = -10;
 			}
 			if((startGameSound == 1 || startGameSound < -8) && (BTN_LEFT_REPEAT || RIGHT_STICK_LEFT))

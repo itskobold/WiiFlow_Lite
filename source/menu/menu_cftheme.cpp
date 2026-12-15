@@ -329,7 +329,15 @@ void CMenu::_cfTheme(void)
 	while(!m_exit)
 	{
 		_mainLoopCommon(true);
-		if(BTN_HOME_PRESSED)
+		bool homeLeave = false;
+		if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideCFTheme();
+			homeLeave = _homeFromMenu();
+			if(!homeLeave)
+				_showCFTheme(curParam, cfVersion, wide);
+		}
+		if(homeLeave)// leaving without saving the changes
 		{
 			m_coverflow.clear();
 			m_coverflow.unload();

@@ -59,6 +59,10 @@ public:
 	void setMouse(bool enable);
 	void up(void);
 	void down(void);
+	/* d-pad on a grid of buttons: move to the nearest one in that direction.
+	   1 moved, 0 no button that way, -1 ignored (the pointer is in use) */
+	int stepDir(int dx, int dy);
+	s16 getSelected(void) const { return m_selected[0]; }
 	void draw(void);
 	void tick(void);
 	void noClick(bool noclick = false);
@@ -156,6 +160,8 @@ private:
 	u8 m_soundVolume;
 	bool m_noclick;
 	bool m_mouse;
+	int m_navX;// column kept while stepping up/down through wider buttons
+	s32 m_navXFor;// the button m_navX was kept for
 private:
 	void _drawBtn(SButton &b, bool selected, bool click);
 	void _drawLbl(SLabel &b);

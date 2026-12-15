@@ -266,7 +266,15 @@ void CMenu::_CategorySettings(bool fromGameSet)
 		_mainLoopCommon();
 		CoverFlow.tick();
 			
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_categoryBtnBack)))
+		bool homeLeave = false;
+		if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideCategorySettings();
+			homeLeave = _homeFromMenu();
+			if(!homeLeave)
+				_showCategorySettings();
+		}
+		if(homeLeave || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_categoryBtnBack)))
 		{
 			if(!fromGameSet)
 			{

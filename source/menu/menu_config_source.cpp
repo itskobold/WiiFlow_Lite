@@ -78,8 +78,15 @@ void CMenu::_ConfigSrc(void)
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED)
+		if(BTN_B_PRESSED)
 			break;
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideConfigSrc();
+			if(_homeFromMenu())
+				break;
+			_showConfigSrc();
+		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED)

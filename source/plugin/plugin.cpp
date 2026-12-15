@@ -165,8 +165,10 @@ const char *Plugin::GetDolName(u32 magic)
 
 const char *Plugin::GetCoverFolderName(u32 magic)
 {
-	if((Plugin_Pos = GetPluginPosition(magic)) < 255)
-		return Plugins[Plugin_Pos].coverFolder.c_str();
+	/* also called by the cover loader thread: no shared Plugin_Pos */
+	u8 pos = GetPluginPosition(magic);
+	if(pos < 255)
+		return Plugins[pos].coverFolder.c_str();
 	return NULL;
 }
 

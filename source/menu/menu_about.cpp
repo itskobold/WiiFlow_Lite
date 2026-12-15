@@ -57,8 +57,15 @@ void CMenu::_about(bool help)
 				amount_of_skips--;
 			}
 		}
-		else if (BTN_HOME_PRESSED || BTN_B_PRESSED)
+		else if (BTN_B_PRESSED)
 			break;
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideAbout();
+			if(_homeFromMenu())
+				break;
+			_showAbout();
+		}
 	}
 	_hideAbout(false);
 }

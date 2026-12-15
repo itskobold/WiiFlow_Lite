@@ -522,8 +522,15 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED)
+		if(BTN_B_PRESSED)
 			break;
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideConfigGame();
+			if(_homeFromMenu())
+				break;
+			_showConfigGame();
+		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED)

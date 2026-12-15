@@ -161,7 +161,15 @@ void CMenu::_checkboxesMenu(u8 md)
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_checkboxesBtnBack)))
+		if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideCheckboxesMenu();
+			if(_homeFromMenu())
+				break;
+			_showCheckboxesMenu();
+			_updateCheckboxesText();
+		}
+		else if(BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_checkboxesBtnBack)))
 		{
 			if(mode == 4)
 			{
@@ -470,9 +478,16 @@ void CMenu::_SM_Editor()
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_configBtnBack)))
+		if(BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_configBtnBack)))
 		{
 			break;
+		}
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideSM_Editor();
+			if(_homeFromMenu())
+				break;
+			_showSM_Editor();
 		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();

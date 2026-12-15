@@ -34,8 +34,15 @@ bool CMenu::_gameinfo(void)
 	{
 		_mainLoopCommon();
 		CoverFlow.tick();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED)
+		if(BTN_B_PRESSED)
 			break;
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideGameInfo();
+			if(_homeFromMenu())
+				break;
+			_showGameInfo();
+		}
 		else if(BTN_PLUS_PRESSED)
 		{
 			_hideGameInfo(false);

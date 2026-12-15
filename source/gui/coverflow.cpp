@@ -1603,6 +1603,31 @@ bool CCoverFlow::select(void)
 	return true;
 }
 
+/* A pointer on a cover other than the centre one: scroll to that cover (A then opens it).
+   false if no pointer is on one. */
+bool CCoverFlow::jumpToPointed(void)
+{
+	if (m_covers == NULL || m_jump != 0 || m_selected) return false;
+
+	LockMutex lock(m_mutex);
+	int curPos = (int)m_range / 2;
+	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+		if ((u32)m_mouse[chan] < m_range && m_mouse[chan] != curPos)
+		{
+			int j;
+			if (m_rows >= 3)
+				j = ((m_mouse[chan] / m_rows - 1) * (m_rows - 2) + m_mouse[chan] % m_rows - 1)
+					- ((curPos / m_rows - 1) * (m_rows - 2) + curPos % m_rows - 1);
+			else
+				j = m_mouse[chan] - curPos;
+			if (j == 0)
+				continue;
+			_setJump(j);
+			return true;
+		}
+	return false;
+}
+
 void CCoverFlow::cancel(void)
 {
 	if (m_covers == NULL) return;
@@ -1626,35 +1651,48 @@ void CCoverFlow::_setCurPos(u32 index)
 	_updateAllTargets(true);
 }
 
-bool CCoverFlow::_setCurPosToCurItem(const char *id, const char *filename, u32 sourceNumber, bool instant)
+bool CCoverFlow::_setCurPosToCurItem(const char *id, const char *filename, u32 sourceNumber, bool instant,
+	u32 variant, u32 variantIdx)
 {
 	LockMutex lock(m_mutex);
 	u32 i, curPos = _currentPos();
 
 	if(m_items.empty() || (instant && m_covers == NULL))
 		return false;
-	// 
-	for(i = 0; i < m_items.size(); ++i)
+	/* by ID: a Riivolution mod or game app has its game's ID, so the first pass also matches
+	   which entry it was (the game itself: neither); the second takes any entry with the ID */
+	for(int pass = (strlen(filename) == 0 && strlen(id) > 0) ? 0 : 1; pass < 2; ++pass)
 	{
-		if(strlen(filename) > 0)
+		for(i = 0; i < m_items.size(); ++i)
 		{
-			//homebrew folder or rom title.ext
-			const char *name = strrchr(m_items[i].hdr->path, '/');
-			if(name != NULL && strcasecmp(name + 1, filename) == 0)
-				break;
-			else if(strcmp(m_items[i].hdr->path, filename) == 0)// scummvm
-				break;
+			const dir_discHdr *hdr = m_items[i].hdr;
+			if(strlen(filename) > 0)
+			{
+				//homebrew folder or rom title.ext
+				const char *name = strrchr(hdr->path, '/');
+				if(name != NULL && strcasecmp(name + 1, filename) == 0)
+					break;
+				else if(strcmp(hdr->path, filename) == 0)// scummvm
+					break;
+			}
+			else if(strlen(id) > 0)
+			{
+				if(strcasecmp(hdr->id, id) != 0)
+					continue;
+				if(pass == 1)
+					break;
+				bool shared = hdr->type == TYPE_WII_GAME && (hdr->settings[0] == RIIV_MOD_MAGIC || hdr->settings[0] == GAME_APP_MAGIC);
+				if(variant == 0 ? !shared : (shared && hdr->settings[0] == variant && hdr->settings[1] == variantIdx))
+					break;
+			}
+			else
+			{
+				if(hdr->settings[0] == sourceNumber)
+					break;
+			}
 		}
-		else if(strlen(id) > 0)
-		{
-			if(strcasecmp(m_items[i].hdr->id, id) == 0)
-				break;
-		}
-		else
-		{
-			if(m_items[i].hdr->settings[0] == sourceNumber)
-				break;
-		}
+		if(i < m_items.size())
+			break;
 	}
 	if(i >= m_items.size())
 		return false;
@@ -1819,34 +1857,13 @@ void CCoverFlow::_updateTarget(int i, bool instant)
 		cvr.targetColor = CColor::interpolate(lo.begColor, cvr.targetColor, 0x7F);
 		cvr.targetShadowColor = CColor::interpolate(lo.shadowColorBeg, cvr.targetShadowColor, 0x7F);
 	}
-	// Mouse selection
+	// Mouse pointing: the pointed cover is lit. The title stays the centre cover's and the
+	// other covers aren't dimmed (the layouts' color_off): only A moves to the pointed cover.
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
-		if (!m_selected && (u32)m_mouse[chan] < m_range)
+		if (!m_selected && (u32)m_mouse[chan] < m_range && i == m_mouse[chan] && !_invisibleCover(x, y))
 		{
-			if (i == m_mouse[chan])
-			{
-				cvr.targetColor = 0xFFFFFFFF;
-				cvr.targetShadowColor = lo.shadowColorCenter;
-				cvr.txtTargetAngle = lo.txtCenterAngle;
-				cvr.txtTargetPos = lo.txtCenterPos;
-				cvr.txtTargetColor = 0xFF;
-				cvr.title.setFrame(lo.txtCenterWidth, lo.txtCenterStyle, false, true);
-			}
-			else
-			{
-				cvr.targetColor = lo.mouseOffColor;
-				cvr.targetShadowColor = lo.shadowColorOff;
-				cvr.txtTargetAngle = m_mouse[chan] > i ? lo.txtLeftAngle : lo.txtRightAngle;
-				cvr.txtTargetPos = m_mouse[chan] > i ? lo.txtLeftPos : lo.txtRightPos;
-				cvr.txtTargetColor = 0;
-				cvr.txtColor = 0;//instant fade out if was displayed
-				cvr.title.setFrame(lo.txtSideWidth, lo.txtSideStyle, false, instant);
-			}
-			if (_invisibleCover(x, y))
-			{
-				cvr.targetColor.a = 0;
-				cvr.targetShadowColor.a = 0;
-			}
+			cvr.targetColor = 0xFFFFFFFF;
+			cvr.targetShadowColor = lo.shadowColorCenter;
 		}
 	// 
 	if (instant)
@@ -2826,24 +2843,30 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 			return CL_NOMEM;
 		memset(full_path, 0, MAX_FAT_PATH+1);
 		
-		/* get title for wfc file */
+		/* get title for wfc file. This runs in the cover loader thread: the main thread uses
+		   fmt()'s few shared buffers all the time, so names and paths are built in our own
+		   buffers - with fmt() a cover could load another game's (or wrongly sized) file */
 		if(blankBoxCover)
 		{
-			const char *blankCoverPath = mainMenu.getBlankCoverPath(m_items[i].hdr);
-			if(blankCoverPath != NULL && strrchr(blankCoverPath, '/') != NULL)
-				strncpy(wfcTitle, strrchr(blankCoverPath, '/') + 1, sizeof(wfcTitle) - 1);
-			else
+			if(!mainMenu.getBlankCoverNameBuf(m_items[i].hdr, wfcTitle, sizeof(wfcTitle)))
 			{
 				free(full_path);
 				return CL_ERROR;
 			}
 		}
 		else
-			strncpy(wfcTitle, fmt("%s", mainMenu.getCoverName(m_items[i].hdr)), sizeof(wfcTitle) - 1);
+			mainMenu.getCoverNameBuf(m_items[i].hdr, wfcTitle, sizeof(wfcTitle));
 			
 		/* get coverfolder for plugins, sourceflow, and homebrew */
 		if(m_items[i].hdr->type == TYPE_PLUGIN)
+		{
 			wfcCoverDir = m_plugin.GetCoverFolderName(m_items[i].hdr->settings[0]);
+			if(wfcCoverDir == NULL)// plugin removed
+			{
+				free(full_path);
+				return CL_ERROR;
+			}
+		}
 		if(m_items[i].hdr->type == TYPE_SOURCE)
 			wfcCoverDir = "sourceflow";
 		if(m_items[i].hdr->type == TYPE_HOMEBREW)
@@ -2853,10 +2876,10 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 		if(wfcCoverDir != NULL)
 		{
 			if(m_smallBox)
-				strncpy(full_path, fmt("%s/%s/%s_small.wfc", m_cachePath.c_str(), wfcCoverDir, wfcTitle), MAX_FAT_PATH);
+				snprintf(full_path, MAX_FAT_PATH, "%s/%s/%s_small.wfc", m_cachePath.c_str(), wfcCoverDir, wfcTitle);
 			else
 			{
-				strncpy(full_path, fmt("%s/%s/%s.wfc", m_cachePath.c_str(), wfcCoverDir, wfcTitle), MAX_FAT_PATH);
+				snprintf(full_path, MAX_FAT_PATH, "%s/%s/%s.wfc", m_cachePath.c_str(), wfcCoverDir, wfcTitle);
 				/*if(!fsop_FileExist(full_path))
 				{
 					if(strrchr(wfcTitle, '.') != NULL)
@@ -2870,9 +2893,9 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 		else
 		{
 			if(m_smallBox)
-				strncpy(full_path, fmt("%s/%s_small.wfc", m_cachePath.c_str(), wfcTitle), MAX_FAT_PATH);
+				snprintf(full_path, MAX_FAT_PATH, "%s/%s_small.wfc", m_cachePath.c_str(), wfcTitle);
 			else
-				strncpy(full_path, fmt("%s/%s.wfc", m_cachePath.c_str(), wfcTitle), MAX_FAT_PATH);
+				snprintf(full_path, MAX_FAT_PATH, "%s/%s.wfc", m_cachePath.c_str(), wfcTitle);
 		}
 		DCFlushRange(full_path, MAX_FAT_PATH+1);
 		

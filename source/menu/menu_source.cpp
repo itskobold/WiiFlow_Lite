@@ -1,12 +1,14 @@
 
 #include <algorithm>
 #include "menu.hpp"
+#include "loader/wdvd.h"
 
 // Source menu
 s16 m_sourceLblPage;
 s16 m_sourceBtnPageM;
 s16 m_sourceBtnPageP;
-s16 m_sourceBtnBack;
+s16 m_sourceBtnDisc;// Read Disc: boots the disc in the drive, like the disc icon in the games menus
+s16 m_sourceBtnConfig;// opens the WiiFlow settings
 s16 m_sourceBtnSetup;// "Source" in the title bar - opens Source Menu Setup
 s16 m_sourceLblTitle;
 s16 m_sourceBtnSource[12];
@@ -28,27 +30,26 @@ int curflow = 1;
 bool sm_tier = false;
 int channels_type;
 
-/* virtual entry added after the last source button; opens the WiiFlow settings */
-#define SRC_SETTINGS_BTN 255
-
 static inline int loopNum(int i, int s)
 {
 	return (i + s) % s;
 }
 
-/* build the list of visible source menu buttons (plus the settings button) and the page to show */
+/* build the list of visible source menu buttons and the page to show: the one with the button
+   highlighted last, else the one with the source chosen last */
 void CMenu::_buildSourceBtnList(void)
 {
 	nonHiddenSources.clear();
-	for(int b = 0; b <= m_max_source_btn && b < SRC_SETTINGS_BTN; b++)
+	for(int b = 0; b <= m_max_source_btn && b < 255; b++)
 	{
 		if(!m_source.getBool(sfmt("BUTTON_%i", b), "hidden", false))
 			nonHiddenSources.push_back(b);
 	}
-	if(!m_locked)
-		nonHiddenSources.push_back(SRC_SETTINGS_BTN);
 
 	u8 num = stoi(sm_numbers[sm_numbers.size() - 1]);
+	string sel = m_cfg.getString("GENERAL", "source_menu_sel", "");
+	if(sel.compare(0, 4, "btn:") == 0)
+		num = atoi(sel.c_str() + 4);
 	curPage = 1;
 	for(u32 b = 0; b < nonHiddenSources.size(); b++)
 	{
@@ -319,7 +320,8 @@ void CMenu::_hideSource(bool instant)
 	m_btnMgr.hide(m_sourceLblPage, instant);
 	m_btnMgr.hide(m_sourceBtnPageM, instant);
 	m_btnMgr.hide(m_sourceBtnPageP, instant);
-	m_btnMgr.hide(m_sourceBtnBack, instant);
+	m_btnMgr.hide(m_sourceBtnDisc, instant);
+	m_btnMgr.hide(m_sourceBtnConfig, instant);
 	m_btnMgr.hide(m_sourceBtnSetup, instant);
 
 	for(i = 0; i < ARRAY_SIZE(m_sourceLblUser); ++i)
@@ -342,11 +344,90 @@ void CMenu::_showSource(void)
 			m_btnMgr.show(m_sourceLblUser[i]);
 
 	m_btnMgr.show(m_sourceLblTitle);
-	m_btnMgr.show(m_sourceBtnBack);
+	m_btnMgr.show(m_sourceBtnDisc);
 	if(!m_locked)
+	{
+		m_btnMgr.show(m_sourceBtnConfig);
 		m_btnMgr.show(m_sourceBtnSetup);
+	}
 	else
+	{
+		m_btnMgr.hide(m_sourceBtnConfig);
 		m_btnMgr.hide(m_sourceBtnSetup);
+	}
+}
+
+/* The source menu opens on the button highlighted last, also after a restart:
+   [GENERAL] source_menu_sel = btn:<button number>, disc, settings or setup */
+void CMenu::_saveSourceSel(void)
+{
+	s16 sel = m_btnMgr.getSelected();
+	if(sel < 0)
+		return;
+	string val;
+	if(sel == m_sourceBtnDisc)
+		val = "disc";
+	else if(sel == m_sourceBtnConfig)
+		val = "settings";
+	else if(sel == m_sourceBtnSetup)
+		val = "setup";
+	else
+	{
+		j = (curPage - 1) * 12;
+		for(i = 0; i < 12; ++i)
+			if(sel == m_sourceBtnSource[i] && (u32)(i + j) < nonHiddenSources.size())
+			{
+				val = sfmt("btn:%i", nonHiddenSources[i + j]);
+				break;
+			}
+	}
+	if(!val.empty() && val != m_cfg.getString("GENERAL", "source_menu_sel", ""))
+		m_cfg.setString("GENERAL", "source_menu_sel", val);
+}
+
+void CMenu::_selectSourceBtn(void)
+{
+	string val = m_cfg.getString("GENERAL", "source_menu_sel", "");
+	s16 id = -1;
+	if(val == "disc")
+		id = m_sourceBtnDisc;
+	else if(val == "settings" && !m_locked)
+		id = m_sourceBtnConfig;
+	else if(val == "setup" && !m_locked)
+		id = m_sourceBtnSetup;
+	else if(val.compare(0, 4, "btn:") == 0)
+	{
+		int num = atoi(val.c_str() + 4);
+		j = (curPage - 1) * 12;
+		for(i = 0; i < 12 && (u32)(i + j) < nonHiddenSources.size(); ++i)
+			if(nonHiddenSources[i + j] == num)
+			{
+				id = m_sourceBtnSource[i];
+				break;
+			}
+	}
+	if(id == -1)
+		id = nonHiddenSources.empty() ? m_sourceBtnDisc : m_sourceBtnSource[0];
+	m_btnMgr.deselect();
+	m_btnMgr.setSelected(id);
+}
+
+/* Read Disc: boot the disc in the drive, as the disc icon in the games menus does */
+void CMenu::_launchDisc(void)
+{
+	u32 disc_check = 0;
+	WDVD_GetCoverStatus(&disc_check);
+	if(disc_check & 0x2)
+	{
+		/* fake header */
+		dir_discHdr hdr;
+		memset(&hdr, 0, sizeof(dir_discHdr));
+		memcpy(&hdr.id, "dvddvd", 6);// this must be set for neek2o
+		_launchWii(&hdr, true, BTN_B_HELD);
+		_hideWaitMessage();// only back here if it didn't boot
+	}
+	else
+		_error(_t("main8", L"No disc in drive!"));
 }
 
 void CMenu::_updateSourceBtns(void)
@@ -373,21 +454,6 @@ void CMenu::_updateSourceBtns(void)
 	{
 		if((i + j) < nonHiddenSources.size())
 		{
-			if(nonHiddenSources[i + j] == SRC_SETTINGS_BTN)
-			{
-				/* theme image set in [SOURCE/SETTINGS_BTN], else the default in imgs */
-				TexData texSettings;
-				TexData texSettingss;
-				string img = m_theme.getString("SOURCE/SETTINGS_BTN", "texture_normal", "");
-				string img_s = m_theme.getString("SOURCE/SETTINGS_BTN", "texture_selected", "");
-				if(img.empty() || TexHandle.fromImageFile(texSettings, fmt("%s/%s", m_themeDataDir.c_str(), img.c_str())) != TE_OK)
-					TexHandle.fromImageFile(texSettings, fmt("%s/srcsettings.png", m_imgsDir.c_str()));
-				if(img_s.empty() || TexHandle.fromImageFile(texSettingss, fmt("%s/%s", m_themeDataDir.c_str(), img_s.c_str())) != TE_OK)
-					TexHandle.fromImageFile(texSettingss, fmt("%s/srcsettingss.png", m_imgsDir.c_str()));
-				m_btnMgr.setBtnTexture(m_sourceBtnSource[i], texSettings, texSettingss);
-				m_btnMgr.show(m_sourceBtnSource[i]);
-				continue;
-			}
 			memset(current_btn, 0, 16);
 			strncpy(current_btn, fmt("BUTTON_%i", nonHiddenSources[i + j]), 15);
 			string btnSource = m_source.getString(current_btn, "source", "");
@@ -432,22 +498,15 @@ bool CMenu::_Source()
 	_buildSourceBtnList();// parental lock may have changed since the list was built
 	_showSource();
 	_updateSourceBtns();
+	_selectSourceBtn();
 	_hideWaitMessage();// needed for source menu on start
 
+	/* no Back button and no B: the menu is left by picking a source (Home opens the Home menu) */
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_B_PRESSED)
-		{
-			if(!_srcTierBack(false))
-			{
-				_restoreSrcTiers();
-				break;
-			}
-			else
-				_updateSourceBtns();
-		}
-		else if(BTN_HOME_PRESSED)// open Home Menu, same as from the games list
+		_saveSourceSel();
+		if(BTN_HOME_PRESSED)// open Home Menu, same as from the games list
 		{
 			_hideSource();
 			bool exitWiiflow = _Home();
@@ -468,11 +527,41 @@ bool CMenu::_Source()
 			SetupInput();
 			_showSource();
 			_updateSourceBtns();
+			_selectSourceBtn();
 		}
-		else if(BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnBack))
+		else if(BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnDisc))
 		{
-			_restoreSrcTiers();
-			break;
+			_hideSource();
+			_launchDisc();
+			if(m_exit)
+				break;
+			SetupInput();
+			_showSource();
+			_updateSourceBtns();
+			_selectSourceBtn();
+		}
+		else if(BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnConfig))// open the WiiFlow settings, as from the games list
+		{
+			_hideSource();
+			_configMain();
+			if(m_exit || m_themeName != srcThemeName)
+			{
+				// exiting or new theme - leave the source menu and let the main menu handle it
+				_restoreSrcTiers();
+				break;
+			}
+			// channels type may have been changed in settings; don't write the old value back on exit
+			channels_type = m_cfg.getInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
+			if(m_refreshGameList)// settings changed
+			{
+				m_refreshGameList = false;
+				newSource = true;
+			}
+			_buildSourceBtnList();// parental lock may have changed
+			SetupInput();
+			_showSource();
+			_updateSourceBtns();
+			_selectSourceBtn();
 		}
 		else if(BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnSetup))// open Source Menu Setup
 		{
@@ -486,11 +575,17 @@ bool CMenu::_Source()
 			_buildSourceBtnList();
 			_showSource();
 			_updateSourceBtns();
+			_selectSourceBtn();
 		}
+		/* d-pad: around the grid; left/right past its edge turns the page */
 		else if(BTN_UP_PRESSED)
-			m_btnMgr.up();
+			m_btnMgr.stepDir(0, -1);
 		else if(BTN_DOWN_PRESSED)
-			m_btnMgr.down();
+			m_btnMgr.stepDir(0, 1);
+		else if(BTN_LEFT_PRESSED && m_btnMgr.stepDir(-1, 0) != 0)
+			;
+		else if(BTN_RIGHT_PRESSED && m_btnMgr.stepDir(1, 0) != 0)
+			;
 		else if((BTN_LEFT_PRESSED && numPages > 1) || (BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnPageM)))
 		{
 			curPage--;
@@ -512,16 +607,10 @@ bool CMenu::_Source()
 		else if(BTN_A_PRESSED)
 		{
 			j = (curPage - 1) * 12;
-			bool openSettings = false;
 			for(i = 0; i < 12; ++i)
 			{
-				if(m_btnMgr.selected(m_sourceBtnSource[i]))
+				if(m_btnMgr.selected(m_sourceBtnSource[i]) && (u32)(i + j) < nonHiddenSources.size())
 				{
-					if(nonHiddenSources[i + j] == SRC_SETTINGS_BTN)
-					{
-						openSettings = true;
-						break;
-					}
 					memset(btn_selected, 0, 16);
 					selected_button = nonHiddenSources[i + j];
 					strncpy(btn_selected, fmt("BUTTON_%i", selected_button), 15);
@@ -529,29 +618,7 @@ bool CMenu::_Source()
 					break;
 				}
 			}
-			if(openSettings)// settings button - open the WiiFlow settings, as from the games list
-			{
-				_hideSource();
-				_configMain();
-				if(m_exit || m_themeName != srcThemeName)
-				{
-					// exiting or new theme - leave the source menu and let the main menu handle it
-					_restoreSrcTiers();
-					break;
-				}
-				// channels type may have been changed in settings; don't write the old value back on exit
-				channels_type = m_cfg.getInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
-				if(m_refreshGameList)// settings changed
-				{
-					m_refreshGameList = false;
-					newSource = true;// in case no source is selected and they return via B button
-				}
-				_buildSourceBtnList();// parental lock may have changed
-				SetupInput();
-				_showSource();
-				_updateSourceBtns();
-			}
-			else if(i < 12)
+			if(i < 12)
 			{
 				exitSource = true;
 				m_catStartPage = 1;
@@ -806,7 +873,9 @@ void CMenu::_initSourceMenu()
 	m_sourceLblPage = _addLabel("SOURCE/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 	m_sourceBtnPageM = _addPicButton("SOURCE/PAGE_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 20, 400, 48, 48);
 	m_sourceBtnPageP = _addPicButton("SOURCE/PAGE_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 172, 400, 48, 48);
-	m_sourceBtnBack = _addButton("SOURCE/BACK_BTN", theme.btnFont, L"", 420, 400, 200, 48, theme.btnFontColor);
+	/* bottom row, under the source buttons: Read Disc and Settings, half the grid's width each */
+	m_sourceBtnDisc = _addButton("SOURCE/DISC_BTN", theme.btnFont, L"", 100, 400, 220, 48, theme.btnFontColor);
+	m_sourceBtnConfig = _addButton("SOURCE/CONFIG_BTN", theme.btnFont, L"", 340, 400, 220, 48, theme.btnFontColor);
 
 	/* small "Source" button in the title bar, right of the title, like Plugins in the Home menu */
 	SFont setupFont = theme.txtFont;
@@ -832,7 +901,8 @@ void CMenu::_initSourceMenu()
 	_setHideAnim(m_sourceLblPage, "SOURCE/PAGE_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_sourceBtnPageM, "SOURCE/PAGE_MINUS", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_sourceBtnPageP, "SOURCE/PAGE_PLUS", 0, 0, 1.f, -1.f);
-	_setHideAnim(m_sourceBtnBack, "SOURCE/BACK_BTN", 0, 0, 1.f, -1.f);
+	_setHideAnim(m_sourceBtnDisc, "SOURCE/DISC_BTN", 0, 0, 1.f, -1.f);
+	_setHideAnim(m_sourceBtnConfig, "SOURCE/CONFIG_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_sourceBtnSetup, "SOURCE/SETUP_BTN", 0, 0, -2.f, 0.f);
 
 	_textSource();
@@ -842,6 +912,7 @@ void CMenu::_initSourceMenu()
 void CMenu::_textSource(void)
 {
 	m_btnMgr.setText(m_sourceLblTitle, _t("stup1", L"Select Console"));
-	m_btnMgr.setText(m_sourceBtnBack, _t("cfg10", L"Back"));
+	m_btnMgr.setText(m_sourceBtnDisc, _t("srcdisc", L"Read Disc"));
+	m_btnMgr.setText(m_sourceBtnConfig, _t("srcsettings", L"Settings"));
 	m_btnMgr.setText(m_sourceBtnSetup, _t("stup2", L"Source"));
 }

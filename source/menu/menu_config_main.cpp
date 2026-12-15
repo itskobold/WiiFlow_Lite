@@ -149,21 +149,19 @@ void CMenu::_showConfigMain()
 	}
 	else if(mainCfg_curPage == 2)
 	{
-		m_btnMgr.show(m_configLbl1Val);
-		m_btnMgr.show(m_configBtn1M);
-		m_btnMgr.show(m_configBtn1P);
+		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configLbl2Val);
 		m_btnMgr.show(m_configBtn2M);
 		m_btnMgr.show(m_configBtn2P);
 		m_btnMgr.show(m_configBtn3);
 		m_btnMgr.show(m_configBtn4);
 		
-		m_btnMgr.setText(m_configLbl1, _t("cfga7", L"Theme"));
+		m_btnMgr.setText(m_configLbl1, _t("home5", L"Exit To"));
 		m_btnMgr.setText(m_configLbl2, _t("cfgc9", L"WiiFlow Language"));
 		m_btnMgr.setText(m_configLbl3, _t("cfgc4", L"Adjust Coverflow"));
 		m_btnMgr.setText(m_configLbl4, _t("cfgc8", L"Startup Settings"));
 		
-		m_btnMgr.setText(m_configLbl1Val, m_cfg.getString("GENERAL", "theme"));
+		m_btnMgr.setText(m_configBtn1, _t("cfgc5", L"Go"));
 		m_btnMgr.setText(m_configLbl2Val, m_curLanguage);
 		m_btnMgr.setText(m_configBtn3, _t("cfgc5", L"Go"));
 		m_btnMgr.setText(m_configBtn4, _t("cfgc5", L"Go"));
@@ -433,20 +431,7 @@ void CMenu::_configMain(void)
 	bool box_mode = m_cfg.getBool("GENERAL", "box_mode", true);
 	bool db_titles = m_cfg.getBool(PLUGIN_DOMAIN, "database_titles", true);
 	u32 curLanguage = 0;
-	int curTheme = 0;
-	vector<string> themes;
 	string prevLanguage;
-	
-	string prevTheme = m_cfg.getString("GENERAL", "theme");
-	listThemes(m_themeDir.c_str(), themes);
-	for(u32 i = 0; i < themes.size(); ++i)
-	{
-		if(themes[i] == prevTheme)
-		{
-			curTheme = i;
-			break;
-		}
-	}
 	
 	languages_available.clear();
 	languages_available.push_back("Default");
@@ -467,8 +452,15 @@ void CMenu::_configMain(void)
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_configBtnBack)))
+		if(BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_configBtnBack)))
 			break;
+		else if(BTN_HOME_PRESSED)
+		{
+			_hideConfigMain();
+			if(_homeFromMenu())
+				break;
+			_showConfigMain();
+		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED)
@@ -544,13 +536,18 @@ void CMenu::_configMain(void)
 			}
 			if(mainCfg_curPage == 2)
 			{
-				if(m_btnMgr.selected(m_configBtn1P) || m_btnMgr.selected(m_configBtn1M))
+				if(m_btnMgr.selected(m_configBtn1))// Exit To (the theme is chosen in the Home menu)
 				{
-					s8 direction = m_btnMgr.selected(m_configBtn1P) ? 1 : -1;
-					curTheme = loopNum(curTheme + direction, (int)themes.size());
-					m_themeName = themes[curTheme];
-					m_cfg.setString("GENERAL", "theme", m_themeName);
-					m_btnMgr.setText(m_configLbl1Val, m_cfg.getString("GENERAL", "theme"));
+					_hideConfigMain();
+					if(isWiiVC)
+					{
+						exitHandler(EXIT_TO_MENU);
+						break;
+					}
+					_ExitTo();
+					if(m_exit)
+						break;
+					_showConfigMain();
 				}
 				else if(m_btnMgr.selected(m_configBtn2P) || m_btnMgr.selected(m_configBtn2M))
 				{
@@ -564,12 +561,12 @@ void CMenu::_configMain(void)
 							m_loc.load(fmt("%s/%s.ini", m_languagesDir.c_str(), m_curLanguage.c_str()));
 						m_cfg.setString("GENERAL", "language", m_curLanguage.c_str());
 						_updateText();
-						m_btnMgr.setText(m_configLbl1, _t("cfga7", L"Theme"));
+						m_btnMgr.setText(m_configLbl1, _t("home5", L"Exit To"));
 						m_btnMgr.setText(m_configLbl2, _t("cfgc9", L"WiiFlow Language"));
 						m_btnMgr.setText(m_configLbl3, _t("cfgc4", L"Adjust Coverflow"));
 						m_btnMgr.setText(m_configLbl4, _t("cfgc8", L"Startup Settings"));
 						
-						m_btnMgr.setText(m_configLbl1Val, m_cfg.getString("GENERAL", "theme"));
+						m_btnMgr.setText(m_configBtn1, _t("cfgc5", L"Go"));
 						m_btnMgr.setText(m_configLbl2Val, m_curLanguage);
 						m_btnMgr.setText(m_configBtn3, _t("cfgc5", L"Go"));
 						m_btnMgr.setText(m_configBtn4, _t("cfgc5", L"Go"));

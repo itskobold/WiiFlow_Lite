@@ -61,6 +61,9 @@ CMenu::CMenu()
 	m_directLaunch = false;
 	m_exit = false;
 	m_reload = false;
+	m_homeDepth = 0;
+	m_homeClose = false;
+	m_reloadCacheReq = false;
 	m_gamesound_changed = false;
 	m_video_playing = false;
 	m_base_font = NULL;
@@ -2350,6 +2353,7 @@ void CMenu::_initCF(void)
 		/* get ID or filename or source number of center cover */
 		string ID = "", filename = "";
 		u32 sourceNumber = 0;
+		u32 variant = 0, variantIdx = 0;
 		if(m_current_view == COVERFLOW_PLUGIN && !m_sourceflow)
 		{
 			/* the last item may be a VC title or an app listed in a plugin view; keep its magic then */
@@ -2399,10 +2403,35 @@ void CMenu::_initCF(void)
 		else if(m_current_view == COVERFLOW_HOMEBREW) 
 			filename = m_cfg.getString(HOMEBREW_DOMAIN, "current_item", "");
 		else
+		{
 			ID = m_cfg.getString(_domainFromView(), "current_item", "");
+			/* a Riivolution mod or game app: find that entry, not its game */
+			string v = m_cfg.getString(_domainFromView(), "current_variant", "");
+			if(v.compare(0, 5, "riiv:") == 0)
+			{
+				for(u32 m = 0; m < m_riivMods.size(); ++m)
+					if(m_riivMods[m].xml == v.substr(5))
+					{
+						variant = RIIV_MOD_MAGIC;
+						variantIdx = m;
+						break;
+					}
+			}
+			else if(v.compare(0, 4, "app:") == 0)
+			{
+				for(u32 a = 0; a < m_gameApps.size(); ++a)
+					if(m_gameApps[a].folder == v.substr(4))
+					{
+						variant = GAME_APP_MAGIC;
+						variantIdx = a;
+						break;
+					}
+			}
+		}
 			
 		/* set center cover as coverflow current position */
-		if(!CoverFlow._setCurPosToCurItem(ID.c_str(), filename.c_str(), sourceNumber, true))
+		if(!CoverFlow._setCurPosToCurItem(ID.c_str(), filename.c_str(), sourceNumber, true, variant, variantIdx)
+			&& (ID.empty() || !CoverFlow._setCurPosToCurItem("", ID.c_str(), sourceNumber, true)))// a homebrew app in the channels
 			CoverFlow._setCurPos(0);// if not found set first cover as coverflow current position
 			
 		/************************** create and start the cover loader thread *************************/
@@ -2490,7 +2519,8 @@ bool CMenu::_loadWiiList(void)
 	return true;
 }
 
-bool CMenu::_loadHomebrewList(const char *HB_Dir)
+/* channelApps: only the apps listed with the channels ([CHANNELS] homebrew_apps), else all the others */
+bool CMenu::_loadHomebrewList(const char *HB_Dir, bool channelApps)
 {
 	currentPartition = m_cfg.getInt(HOMEBREW_DOMAIN, "partition", SD);
 	if(!DeviceHandle.IsInserted(currentPartition))
@@ -2504,10 +2534,43 @@ bool CMenu::_loadHomebrewList(const char *HB_Dir)
 	m_cacheList.CreateList(COVERFLOW_HOMEBREW, gameDir, stringToVector(".dol|.elf", '|'), cacheDir, updateCache);
 	m_cfg.remove(HOMEBREW_DOMAIN, "update_cache");
 	for(vector<dir_discHdr>::iterator tmp_itr = m_cacheList.begin(); tmp_itr != m_cacheList.end(); tmp_itr++)
+	{
+		const char *folder = strrchr(tmp_itr->path, '/');
+		if(_channelAppListed(folder != NULL ? folder + 1 : tmp_itr->path) != channelApps)
+			continue;
 		m_gameList.push_back(*tmp_itr);
+	}
 	if(updateCache || (!preCachedList && fsop_FileExist(cacheDir.c_str())))
 		cacheCovers = true;
 	return true;
+}
+
+/* [CHANNELS] homebrew_apps: app folders (in apps/) listed with the channels (WiiWare) and not
+   with the other homebrew */
+bool CMenu::_channelAppListed(const char *folder)
+{
+	string apps = m_cfg.getString(CHANNEL_DOMAIN, "homebrew_apps", "");
+	if(apps.empty())
+		return false;
+	vector<string> list = stringToVector(apps, ',');
+	for(vector<string>::iterator itr = list.begin(); itr != list.end(); ++itr)
+		if(strcasecmp(itr->c_str(), folder) == 0)
+			return true;
+	return false;
+}
+
+void CMenu::_addChannelApps(void)
+{
+	if(m_cfg.getString(CHANNEL_DOMAIN, "homebrew_apps", "").empty())
+		return;
+	int channelsPartition = currentPartition;
+	size_t first = m_gameList.size();
+	_loadHomebrewList(HOMEBREW_DIR, true);
+	currentPartition = channelsPartition;
+	/* their box covers aren't cached yet if they were only listed as small homebrew boxes */
+	for(size_t a = first; a < m_gameList.size() && !cacheCovers; ++a)
+		if(!fsop_FileExist(fmt("%s/homebrew/%s.wfc", m_cacheDir.c_str(), CoverFlow.getFilenameId(&m_gameList[a]))))
+			cacheCovers = true;
 }
 
 bool CMenu::_loadGamecubeList()
@@ -2631,6 +2694,10 @@ bool CMenu::_loadChannelList(const vector<string> *vcPlatforms, bool otherVC, bo
 	filter.softwareBtn = _sourceBtnHasMagic(SOFTWARE_CHANNELS_MAGIC);
 	filter.software = software && filter.softwareBtn;
 	filter.hidden = stringToVector(m_cfg.getString(CHANNEL_DOMAIN, "hidden_titles", ""), ',');
+	/* never listed: the Photo Channel (1.0 HAAA, 1.1 HAYA) and WiiFlow's own forwarder channels */
+	filter.hidden.push_back("HAA");
+	filter.hidden.push_back("HAY");
+	filter.hidden.push_back("DWF");
 	for(u8 i = 0; m_plugin.PluginExist(i); ++i)
 	{
 		string platform = _pluginPlatform(m_plugin.GetPluginMagic(i));
@@ -2665,7 +2732,19 @@ bool CMenu::_loadChannelList(const vector<string> *vcPlatforms, bool otherVC, bo
 				cacheCovers = true;
 		}
 	}
+	if(vcPlatforms == NULL)// the channels list: and the apps listed with it
+		_addChannelApps();
 	return true;
+}
+
+/* the Homebrew Channel: its IDs start with VC letters (L = Master System, J = SNES), but it's software */
+static bool isHBCChannel(const char *id)
+{
+	static const char *hbcIds[] = { "LULZ", "OHBC", "JODI", "HAXX" };
+	for(u8 i = 0; i < ARRAY_SIZE(hbcIds); ++i)
+		if(strncmp(id, hbcIds[i], 4) == 0)
+			return true;
+	return false;
 }
 
 /* Adds the channels in m_cacheList that pass the filter (see _loadChannelList) to the game list */
@@ -2679,8 +2758,9 @@ void CMenu::_addChannels(const ChannelFilter &filter)
 		if(hidden)
 			continue;
 
-		const char *vcPlatform = filter.vcWithPlugins ? _vcPlatform(&(*tmp_itr)) : NULL;
-		bool game = vcPlatform == NULL && (tmp_itr->id[0] == 'W' || _vcPlatform(&(*tmp_itr)) != NULL
+		bool hbc = isHBCChannel(tmp_itr->id);
+		const char *vcPlatform = filter.vcWithPlugins && !hbc ? _vcPlatform(&(*tmp_itr)) : NULL;
+		bool game = !hbc && vcPlatform == NULL && (tmp_itr->id[0] == 'W' || _vcPlatform(&(*tmp_itr)) != NULL
 			|| tmp_itr->settings[0] == GAME_CHANNELS_TYPE);
 		bool add;
 		if(vcPlatform != NULL)
@@ -3085,6 +3165,50 @@ const char *CMenu::getCoverName(const dir_discHdr *element)
 	if(mod == NULL)
 		mod = _gameAppCoverName(element);
 	return mod != NULL ? mod : CoverFlow.getFilenameId(element);
+}
+
+void CMenu::getCoverNameBuf(const dir_discHdr *element, char *buf, size_t size)
+{
+	if(_riivCoverNameBuf(element, buf, size) || _gameAppCoverNameBuf(element, buf, size))
+		return;
+	strlcpy(buf, CoverFlow.getFilenameId(element), size);
+}
+
+/* file name of the blank cover getBlankCoverPath() gives, for the cover loader thread */
+bool CMenu::getBlankCoverNameBuf(const dir_discHdr *element, char *buf, size_t size)
+{
+	string blankCoverTitle = "wii";
+	if(m_platform.loaded())
+	{
+		char magic[9];
+		switch(element->type)
+		{
+			case TYPE_CHANNEL:
+				strlcpy(magic, NAND_PMAGIC, sizeof(magic));
+				break;
+			case TYPE_EMUCHANNEL:
+				strlcpy(magic, ENAND_PMAGIC, sizeof(magic));
+				break;
+			case TYPE_HOMEBREW:
+				strlcpy(magic, HB_PMAGIC, sizeof(magic));
+				break;
+			case TYPE_GC_GAME:
+				strlcpy(magic, GC_PMAGIC, sizeof(magic));
+				break;
+			case TYPE_PLUGIN:
+				snprintf(magic, sizeof(magic), "%08x", element->settings[0]);
+				break;
+			default:// wii
+				strlcpy(magic, WII_PMAGIC, sizeof(magic));
+		}
+		blankCoverTitle = m_platform.getString("PLUGINS", magic, "wii");
+	}
+	char path[MAX_FAT_PATH];
+	snprintf(path, sizeof(path), "%s/blank_covers/%s.png", m_boxPicDir.c_str(), blankCoverTitle.c_str());
+	if(!fsop_FileExist(path))
+		snprintf(path, sizeof(path), "%s/blank_covers/%s.jpg", m_boxPicDir.c_str(), blankCoverTitle.c_str());
+	snprintf(buf, size, "%s", strrchr(path, '/') + 1);
+	return true;
 }
 
 const char *CMenu::getBoxPath(const dir_discHdr *element)

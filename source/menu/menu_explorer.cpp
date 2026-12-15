@@ -104,11 +104,15 @@ void CMenu::_Explorer(void)
 			memset(folderPath, 0, MAX_FAT_PATH);
 			break;
 		}
-		else if(BTN_HOME_PRESSED)
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
-			memset(dir, 0, MAX_FAT_PATH);
-			memset(folderPath, 0, MAX_FAT_PATH);
-			_refreshExplorer();
+			_hideExplorer();
+			if(_homeFromMenu())
+			{
+				memset(folderPath, 0, MAX_FAT_PATH);
+				break;
+			}
+			_showExplorer();
 		}
 		else if(BTN_UP_PRESSED)// d-pad selection (this loop had none, so only the pointer could reach Set, Back and the entries)
 			m_btnMgr.up();

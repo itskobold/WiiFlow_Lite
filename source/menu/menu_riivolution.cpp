@@ -223,6 +223,22 @@ const char *CMenu::_riivCoverName(const dir_discHdr *hdr)
 	return NULL;
 }
 
+/* _riivCoverName for the cover loader thread: no shared fmt() buffers */
+bool CMenu::_riivCoverNameBuf(const dir_discHdr *hdr, char *buf, size_t size)
+{
+	const RiivModEntry *mod = _riivMod(hdr);
+	if(mod == NULL)
+		return false;
+	snprintf(buf, size, "%.6s_%.*s", hdr->id,
+		(int)(endsWithXml(mod->xml.c_str()) ? mod->xml.size() - 4 : mod->xml.size()), mod->xml.c_str());
+	char path[MAX_FAT_PATH];
+	snprintf(path, sizeof(path), "%s/%s.png", m_boxPicDir.c_str(), buf);
+	if(fsop_FileExist(path))
+		return true;
+	snprintf(path, sizeof(path), "%s/%s.png", m_picDir.c_str(), buf);
+	return fsop_FileExist(path);
+}
+
 string CMenu::_riivModKey(const dir_discHdr *hdr)
 {
 	const RiivModEntry *mod = _riivMod(hdr);
@@ -294,8 +310,15 @@ void CMenu::_configRiivMod(const dir_discHdr *hdr)
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED || BTN_B_PRESSED)
+		if(BTN_B_PRESSED)
 			break;
+		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideConfigGame();
+			if(_homeFromMenu())
+				break;
+			_showConfigRiivMod(hdr);
+		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED)

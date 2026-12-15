@@ -22,6 +22,8 @@ bool CButtonsMgr::init()
 	m_soundVolume = 0xFF;
 	m_noclick = false;
 	m_mouse = false;
+	m_navX = 0;
+	m_navXFor = -1;
 	soundInit();
 
 	return true;
@@ -675,6 +677,74 @@ void CButtonsMgr::_stepSelection(bool forward)
 	SButton &but = *(SButton*)&e;
 	if(m_soundVolume > 0)
 		but.hoverSound->Play(m_soundVolume);
+}
+
+int CButtonsMgr::stepDir(int dx, int dy)
+{
+	if(m_elts.empty() || m_mouse)
+		return -1;
+	s32 current = -1;
+	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+		if(m_selected[chan] != -1 && m_selected[chan] < (s32)m_elts.size())
+		{
+			SElement &e = *m_elts[m_selected[chan]];
+			if(e.t == GUIELT_BUTTON && e.visible)
+				current = m_selected[chan];
+		}
+	if(current == -1)// nothing selected: start at the top left
+	{
+		_stepSelection(true);
+		return 1;
+	}
+	SElement &cur = *m_elts[current];
+	int navX = (m_navXFor == current) ? m_navX : cur.x;
+	s32 best = -1;
+	int bestRow = 0, bestDist = 0;
+	for(u32 i = 0; i < m_elts.size(); ++i)
+	{
+		SElement &e = *m_elts[i];
+		if((s32)i == current || e.t != GUIELT_BUTTON || !e.visible || ((SButton*)&e)->pointerOnly)
+			continue;
+		int rx = e.x - cur.x, ry = e.y - cur.y;
+		if(dx != 0)// same row, that side, nearest
+		{
+			if(abs(ry) > ROW_TOLERANCE || rx * dx <= 0)
+				continue;
+			if(best == -1 || abs(rx) < bestDist)
+			{
+				best = i;
+				bestDist = abs(rx);
+			}
+		}
+		else// nearest row that way, then nearest to the column
+		{
+			if(ry * dy <= ROW_TOLERANCE)
+				continue;
+			int row = abs(ry), dist = abs(e.x - navX);
+			if(best == -1 || row < bestRow - ROW_TOLERANCE || (abs(row - bestRow) <= ROW_TOLERANCE && (dist < bestDist || (dist == bestDist && e.x < m_elts[best]->x))))
+			{
+				best = i;
+				bestRow = row;
+				bestDist = dist;
+			}
+		}
+	}
+	if(best == -1)
+		return 0;
+	cur.targetScaleX = 1.f;
+	cur.targetScaleY = 1.f;
+	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+		m_selected[chan] = -1;
+	m_selected[0] = best;
+	SElement &e = *m_elts[best];
+	e.targetScaleX = 1.1f;
+	e.targetScaleY = 1.1f;
+	m_navX = dy != 0 ? navX : e.x;
+	m_navXFor = best;
+	SButton &but = *(SButton*)&e;
+	if(m_soundVolume > 0)
+		but.hoverSound->Play(m_soundVolume);
+	return 1;
 }
 
 void CButtonsMgr::tick(void)

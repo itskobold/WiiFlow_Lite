@@ -41,8 +41,15 @@ bool CMenu::_code(char code[4], bool erase)
 	while(!m_exit)
 	{
 		_mainLoopCommon();
-		if(BTN_HOME_PRESSED)
-			break;
+		if(BTN_HOME_PRESSED)// the Home menu on top of this one
+		{
+			_hideCode();
+			if(_homeFromMenu())
+				break;
+			_showCode();
+			if(erase)
+				m_btnMgr.show(m_codeBtnErase);
+		}
 		else if(ShowPointer())//wpad ir any or controller left stick to show pointer
 		{
 			if(BTN_B_PRESSED)

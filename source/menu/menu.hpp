@@ -49,6 +49,9 @@ public: // functions called from outside CMenu
 	const char *getFrontPath(const dir_discHdr *element);
 	const char *getBlankCoverPath(const dir_discHdr *element);
 	const char *getCoverName(const dir_discHdr *element);// cover png / wfc name, no extension
+	/* for the cover loader thread: no shared fmt() buffers or member state */
+	void getCoverNameBuf(const dir_discHdr *element, char *buf, size_t size);
+	bool getBlankCoverNameBuf(const dir_discHdr *element, char *buf, size_t size);// blank cover file name
 	
 	// gc_disc_dump
 	u64 m_thrdTotal;
@@ -118,6 +121,9 @@ private:
 	bool m_devo_installed;
 	bool m_nintendont_installed;
 	bool m_reload;
+	u8 m_homeDepth;// > 0 while the Home menu (or one of its submenus) is open
+	bool m_homeClose;// Home pressed in a Home menu submenu: close the Home menu
+	bool m_reloadCacheReq;// Reload Cache chosen in the Home menu: reload the games list
 	bool m_use_wifi_gecko;
 	bool m_use_sd_logging;
 	//bool m_init_network;
@@ -849,6 +855,9 @@ private:
 	bool _wbfsOp(WBFS_OP op);
 	void _CategorySettings(bool fromGameSet = false);
 	bool _Home();
+	bool _homeFromMenu(void);
+	void _homeTheme(int direction);
+	void _launchDisc(void);
 	bool _ExitTo();
 	void _Shutdown();
 	void _about(bool help = false);
@@ -886,6 +895,8 @@ private:
 	void _setSrcOptions(void);
 	void _updateSourceBtns(void);
 	void _buildSourceBtnList(void);
+	void _selectSourceBtn(void);
+	void _saveSourceSel(void);
 //select plugins menu
 	void _updatePluginText(void);
 	void _updatePluginCheckboxes(void);
@@ -963,6 +974,8 @@ private:
 		bool software;// add those channels
 		vector<string> hidden;// IDs (or their beginnings) never listed
 	};
+	bool _channelAppListed(const char *folder);
+	void _addChannelApps(void);
 	bool _loadChannelList(const vector<string> *vcPlatforms = NULL, bool otherVC = false, bool software = false);
 	bool _loadPluginList(void);
 	string _pluginPlatform(u32 magic);
@@ -979,6 +992,7 @@ private:
 	void _addRiivolutionMods(size_t firstGame);
 	const RiivModEntry *_riivMod(const dir_discHdr *hdr);
 	const char *_riivCoverName(const dir_discHdr *hdr);
+	bool _riivCoverNameBuf(const dir_discHdr *hdr, char *buf, size_t size);
 	string _riivModKey(const dir_discHdr *hdr);
 	int _riivEnabledId(const dir_discHdr *hdr);
 	void _showConfigRiivMod(const dir_discHdr *hdr);
@@ -996,9 +1010,10 @@ private:
 	void _addGameApps(size_t firstGame);
 	const GameAppEntry *_gameApp(const dir_discHdr *hdr);
 	const char *_gameAppCoverName(const dir_discHdr *hdr);
+	bool _gameAppCoverNameBuf(const dir_discHdr *hdr, char *buf, size_t size);
 	bool _gameAppReady(const dir_discHdr *hdr, string *boot);
 	void _launchGameApp(dir_discHdr *hdr);
-	bool _loadHomebrewList(const char *HB_Dir);
+	bool _loadHomebrewList(const char *HB_Dir, bool channelApps = false);
 	void _initCF(void);
 	
 //background handling functions

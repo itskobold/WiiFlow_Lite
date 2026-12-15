@@ -103,6 +103,21 @@ const char *CMenu::_gameAppCoverName(const dir_discHdr *hdr)
 	return NULL;
 }
 
+/* _gameAppCoverName for the cover loader thread: no shared fmt() buffers */
+bool CMenu::_gameAppCoverNameBuf(const dir_discHdr *hdr, char *buf, size_t size)
+{
+	const GameAppEntry *app = _gameApp(hdr);
+	if(app == NULL)
+		return false;
+	snprintf(buf, size, "%.6s_%s", hdr->id, app->folder.c_str());
+	char path[MAX_FAT_PATH];
+	snprintf(path, sizeof(path), "%s/%s.png", m_boxPicDir.c_str(), buf);
+	if(fsop_FileExist(path))
+		return true;
+	snprintf(path, sizeof(path), "%s/%s.png", m_picDir.c_str(), buf);
+	return fsop_FileExist(path);
+}
+
 /* Can this entry be started? Shows why not. boot (may be NULL) gets the app's boot file. */
 bool CMenu::_gameAppReady(const dir_discHdr *hdr, string *boot)
 {
