@@ -1805,10 +1805,16 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 	/* render everything on screen */
 	m_vid.render();
 	
-	// check if power button is pressed and exit wiiflow
+	/* POWER (console or Wii Remote) puts the console in standby; RESET restarts WiiFlow,
+	   like B+Home in the Home menu (main() reloads boot.dol once every menu has closed) */
 	if(Sys_Exiting())
 	{
-		if(m_cfg.getBool("GENERAL", "idle_standby", false))
+		if(Sys_ResetPressed())
+		{
+			m_reload = true;
+			m_exit = true;
+		}
+		else if(m_cfg.getBool("GENERAL", "idle_standby", false))
 			exitHandler(SHUTDOWN_IDLE);
 		else
 			exitHandler(SHUTDOWN_STANDBY);
@@ -2029,6 +2035,7 @@ void CMenu::_initCF(void)
 
 	CoverFlow.clear();
 	CoverFlow.reserve(m_gameList.size());
+	_applyTitles();
 
 	char cfgKey1[74];
 	char cfgKey2[74];
@@ -2233,10 +2240,12 @@ void CMenu::_initCF(void)
 				unsigned int lastPlayed = m_gcfg1.getUInt(lastplayDomain, cfgKey1, 0);
 				if(lastPlayed == 0)
 					m_gcfg1.remove("lastplayDomain", cfgKey1);
-				CoverFlow.addItem(&(*hdr), playcount, lastPlayed);
+				CoverFlow.addItem(&(*hdr), playcount, lastPlayed, m_sortKeys[hdr - m_gameList.begin()],
+					hdr->type == TYPE_PLUGIN ? m_plugin.GetBoxRotation(hdr->settings[0]) : 0);
 			}
 			else
-				CoverFlow.addItem(&(*hdr), 0, 0);
+				CoverFlow.addItem(&(*hdr), 0, 0, m_sortKeys[hdr - m_gameList.begin()],
+					hdr->type == TYPE_PLUGIN ? m_plugin.GetBoxRotation(hdr->settings[0]) : 0);
 		}
 		/* remove them if false to keep file short */
 		if(!m_gcfg1.getBool(favDomain, cfgKey1))
@@ -2619,6 +2628,128 @@ string CMenu::_pluginPlatform(u32 magic)
 		return name;
 	string combined = m_platform.getString("COMBINED", name, "");
 	return combined.empty() ? name : combined;
+}
+
+/* Where a listed game is in titles.ini: its section and key, and for a Riivolution mod or game
+   app the key of its game (it sorts after that game even without a Parent of its own). */
+void CMenu::_titleKey(const dir_discHdr *hdr, string &section, string &key, string &implicitParent)
+{
+	section.clear();
+	key.clear();
+	implicitParent.clear();
+	const char *slash = strrchr(hdr->path, '/');
+	const char *base = slash != NULL ? slash + 1 : hdr->path;
+	switch(hdr->type)
+	{
+		case TYPE_WII_GAME:
+		{
+			section = "WII";
+			key = sfmt("%.6s", hdr->id);
+			const RiivModEntry *mod = _riivMod(hdr);
+			const GameAppEntry *app = _gameApp(hdr);
+			if(mod != NULL)
+			{
+				implicitParent = key;
+				size_t len = mod->xml.size();
+				if(len > 4 && strcasecmp(mod->xml.c_str() + len - 4, ".xml") == 0)
+					len -= 4;
+				key += "_" + mod->xml.substr(0, len);
+			}
+			else if(app != NULL)
+			{
+				implicitParent = key;
+				key += "_" + app->folder;
+			}
+			break;
+		}
+		case TYPE_GC_GAME:
+			section = "GAMECUBE";
+			key = sfmt("%.6s", hdr->id);
+			break;
+		case TYPE_CHANNEL:
+		case TYPE_EMUCHANNEL:
+			section = "CHANNELS";
+			key = sfmt("%.4s", hdr->id);
+			break;
+		case TYPE_PLUGIN:
+		{
+			section = upperCase(_pluginPlatform(hdr->settings[0]));
+			if(slash == NULL)
+				key = hdr->path;// scummvm: the game domain
+			else
+			{
+				const char *dot = strrchr(base, '.');
+				key = dot != NULL ? string(base, dot - base) : string(base);
+			}
+			break;
+		}
+		case TYPE_HOMEBREW:
+			section = "HOMEBREW";
+			key = base;// the app folder
+			break;
+		default:
+			break;
+	}
+	if(section.empty())
+		key.clear();
+}
+
+/* Give every game in m_gameList its titles.ini title and work out its sort key: the title folded
+   (TitleDB::sortKey), after its parent's key when it has one, so a mod, hack or extra disc sorts
+   directly after the game it belongs to. Read again on every _initCF, so it's never out of step
+   with the list, and an edited titles.ini shows up without a cache reload. */
+void CMenu::_applyTitles(void)
+{
+	m_sortKeys.assign(m_gameList.size(), string());
+	if(m_sourceflow)
+		return;
+	TitleDB db;
+	db.load(fmt("%s/" TITLEDB_FILENAME, m_settingsDir.c_str()));
+
+	string section, key, implicitParent;
+	for(size_t i = 0; i < m_gameList.size(); ++i)
+	{
+		dir_discHdr &hdr = m_gameList[i];
+		_titleKey(&hdr, section, key, implicitParent);
+		const TitleDB::Entry *entry = key.empty() ? NULL : db.find(section, key);
+		if(entry != NULL)
+		{
+			wstringEx title;
+			title.fromUTF8(entry->title);
+			memset(hdr.title, 0, sizeof(hdr.title));
+			wcsncpy(hdr.title, title.c_str(), sizeof(hdr.title) / sizeof(hdr.title[0]) - 1);
+		}
+		string sortKey = TitleDB::sortKey(hdr.title);
+		const string &parent = entry != NULL && !entry->parent.empty() ? entry->parent : implicitParent;
+		if(!parent.empty())
+		{
+			string parentKey;
+			const TitleDB::Entry *p = db.find(section, parent);
+			if(p != NULL)
+			{
+				parentKey = TitleDB::sortKey(p->title);
+				const TitleDB::Entry *pp = p->parent.empty() ? NULL : db.find(section, p->parent);
+				if(pp != NULL)// the parent is itself a mod or extra disc
+					parentKey = TitleDB::sortKey(pp->title) + TitleDB::SORT_CHILD + parentKey;
+			}
+			else if(!implicitParent.empty())// a mod of a game titles.ini doesn't name: that game's title
+			{
+				for(size_t g = 0; g < m_gameList.size(); ++g)
+				{
+					const dir_discHdr &game = m_gameList[g];
+					if(game.type == TYPE_WII_GAME && game.settings[0] != RIIV_MOD_MAGIC && game.settings[0] != GAME_APP_MAGIC
+						&& strncmp(game.id, implicitParent.c_str(), 6) == 0)
+					{
+						parentKey = TitleDB::sortKey(game.title);
+						break;
+					}
+				}
+			}
+			if(!parentKey.empty())
+				sortKey = parentKey + TitleDB::SORT_CHILD + sortKey;
+		}
+		m_sortKeys[i] = sortKey;
+	}
 }
 
 /* A Virtual Console title's ID starts with a letter for the console it emulates. Returns that

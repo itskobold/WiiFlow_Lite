@@ -68,6 +68,16 @@ bool Sys_Exiting(void)
 	return reset || shutdown;
 }
 
+/* the console's RESET button (and not POWER) was pressed: WiiFlow restarts */
+bool Sys_ResetPressed(void)
+{
+	if(isWiiVC)
+		return false;
+	DCFlushRange(&reset, 32);
+	DCFlushRange(&shutdown, 32);
+	return reset && !shutdown;
+}
+
 int Sys_GetExitTo(void)
 {
 	return ExitOption;

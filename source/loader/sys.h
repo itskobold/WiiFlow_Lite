@@ -37,6 +37,7 @@ enum
 void Sys_Init(void);
 bool Sys_HW_Access(void);
 bool Sys_Exiting(void);
+bool Sys_ResetPressed(void);
 void Sys_Exit(void);
 void Sys_ExitTo(int);
 int Sys_GetExitTo(void);

@@ -699,11 +699,11 @@ int CMenu::main(void)
 			else if(BTN_PLUS_PRESSED)
 				CoverFlow.pageDown();
 				
-			/* change coverflow layout/mode */
-			else if((BTN_1_PRESSED || BTN_2_PRESSED) && !CFLocked && !CoverFlow.empty())
+			/* change coverflow layout/mode: up = next, down = previous (was 1 and 2) */
+			else if((BTN_UP_PRESSED || BTN_DOWN_PRESSED) && !CFLocked && !CoverFlow.empty())
 			{
 				u32 curPos = CoverFlow._currentPos();
-				s8 direction = BTN_1_PRESSED ? 1 : -1;
+				s8 direction = BTN_UP_PRESSED ? 1 : -1;
 				int cfVersion = 1 + loopNum((_getCFVersion() - 1) + direction, m_numCFVersions);
 				_setCFVersion(cfVersion);
 				_loadCFLayout(cfVersion);
@@ -1163,7 +1163,7 @@ void CMenu::exitHandler(int ExitTo)
 		Sys_ExitTo(ExitTo);
 }
 
-/* The coverflow layout (changed with 1/2) is shared by every source: [GENERAL] cf_mode.
+/* The coverflow layout (changed with d-pad up/down) is shared by every source: [GENERAL] cf_mode.
    It starts from the Wii games' layout. Sourceflow keeps its own. */
 int CMenu::_getCFVersion()
 {

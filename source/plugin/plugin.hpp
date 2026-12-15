@@ -58,6 +58,7 @@ struct PluginOptions
 	vector<string> Args;
 	wstringEx DisplayName;
 	s8 boxMode;
+	s16 boxRotation;// degrees the box is turned (landscape cases whose scans hold the front sideways)
 	vector<string> appFolders;// homebrew plugins: list only these apps folders (all if empty)
 	bool state;
 };
@@ -82,6 +83,7 @@ public:
 	u32 GetPluginMagic(u8 pos);
 	u8 GetPluginPosition(u32 magic);
 	s8 GetBoxMode(u8 pos);
+	int GetBoxRotation(u32 magic);
 	const vector<string> &GetAppFolders(u8 pos);
 	
 	void init(const string& m_pluginsDir);

@@ -8,6 +8,10 @@
 #include <cwctype>
 #include <sys/stat.h>
 #include "coverflow.hpp"
+#include "list/TitleDB.hpp"
+
+/* The sort keys of the items, by CItem::sortIdx. Static because the sort functions are. */
+static std::vector<std::string> s_sortKeys;
 #include "pngu.h"
 #include "boxmesh.hpp"
 #include "lockMutex.hpp"
@@ -63,8 +67,10 @@ CCoverFlow::CCover::CCover(void)
 	targetScale = Vector3D(1.f, 1.f, 1.f);
 }
 
-CCoverFlow::CItem::CItem(dir_discHdr *itemHdr, int playcount, unsigned int lastPlayed) :
+CCoverFlow::CItem::CItem(dir_discHdr *itemHdr, int playcount, unsigned int lastPlayed, u32 sortIdx) :
 	hdr(itemHdr),
+	sortIdx(sortIdx),
+	boxRotation(0),
 	playcount(playcount),
 	lastPlayed(lastPlayed),
 	boxTexture(false),
@@ -665,6 +671,7 @@ void CCoverFlow::clear(void)
 		MEM2_free(m_covers);
 	m_covers = NULL;
 	m_items.clear();
+	s_sortKeys.clear();
 	//vector<CItem>().swap(m_items);
 }
 
@@ -694,10 +701,12 @@ void CCoverFlow::reserve(u32 capacity)
 	m_items.reserve(capacity);
 }
 
-void CCoverFlow::addItem(dir_discHdr *hdr, int playcount, unsigned int lastPlayed)
+void CCoverFlow::addItem(dir_discHdr *hdr, int playcount, unsigned int lastPlayed, const std::string &sortKey, int boxRotation)
 {
 	if (m_covers != NULL) return;
-	m_items.push_back(CCoverFlow::CItem(hdr, playcount, lastPlayed));
+	s_sortKeys.push_back(sortKey.empty() ? TitleDB::sortKey(hdr->title) : sortKey);
+	m_items.push_back(CCoverFlow::CItem(hdr, playcount, lastPlayed, s_sortKeys.size() - 1));
+	m_items.back().boxRotation = boxRotation;
 }
 
 // Draws a plane in the Z-Buffer only.
@@ -1276,6 +1285,41 @@ void CCoverFlow::_drawCover(int i, bool mirror, CCoverFlow::DrawMode dm)
 	}
 	// 
 	guMtxIdentity(modelMtx);
+	/* A full box cover that isn't the Wii case's 1024x680 shape (a GBA or PlayStation scan, say)
+	   gets a box of its own proportions: the height follows the art's height/width, the box
+	   standing on the same bottom edge as the others. */
+	if (m_box)
+	{
+		const CItem &item = m_items[m_covers[i].index];
+		if (item.boxTexture && item.texture.data != NULL)
+		{
+			/* the texture is resized to a power of 2 (often square): use the image's own size,
+			   kept in the cover cache; unknown (an older cache file) = the standard shape */
+			float hScale = 1.f;
+			if (item.texture.srcWidth > 0 && item.texture.srcHeight > 0)
+				hScale = ((float)item.texture.srcHeight / (float)item.texture.srcWidth) / g_boxTexAspect;
+			if (hScale > 0.3f && hScale < 1.5f && item.boxRotation != 0)
+			{
+				/* a landscape case: the box of the art's proportions, turned on its side and
+				   scaled to 1.2x a standard box's width, standing on the same bottom edge */
+				const float boxH = (g_boxTopY - g_boxBottomY) * hScale;
+				const float k = 1.2f * (2.f * g_boxHalfWidth) / boxH;
+				Mtx turnMtx;
+				guMtxTransApply(modelMtx, modelMtx, 0.f, -(g_boxTopY + g_boxBottomY) * 0.5f, 0.f);
+				guMtxScaleApply(modelMtx, modelMtx, 1.f, hScale, 1.f);
+				guMtxRotDeg(turnMtx, 'Z', (float)item.boxRotation);
+				guMtxConcat(turnMtx, modelMtx, modelMtx);
+				guMtxScaleApply(modelMtx, modelMtx, k, k, k);
+				guMtxTransApply(modelMtx, modelMtx, 0.f, g_boxBottomY + g_boxHalfWidth * k, 0.f);
+			}
+			else if (hScale > 0.3f && hScale < 1.5f && (hScale < 0.99f || hScale > 1.01f))
+			{
+				guMtxTransApply(modelMtx, modelMtx, 0.f, -g_boxBottomY, 0.f);
+				guMtxScaleApply(modelMtx, modelMtx, 1.f, hScale, 1.f);
+				guMtxTransApply(modelMtx, modelMtx, 0.f, g_boxBottomY, 0.f);
+			}
+		}
+	}
 	guMtxScaleApply(modelMtx, modelMtx, m_covers[i].scale.x, m_covers[i].scale.y, m_covers[i].scale.z);
 	if (dm == CCoverFlow::CFDR_SHADOW)
 		guMtxScaleApply(modelMtx, modelMtx, 1.f + (m_shadowScale - 1.f) * g_boxSize.y / g_boxSize.x, m_shadowScale, m_shadowScale);
@@ -1908,8 +1952,16 @@ bool CCoverFlow::_sortByGameID(CItem item1, CItem item2)
 	return strlen(item1.hdr->id) < strlen(item2.hdr->id);
 }
 
+/* By sort key: the title folded (case, accents, leading "The"), with a mod, hack or extra
+   disc placed right after its parent game; equal keys fall back to the titles. */
 bool CCoverFlow::_sortByAlpha(CItem item1, CItem item2)
 {
+	if(item1.sortIdx < s_sortKeys.size() && item2.sortIdx < s_sortKeys.size())
+	{
+		int c = s_sortKeys[item1.sortIdx].compare(s_sortKeys[item2.sortIdx]);
+		if(c != 0)
+			return c < 0;
+	}
 	const wchar_t *first = item1.hdr->title;
 	const wchar_t *second = item2.hdr->title;
 	return wchar_cmp(first, second, wcslen(first), wcslen(second));
@@ -2675,6 +2727,8 @@ public:
 	u32 getHeight(void) const { return height * 4; }
 	u32 getBackWidth(void) const { return backWidth * 4; }
 	u32 getBackHeight(void) const { return backHeight * 4; }
+	u32 artWidth(void) const { return backCover ? 0 : backWidth; }// 0 in caches made before this was kept
+	u32 artHeight(void) const { return backCover ? 0 : backHeight; }
 	SWFCHeader(void)
 	{
 		memset(this, 0, sizeof *this);
@@ -2689,8 +2743,10 @@ public:
 		height = tex.height / 4;
 		maxLOD = tex.maxLOD;
 		backCover = !!backTex.data ? 1 : 0;
-		backWidth = backTex.width / 4;
-		backHeight = backTex.height / 4;
+		/* no back cover is ever stored, so the back size fields keep the size of the image the
+		   texture was made from (the texture itself is resized to a power of 2): see artWidth() */
+		backWidth = backCover ? backTex.width / 4 : tex.srcWidth;
+		backHeight = backCover ? backTex.height / 4 : tex.srcHeight;
 		backMaxLOD = backTex.maxLOD;
 	}
 };
@@ -2793,6 +2849,8 @@ void CCoverFlow::_dropHQLOD(int i)
 	newTex.width = prevTex.width;
 	newTex.height = prevTex.height;
 	newTex.format = prevTex.format;
+	newTex.srcWidth = prevTex.srcWidth;
+	newTex.srcHeight = prevTex.srcHeight;
 
 	if (!CCoverFlow::_calcTexLQLOD(newTex)) return;
 
@@ -2936,6 +2994,8 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 					tex.width = header.getWidth();
 					tex.height = header.getHeight();
 					tex.maxLOD = header.maxLOD;
+					tex.srcWidth = header.artWidth();
+					tex.srcHeight = header.artHeight();
 
 					/* note bufSize and texLen will be the same if cover is HQ */
 					u32 bufSize = fixGX_GetTexBufferSize(tex.width, tex.height, tex.format, tex.maxLOD > 0 ? GX_TRUE : GX_FALSE, tex.maxLOD);

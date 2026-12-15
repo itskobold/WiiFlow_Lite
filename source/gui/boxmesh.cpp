@@ -12,6 +12,10 @@ static const guVector g_backCoverBL = { g_frontCoverBL.x, g_frontCoverBL.y, g_fr
 static const guVector g_backCoverTR = { g_frontCoverTR.x, g_frontCoverTR.y, g_frontCoverTR.z - 0.16f };
 const float g_boxCoverYCenter = (g_frontCoverTR.y - g_frontCoverBL.y) * 0.5f;
 const float g_coverYCenter = (g_coverTR.y - g_coverBL.y) * 0.5f;
+const float g_boxBottomY = g_frontCoverBL.y - g_boxBorderWidth;
+const float g_boxTopY = g_frontCoverTR.y + g_boxBorderWidth;
+const float g_boxHalfWidth = g_coverTR.x + g_boxBorderWidth;
+const float g_boxTexAspect = 680.f / 1024.f;
 const Vector3D g_boxSize(
 	g_coverTR.x - g_coverBL.x + 2 * g_boxBorderWidth,
 	g_coverTR.y - g_coverBL.y + 2 * g_boxBorderWidth,

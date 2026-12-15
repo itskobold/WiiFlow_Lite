@@ -20,6 +20,7 @@
 #include "gui/fanart.hpp"
 #include "gui/gui.hpp"
 #include "list/ListGenerator.hpp"
+#include "list/TitleDB.hpp"
 #include "loader/disc.h"
 #include "loader/sys.h"
 #include "loader/gc_disc_dump.hpp"
@@ -980,6 +981,10 @@ private:
 	bool _loadPluginList(void);
 	string _pluginPlatform(u32 magic);
 	const char *_vcPlatform(const dir_discHdr *hdr);
+	/* settings/titles.ini (list/TitleDB.hpp): titles and sort keys of m_gameList */
+	void _applyTitles(void);
+	void _titleKey(const dir_discHdr *hdr, string &section, string &key, string &implicitParent);
+	vector<string> m_sortKeys;// by m_gameList index, set by _applyTitles
 	bool _sourceBtnHasMagic(const char *token);
 	void _addChannels(const ChannelFilter &filter);
 	/* Riivolution mods launched through Friivolution (menu_riivolution.cpp) */

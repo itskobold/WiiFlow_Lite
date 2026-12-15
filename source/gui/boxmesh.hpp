@@ -34,6 +34,10 @@ extern const CTexCoord g_boxCoverBackTex[];
 // 
 extern const float g_boxCoverYCenter;
 extern const float g_coverYCenter;
+extern const float g_boxBottomY;// lowest point of the box mesh (bottom edge of its border)
+extern const float g_boxTopY;// highest point of the box mesh
+extern const float g_boxHalfWidth;// half the box mesh's width, border included
+extern const float g_boxTexAspect;// height / width of a full box cover the mesh is shaped for (1024x680)
 
 // Bounding box size
 extern const Vector3D g_boxSize;

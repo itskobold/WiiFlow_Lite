@@ -93,6 +93,7 @@ void Plugin::AddPlugin(Config &plugin, const string &iniPath)
 	NewPlugin.fileTypes = plugin.getString(PLUGIN, "fileTypes");
 	NewPlugin.Args = plugin.getStrings(PLUGIN, "arguments", '|');
 	NewPlugin.boxMode = plugin.getInt(PLUGIN, "boxmode", -1);
+	NewPlugin.boxRotation = plugin.getInt(PLUGIN, "boxrotation", 0) % 360;
 	NewPlugin.appFolders = stringToVector(plugin.getString(PLUGIN, "appfolders", ""), '|');
 	NewPlugin.state = false;
 	string PluginName = plugin.getString(PLUGIN, "displayname");
@@ -211,6 +212,14 @@ u32 Plugin::GetCaseColor(u8 pos)
 	if(pos < Plugins.size())
 		return Plugins[pos].caseColor;
 	return 0;
+}
+
+/* [PLUGIN] boxrotation: degrees (90 or -90) a box with this plugin's full cover is turned, for
+   landscape cases (SNES, N64) whose scans hold the front sideways in an upright panel */
+int Plugin::GetBoxRotation(u32 magic)
+{
+	u8 pos = GetPluginPosition(magic);
+	return pos < Plugins.size() ? Plugins[pos].boxRotation : 0;
 }
 
 s8 Plugin::GetBoxMode(u8 pos)

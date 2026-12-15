@@ -13,6 +13,7 @@
 #define SOURCE_FILENAME			"source_menu.ini"
 #define CTITLES_FILENAME		"custom_titles.ini"
 #define TITLES_DUMP_FILENAME	"titlesdump.ini"
+#define TITLEDB_FILENAME		"titles.ini"
 #define GAME_SETTINGS1_FILENAME	"gameconfig1.ini"
 #define GAME_SETTINGS2_FILENAME	"gameconfig2.ini"
 #define PLUGIN_CRCS_FILENAME	"plugin_crc32.ini"

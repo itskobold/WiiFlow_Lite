@@ -196,6 +196,8 @@ void STexture::Cleanup(TexData &tex)
 	tex.height = 0;
 	tex.format = -1;
 	tex.maxLOD = 0;
+	tex.srcWidth = 0;
+	tex.srcHeight = 0;
 }
 
 bool STexture::CopyTexture(const TexData &src, TexData &dest)
@@ -278,6 +280,7 @@ TexErr STexture::fromJPG(TexData &dest, const u8 *buffer, const u32 buffer_size,
 	dest.data = NULL;
 	dest.width = VideoF.getWidth();
 	dest.height = VideoF.getHeight();
+	const u32 srcWidth = dest.width, srcHeight = dest.height;
 
 	u8 maxLODTmp = 0;
 	u8 minLODTmp = 0;
@@ -377,6 +380,8 @@ TexErr STexture::fromJPG(TexData &dest, const u8 *buffer, const u32 buffer_size,
 	}
 	VideoF.dealloc();
 	DCFlushRange(dest.data, dest.dataSize);
+	dest.srcWidth = srcWidth;
+	dest.srcHeight = srcHeight;
 	return TE_OK;
 }
 
@@ -510,6 +515,8 @@ TexErr STexture::fromPNG(TexData &dest, const u8 *buffer, u8 f, u32 minMipSize, 
 		dest.format = f;
 		dest.width = newWidth;
 		dest.height = newHeight;
+		dest.srcWidth = imgProp.imgWidth;
+		dest.srcHeight = imgProp.imgHeight;
 	}
 	else // this is used for gui elements
 	{
@@ -526,6 +533,8 @@ TexErr STexture::fromPNG(TexData &dest, const u8 *buffer, u8 f, u32 minMipSize, 
 		dest.width = pngWidth;
 		dest.height = pngHeight;
 		dest.maxLOD = 0;
+		dest.srcWidth = pngWidth;
+		dest.srcHeight = pngHeight;
 		switch (f)
 		{
 			case GX_TF_RGBA8:
