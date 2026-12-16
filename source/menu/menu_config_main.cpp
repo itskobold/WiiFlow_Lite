@@ -123,7 +123,7 @@ void CMenu::_showConfigMain()
 	{
 		m_btnMgr.show(m_configLbl1);
 		m_btnMgr.show(m_configLbl3);
-		if(mainCfg_curPage != 11 && mainCfg_curPage != 14)// pages 11 and 14 have three lines
+		if(mainCfg_curPage != 5 && mainCfg_curPage != 11 && mainCfg_curPage != 14)// pages 5, 11 and 14 have three lines
 			m_btnMgr.show(m_configLbl4);
 	}
 
@@ -255,17 +255,13 @@ void CMenu::_showConfigMain()
 		m_btnMgr.show(m_configLbl3Val);
 		m_btnMgr.show(m_configBtn3M);
 		m_btnMgr.show(m_configBtn3P);
-		m_btnMgr.show(m_configLbl4Val);
-		m_btnMgr.show(m_configBtn4M);
-		m_btnMgr.show(m_configBtn4P);
+		/* the GUI volume covers every GUI sound, the coverflow's too: no coverflow volume of its own */
 		m_btnMgr.setText(m_configLbl1, _t("cfgs1", L"Music volume"));
 		m_btnMgr.setText(m_configLbl1Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_music", 255)));
 		m_btnMgr.setText(m_configLbl2, _t("cfgs2", L"GUI sound volume"));
 		m_btnMgr.setText(m_configLbl2Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_gui", 255)));
-		m_btnMgr.setText(m_configLbl3, _t("cfgs3", L"Coverflow sound volume"));
-		m_btnMgr.setText(m_configLbl3Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_coverflow", 255)));
-		m_btnMgr.setText(m_configLbl4, _t("cfgs4", L"Game sound volume"));
-		m_btnMgr.setText(m_configLbl4Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_bnr", 255)));
+		m_btnMgr.setText(m_configLbl3, _t("cfgs4", L"Game sound volume"));
+		m_btnMgr.setText(m_configLbl3Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_bnr", 255)));
 	}
 	else if(mainCfg_curPage == 6)
 	{
@@ -449,9 +445,13 @@ void CMenu::_configMain(void)
 	{
 		_mainLoopCommon();
 		if(BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_configBtnBack)))
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED)
 		{
+			_shortcutClick();
 			_hideConfigMain();
 			if(_homeFromMenu())
 				break;
@@ -689,23 +689,17 @@ void CMenu::_configMain(void)
 					if(val >= 0 && val < 256)
 						m_cfg.setInt("GENERAL", "sound_volume_gui", val);
 					m_btnMgr.setText(m_configLbl2Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_gui")));
+					/* at once: the buttons' clicks and the coverflow's */
+					m_btnMgr.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_gui"));
+					CoverFlow.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_gui"));
 				}
 				else if(m_btnMgr.selected(m_configBtn3P) || m_btnMgr.selected(m_configBtn3M))
 				{
 					s8 direction = m_btnMgr.selected(m_configBtn3P) ? 1 : -1;
-					val = m_cfg.getInt("GENERAL", "sound_volume_coverflow") + direction;
-					if(val >= 0 && val < 256)
-						m_cfg.setInt("GENERAL", "sound_volume_coverflow", val);
-					m_btnMgr.setText(m_configLbl3Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_coverflow")));
-					CoverFlow.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_coverflow"));
-				}
-				else if(m_btnMgr.selected(m_configBtn4P) || m_btnMgr.selected(m_configBtn4M))
-				{
-					s8 direction = m_btnMgr.selected(m_configBtn4P) ? 1 : -1;
 					val = m_cfg.getInt("GENERAL", "sound_volume_bnr") + direction;
 					if(val >= 0 && val < 256)
 						m_cfg.setInt("GENERAL", "sound_volume_bnr", val);
-					m_btnMgr.setText(m_configLbl4Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_bnr")));
+					m_btnMgr.setText(m_configLbl3Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_bnr")));
 					m_bnrSndVol = m_cfg.getInt("GENERAL", "sound_volume_bnr");
 				}
 			}

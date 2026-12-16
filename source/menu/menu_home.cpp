@@ -181,6 +181,7 @@ bool CMenu::_Home(void)
 		}
 		else if(BTN_HOME_PRESSED)
 		{
+			_shortcutClick();
 			if(BTN_B_HELD)// reboot wiiflow if B button held and HOME button pressed.
 			{
 				m_reload = true;
@@ -190,7 +191,10 @@ bool CMenu::_Home(void)
 			break;// Home again closes the Home menu
 		}
 		else if(BTN_B_PRESSED)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 	}
 
 	m_homeDepth--;
@@ -259,13 +263,17 @@ bool CMenu::_ExitTo(void)
 		}
 		else if(BTN_HOME_PRESSED)
 		{
+			_shortcutClick();
 			_hideExitTo();
 			if(_homeFromMenu())
 				break;
 			_showExitTo();
 		}
 		else if(BTN_B_PRESSED)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 	}
 	_hideExitTo();
 	return m_exit;
@@ -284,9 +292,13 @@ void CMenu::_Shutdown(void)
 		else if(BTN_DOWN_PRESSED)
 			m_btnMgr.down();
 		else if(BTN_B_PRESSED)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED)// a Home menu submenu: close the Home menu
 		{
+			_shortcutClick();
 			if(_homeFromMenu())
 				break;
 		}

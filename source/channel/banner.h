@@ -74,6 +74,7 @@ class Banner
 		u8 *opening;
 		u32 opening_size;
 		bool allocated;
+		bool custom;// a custom banner: its files' MD5s aren't checked (tools may leave them wrong)
 		IMET *imet;
 		u16 *GetName(int language);
 };

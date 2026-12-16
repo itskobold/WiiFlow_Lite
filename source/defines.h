@@ -35,6 +35,7 @@
 #define	OTHER_VC_MAGIC			"vc"
 /* in a source=plugin button's magic list: the channels that are not games (Mii, Photo, News...) */
 #define	SOFTWARE_CHANNELS_MAGIC	"channels"
+#define	HOMEBREW_MAGIC_PREFIX	"484252"	/* homebrew plugins' magics start with "HBR" */
 /* TITLE_UPPER of channels installed by disc games */
 #define	GAME_CHANNELS_TYPE		0x00010004
 

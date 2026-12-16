@@ -691,9 +691,13 @@ void CMenu::_Wad(const char *wad_path)
 	{
 		_mainLoopCommon();
 		if(BTN_B_PRESSED)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideWad();
 			if(_homeFromMenu())
 				break;

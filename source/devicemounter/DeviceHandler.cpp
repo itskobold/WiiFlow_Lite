@@ -107,7 +107,7 @@ bool DeviceHandler::MountUSB(int pos)
 	return usb.Mount(pos, DeviceName[USB1+pos]);
 }
 
-bool DeviceHandler::MountAllUSB()
+bool DeviceHandler::MountAllUSB(u32 waitSecs)
 {
 	if(!mount_usb)
 		return false;
@@ -115,8 +115,8 @@ bool DeviceHandler::MountAllUSB()
 	/* Kill possible USB thread */
 	KillUSBKeepAliveThread();
 
-	/* usb spinup - Wait for our slowass HDD */
-	if(WaitForDevice(GetUSBInterface()) == false)
+	/* usb spinup - Wait for our slowass HDD, in either USB port */
+	if(WaitForUSB(waitSecs) == false)
 		return false;// failed to spin up in time or no USB HDD connected
 
 	/* calls FindPartitions() to read MBR and get list of partitions from MBR */
@@ -267,12 +267,12 @@ s32 DeviceHandler::OpenWBFS(int dev)
 }
 
 /* usb spinup wait for 20 seconds */
-bool DeviceHandler::WaitForDevice(const DISC_INTERFACE *Handle)
+bool DeviceHandler::WaitForDevice(const DISC_INTERFACE *Handle, u32 waitSecs)
 {
 	if(Handle == NULL)// apparently this never happens
 		return false;
 	time_t timeout = time(NULL);
-	while(time(NULL) - timeout < 20)
+	while(time(NULL) - timeout < (time_t)waitSecs)
 	{
 		if(Handle->startup() && Handle->isInserted())
 			return true;
@@ -299,12 +299,44 @@ bool DeviceHandler::PartitionUsableForNandEmu(int Partition)
 	return false;
 }
 
+/* the IOS can use the second USB port */
+static bool usbPortSwitch(void)
+{
+	return (CurrentIOS.Type == IOS_TYPE_HERMES && CurrentIOS.Version > 4) ||
+			(CurrentIOS.Type == IOS_TYPE_D2X && CurrentIOS.Version > 8) ||
+			(CurrentIOS.Type == IOS_TYPE_NORMAL_IOS && CurrentIOS.Revision == 58);
+}
+
 const DISC_INTERFACE *DeviceHandler::GetUSBInterface()
 {
-	if(((CurrentIOS.Type == IOS_TYPE_HERMES && CurrentIOS.Version > 4) ||
-			(CurrentIOS.Type == IOS_TYPE_D2X && CurrentIOS.Version > 8) ||
-			(CurrentIOS.Type == IOS_TYPE_NORMAL_IOS && CurrentIOS.Revision == 58))
-			&& currentPort == 1)
+	if(usbPortSwitch() && currentPort == 1)
 		return &__io_usbstorage2_port1;
 	return &__io_usbstorage2_port0;
+}
+
+/* Waits for a USB drive in either port: the set USB port first, then the other. The port the
+   drive is found in becomes the current one (for this run; the saved setting is unchanged). */
+bool DeviceHandler::WaitForUSB(u32 waitSecs)
+{
+	if(!usbPortSwitch() || usb_libogc_mode)// one port, or libogc's driver (it finds both)
+		return WaitForDevice(GetUSBInterface(), waitSecs);
+	const u8 setPort = currentPort;
+	time_t timeout = time(NULL);
+	while(time(NULL) - timeout < (time_t)waitSecs)
+	{
+		for(u8 i = 0; i < 2; ++i)
+		{
+			currentPort = i == 0 ? setPort : !setPort;
+			const DISC_INTERFACE *handle = GetUSBInterface();
+			if(handle->startup() && handle->isInserted())
+			{
+				if(currentPort != setPort)
+					gprintf("USB drive found in port %i\n", currentPort);
+				return true;
+			}
+		}
+		usleep(50000);
+	}
+	currentPort = setPort;
+	return false;
 }

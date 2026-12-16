@@ -97,6 +97,7 @@ public:
 	void setBufferSize(u32 numCovers);
 	void setTextures(const std::string &loadingPic, const std::string &loadingPicFlat, const std::string &noCoverPic, const std::string &noCoverPicFlat);
 	void setFont(const SFont &font, const CColor &color);
+	void setTitleArea(int x, int y, int width, int height);// width 0 = titles placed in 3D by the layout
 	void setRange(u32 rows, u32 columns);
 	void setBoxMode(bool box);
 	void setSmallBoxMode(bool smallBox);
@@ -216,6 +217,7 @@ private:
 		TexData texture;
 		volatile bool boxTexture;
 		volatile enum TexState state;
+		u8 fade;// 0 while the texture loads: not drawn; then fades in to 0xFF
 	} ATTRIBUTE_PACKED;
 	struct CCover// should be SCover because it's a struct
 	{
@@ -240,7 +242,7 @@ private:
 		// 
 		CCover(void);
 	};
-	enum CLRet { CL_OK, CL_ERROR, CL_NOMEM };
+	enum CLRet { CL_OK, CL_ERROR, CL_NOMEM, CL_READFAIL };// CL_READFAIL: the card failed to read, try again later
 private:
 	Mtx44 m_projMtx;
 	Mtx m_viewMtx;
@@ -282,6 +284,9 @@ private:
 	u32 m_numBufCovers;
 	SFont m_font;
 	CColor m_fontColor;
+	/* the screen box (640x480 coordinates) the title is drawn in, fixed: one line, made smaller
+	   to fit when it's too long; width 0 = off */
+	float m_titleAreaX, m_titleAreaY, m_titleAreaW, m_titleAreaH;
 	bool m_box;
 	bool m_smallBox;
 	bool m_useHQcover;
@@ -330,6 +335,8 @@ private:
 	bool _effectVisible(void);
 	void _drawMirrorZ(void);
 	void _drawTitle(int i, bool mirror, bool rectangle);
+	void _drawTitles2D(void);
+	void _titleFrame(CCover &cvr, float width, u16 style, bool ignoreNewlines, bool instant);
 	void _drawCover(int i, bool mirror, CCoverFlow::DrawMode dm);
 	void _drawCoverFlat(int i, bool mirror, CCoverFlow::DrawMode dm);
 	void _drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm);
@@ -339,10 +346,12 @@ private:
 	void _loadCoverTexture(int i);
 	void _coverTick(int i);
 	void _unselect(void);
-	Vector3D _cameraMoves(void);
+	Vector3D _cameraMoves(void) { return _cameraMoves(m_selected ? m_loSelected : m_loNormal); }
+	Vector3D _cameraMoves(const SLayout &lo);
 	Vector3D _coverMovesA(void);
 	Vector3D _coverMovesP(void);
 	const TexData *_coverTexture(int i);
+	u8 _fadeAlpha(u8 a, int i) const { return (u8)(((u32)a * m_items[m_covers[i].index].fade) / 0xFF); }// cover slot i's fade-in
 	void _left(int repeatDelay, u32 step);
 	void _right(int repeatDelay, u32 step);
 	void _jump(void);

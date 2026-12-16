@@ -31,6 +31,9 @@
 #include <malloc.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
+#include <ogc/mutex.h>
+#include <ogc/machine/processor.h>
 #include "memory/mem2.hpp"
 #include "usbstorage.h"
 #include "usbstorage_libogc.h"
@@ -74,6 +77,9 @@ static inline s32 __USBStorage_isMEM2Buffer(const void *buffer)
 	u32 high_addr = ((u32)buffer) >> 24;
 	return(high_addr == 0x90) || (high_addr == 0xD0);
 }
+
+static void usb_lock(void);
+static void usb_unlock(void);
 
 s32 USBStorage2_Init(u32 port)
 {
@@ -128,9 +134,11 @@ void USBStorage2_Deinit()
 	}
 	else if(fd >= 0)
 		IOS_Close(fd);  // not sure to close the fd is needed
+	usb_lock();
 	if(mem2_ptr != NULL)
 		MEM2_free(mem2_ptr);
 	mem2_ptr = NULL;
+	usb_unlock();
 
 	/* Reset Variables */
 	if(usb2_port == 0 || usb2_port == 1)
@@ -202,111 +210,120 @@ s32 USBStorage2_GetCapacity(u32 port, u32 *_sector_size)
 	return numSectors;
 }
 
-s32 USBStorage2_ReadSectors(u32 port, u32 sector, u32 numSectors, void *buffer)
-{
-	s32 ret = -1;
+/* Reading and writing (as in sdhc.c, which explains it in full): every transfer goes through
+   mem2_ptr, and a read is copied out only once it has succeeded, so a failed read never leaves
+   libfat a cache page labelled with sectors it no longer holds - on this drive that would put
+   the saves at risk. A failed transfer is tried again, and the calls are serialised, since the
+   buffer is shared and several threads use the drive. */
+#define USB_TRIES	4
 
+static mutex_t usb_mutex = LWP_MUTEX_NULL;
+static u32 usb_retries = 0;// transfers that worked only when tried again
+static u32 usb_failures = 0;// transfers that failed every time
+
+static void usb_lock(void)
+{
+	if(usb_mutex == LWP_MUTEX_NULL)
+	{
+		u32 level;
+		_CPU_ISR_Disable(level);
+		if(usb_mutex == LWP_MUTEX_NULL)
+			LWP_MutexInit(&usb_mutex, false);
+		_CPU_ISR_Restore(level);
+	}
+	LWP_MutexLock(usb_mutex);
+}
+
+static void usb_unlock(void)
+{
+	LWP_MutexUnlock(usb_mutex);
+}
+
+/* one transfer to or from mem2_ptr: >= 0 when it worked */
+static s32 usb_transfer(bool write, u32 port, u32 sector, u32 secs)
+{
 	if(usb_libogc_mode)
 	{
 		USBKeepAliveThreadReset();
-		reading = true;
-		ret = __io_usbstorage_ogc.readSectors(sector, numSectors, buffer);
-		reading = false;
-		return ret;
-	}
-
-	bool isMEM2Buffer = __USBStorage_isMEM2Buffer(buffer);
-	u8 *buf = (u8 *)buffer;
-
-	/* Device not opened */
-	if(fd < 0)
-		return fd;
-
-	/* MEM1 buffer */
-	if(!isMEM2Buffer)
-	{
-		buf = mem2_ptr;
-		if(!buf)
-			return IPC_ENOMEM;
-	}
-
-	USBStorage2_SetPort(port);
-
-	s32 read_secs, read_size;
-
-	while(numSectors > 0)
-	{
-		read_secs = numSectors > MAX_BUFFER_SECTORS ? MAX_BUFFER_SECTORS : numSectors;
-		read_size = read_secs * hdd_sector_size[port];
-
-		/* Read data */
-		ret = IOS_IoctlvFormat(hid, fd, USB_IOCTL_UMS_READ_SECTORS, "ii:d", sector, read_secs, buf, read_size);
-		if(ret < 0)
-			return ret;
-		/* Copy data */
-		if(!isMEM2Buffer)
-		{
-			memcpy(buffer, buf, read_size);
-			buffer += read_size;
-		}
+		bool ok;
+		if(write)
+			ok = __io_usbstorage_ogc.writeSectors(sector, secs, mem2_ptr);
 		else
-			buf += read_size;
-		sector += read_secs;
-		numSectors -= read_secs;
+		{
+			reading = true;
+			ok = __io_usbstorage_ogc.readSectors(sector, secs, mem2_ptr);
+			reading = false;
+		}
+		return ok ? 0 : -1;
 	}
+	return IOS_IoctlvFormat(hid, fd, write ? USB_IOCTL_UMS_WRITE_SECTORS : USB_IOCTL_UMS_READ_SECTORS,
+		"ii:d", sector, secs, mem2_ptr, secs * hdd_sector_size[port]);
+}
 
+static s32 usb_transfer_tries(bool write, u32 port, u32 sector, u32 secs)
+{
+	s32 ret = -1;
+	for(int attempt = 0; attempt < USB_TRIES; ++attempt)
+	{
+		if(attempt > 0)
+			usleep(attempt * 20000);// 20, 40, 60 ms
+		ret = usb_transfer(write, port, sector, secs);
+		if(ret >= 0)
+		{
+			if(attempt > 0)
+				usb_retries++;
+			return ret;
+		}
+	}
+	usb_failures++;
 	return ret;
+}
+
+static s32 usb_rw(bool write, u32 port, u32 sector, u32 numSectors, u8 *buffer)
+{
+	if(buffer == NULL || port > 1)
+		return -1;
+	usb_lock();
+	if(mem2_ptr == NULL || (!usb_libogc_mode && fd < 0))
+	{
+		usb_unlock();
+		return mem2_ptr == NULL ? IPC_ENOMEM : fd;
+	}
+	if(!usb_libogc_mode)
+		USBStorage2_SetPort(port);
+	const u32 secSize = hdd_sector_size[port];
+	s32 ret = 0;
+	while(numSectors > 0 && ret >= 0)
+	{
+		const u32 secs = numSectors > MAX_BUFFER_SECTORS ? MAX_BUFFER_SECTORS : numSectors;
+		const u32 size = secs * secSize;
+		if(write)
+			memcpy(mem2_ptr, buffer, size);
+		ret = usb_transfer_tries(write, port, sector, secs);
+		if(ret >= 0 && !write)
+			memcpy(buffer, mem2_ptr, size);
+		buffer += size;
+		sector += secs;
+		numSectors -= secs;
+	}
+	usb_unlock();
+	return ret;
+}
+
+s32 USBStorage2_ReadSectors(u32 port, u32 sector, u32 numSectors, void *buffer)
+{
+	return usb_rw(false, port, sector, numSectors, (u8 *)buffer);
 }
 
 s32 USBStorage2_WriteSectors(u32 port, u32 sector, u32 numSectors, const void *buffer)
 {
-	if(usb_libogc_mode)
-	{
-		USBKeepAliveThreadReset();
-		return __io_usbstorage_ogc.writeSectors(sector, numSectors, buffer);
-	}
+	return usb_rw(true, port, sector, numSectors, (u8 *)buffer);
+}
 
-	bool isMEM2Buffer = __USBStorage_isMEM2Buffer(buffer);
-	u8 *buf = (u8 *)buffer;
-	s32 ret = -1;
-
-	/* Device not opened */
-	if(fd < 0)
-		return fd;
-
-	USBStorage2_SetPort(port);
-
-	s32 write_size, write_secs;
-
-	while(numSectors > 0)
-	{
-		write_secs = numSectors > MAX_BUFFER_SECTORS ? MAX_BUFFER_SECTORS : numSectors;
-		write_size = write_secs * hdd_sector_size[port];
-
-		/* MEM1 buffer */
-		if(!isMEM2Buffer)
-		{
-			// Do not read more than MAX_BUFFER_SECTORS sectors at once and create a mem overflow!
-			memcpy(mem2_ptr, buf, write_size);
-
-			ret = IOS_IoctlvFormat(hid, fd, USB_IOCTL_UMS_WRITE_SECTORS, "ii:d", sector, write_secs, mem2_ptr, write_size);
-			if(ret < 0)
-				return ret;
-		}
-		else
-		{
-			/* Write data */
-			ret = IOS_IoctlvFormat(hid, fd, USB_IOCTL_UMS_WRITE_SECTORS, "ii:d", sector, write_secs, buf, write_size);
-			if(ret < 0)
-				return ret;
-		}
-
-		sector += write_secs;
-		numSectors -= write_secs;
-		buf += write_size;
-	}
-
-	return ret;
+void USBStorage2_GetErrorCounts(u32 *retries, u32 *failures)
+{
+	*retries = usb_retries;
+	*failures = usb_failures;
 }
 
 s32 USBStorage2_GetSectorSize()

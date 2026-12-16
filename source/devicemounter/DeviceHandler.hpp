@@ -75,14 +75,15 @@ public:
 
 	//! Individual Mounts/UnMounts...
 	bool MountSD();
-	bool MountAllUSB();
+	bool MountAllUSB(u32 waitSecs = 20);
 	bool MountUSBPort1();
 
 	bool SD_Inserted() { return sd.IsInserted(); }
 	bool USB_Inserted() { return usb.IsInserted(); }
 	bool UsablePartitionMounted();
 	bool PartitionUsableForNandEmu(int Partition);
-	bool WaitForDevice(const DISC_INTERFACE *Handle);
+	bool WaitForDevice(const DISC_INTERFACE *Handle, u32 waitSecs = 20);
+	bool WaitForUSB(u32 waitSecs);
 
 	void UnMountSD() { sd.UnMountAll(); }
 	void UnMountUSB(int pos);

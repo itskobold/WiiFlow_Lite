@@ -118,9 +118,13 @@ void CMenu::_CheatSettings()
 	{
 		_mainLoopCommon();
 		if(BTN_B_PRESSED)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideCheatSettings();
 			if(_homeFromMenu())
 				break;
@@ -205,6 +209,7 @@ void CMenu::_CheatSettings()
 					_mainLoopCommon();
 					if((BTN_HOME_PRESSED || BTN_B_PRESSED) && dl_finished)
 					{
+						_shortcutClick();
 						m_btnMgr.hide(m_downloadPBar);
 						m_btnMgr.hide(m_downloadLblMessage);
 						m_btnMgr.hide(m_downloadLblDialog);

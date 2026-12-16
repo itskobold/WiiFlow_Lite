@@ -17,6 +17,8 @@ bool SDHC_Init(void);
 bool SDHC_Close(void);
 bool SDHC_ReadSectors(u32, u32, void *);
 bool SDHC_WriteSectors(u32, u32, void *);
+/* transfers that needed another try, and that failed every time, since startup */
+void SDHC_GetErrorCounts(u32 *retries, u32 *failures);
 extern int sdhc_mode_sd;
 extern int sdhc_inited;
 

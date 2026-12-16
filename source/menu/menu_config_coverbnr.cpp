@@ -57,9 +57,13 @@ void CMenu::_CoverBanner(void)
 	{
 		_mainLoopCommon();
 		if(BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_coverbnrBtnBack)))
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideCoverBanner();
 			if(_homeFromMenu())
 				break;

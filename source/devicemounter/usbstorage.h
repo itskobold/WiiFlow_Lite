@@ -18,6 +18,8 @@ void USBStorage2_Deinit();
 s32 USBStorage2_GetCapacity(u32 port, u32 *size);
 
 s32 USBStorage2_ReadSectors(u32 port, u32 sector, u32 numSectors, void *buffer);
+/* transfers that needed another try, and that failed every time, since startup */
+void USBStorage2_GetErrorCounts(u32 *retries, u32 *failures);
 s32 USBStorage2_WriteSectors(u32 port, u32 sector, u32 numSectors, const void *buffer);
 s32 USBStorage2_GetSectorSize();
 

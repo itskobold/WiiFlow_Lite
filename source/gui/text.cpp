@@ -328,6 +328,7 @@ void CText::setFrame(float width, u16 style, bool ignoreNewlines, bool instant)
 
 	float shift;
 	totalHeight = 0;
+	m_width = 0.f;
 	float space = m_font.font->getWidth(L" ", m_font.fSize);//
 	float posX = 0.f;
 	float posY = 0.f;
@@ -354,6 +355,8 @@ void CText::setFrame(float width, u16 style, bool ignoreNewlines, bool instant)
 			}
 			else
 			{
+				if (posX - space > m_width)
+					m_width = posX - space;
 				posY += (float)m_font.lineSpacing;
 				words[i].targetPos = Vector3D(0.f, posY, 0.f);
 				if ((style & (FTGX_JUSTIFY_CENTER | FTGX_JUSTIFY_RIGHT)) != 0)
@@ -372,6 +375,8 @@ void CText::setFrame(float width, u16 style, bool ignoreNewlines, bool instant)
 			posX = 9999999.f;
 	}
 	totalHeight = posY + m_font.lineSpacing;
+	if (posX - space > m_width)
+		m_width = posX - space;
 	
 	if ((style & (FTGX_JUSTIFY_CENTER | FTGX_JUSTIFY_RIGHT)) != 0)
 	{

@@ -106,6 +106,7 @@ void CMenu::_Explorer(void)
 		}
 		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideExplorer();
 			if(_homeFromMenu())
 			{

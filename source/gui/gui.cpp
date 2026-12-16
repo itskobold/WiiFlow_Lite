@@ -20,6 +20,8 @@ bool CButtonsMgr::init()
 	}
 	m_rumbleEnabled = false;
 	m_soundVolume = 0xFF;
+	m_sndClick = NULL;
+	m_sndHover = NULL;
 	m_noclick = false;
 	m_mouse = false;
 	m_navX = 0;
@@ -466,9 +468,26 @@ void CButtonsMgr::stopSounds(void)
 		if (m_elts[i]->t == GUIELT_BUTTON)
 		{
 			SButton *b = (SButton*)m_elts[i];
-			b->hoverSound->Stop();
-			b->clickSound->Stop();
+			if(b->hoverSound != NULL)
+				b->hoverSound->Stop();
+			if(b->clickSound != NULL)
+				b->clickSound->Stop();
 		}
+	if(m_sndClick != NULL)
+		m_sndClick->Stop();
+}
+
+/* The GUI's one sound: the click. Buttons play it when they are used (selected() / click()), and
+   the menus for the shortcuts that change what's on screen. Silent at a GUI volume of 0. */
+void CButtonsMgr::setClickSound(GuiSound *snd)
+{
+	m_sndClick = snd;
+}
+
+void CButtonsMgr::playClick(void)
+{
+	if(m_soundVolume > 0 && m_sndClick != NULL)
+		m_sndClick->Play(m_soundVolume);
 }
 
 void CButtonsMgr::setSoundVolume(int vol)
@@ -526,6 +545,7 @@ void CButtonsMgr::setSelected(s16 button)
 // **********************************************************************************************
 void CButtonsMgr::click(s16 id)
 {
+	bool played = false;// once, not once per controller
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 	{
 		WUPC_Rumble(chan, 0);
@@ -541,7 +561,13 @@ void CButtonsMgr::click(s16 id)
 				b->click = 1.f;
 			b->scaleX = _selScale(*b, 1.1f);
 			b->scaleY = _selScale(*b, 1.1f);
-			if (m_soundVolume > 0) b->clickSound->Play(m_soundVolume);
+			if (!played)
+			{
+				GuiSound *snd = b->clickSound != NULL ? b->clickSound : m_sndClick;
+				if (m_soundVolume > 0 && snd != NULL)
+					snd->Play(m_soundVolume);
+				played = true;
+			}
 		}
 	}
 }
@@ -579,10 +605,8 @@ void CButtonsMgr::mouse(int chan, int x, int y)
 				but.targetScaleX = _selScale(but, 1.05f);
 				but.targetScaleY = _selScale(but, 1.05f);
 				// 
-				if(start != m_selected[chan])// if it's a new button play hover sound and rumble
+				if(start != m_selected[chan])// if it's a new button: rumble (no sound: only using a button clicks)
 				{
-					if(m_soundVolume > 0)
-						but.hoverSound->Play(m_soundVolume);
 					if(m_rumbleEnabled)
 					{
 						m_rumble[chan] = 4;
@@ -696,9 +720,6 @@ void CButtonsMgr::_stepSelection(bool forward)
 	m_selected[0] = order[next].idx;
 	e.targetScaleX = _selScale(e, 1.1f);// mouse only enlarges 1.05
 	e.targetScaleY = _selScale(e, 1.1f);
-	SButton &but = *(SButton*)&e;
-	if(m_soundVolume > 0)
-		but.hoverSound->Play(m_soundVolume);
 }
 
 int CButtonsMgr::stepDir(int dx, int dy)
@@ -763,9 +784,6 @@ int CButtonsMgr::stepDir(int dx, int dy)
 	e.targetScaleY = _selScale(e, 1.1f);
 	m_navX = dy != 0 ? navX : e.x;
 	m_navXFor = best;
-	SButton &but = *(SButton*)&e;
-	if(m_soundVolume > 0)
-		but.hoverSound->Play(m_soundVolume);
 	return 1;
 }
 

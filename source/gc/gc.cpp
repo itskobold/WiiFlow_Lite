@@ -80,7 +80,8 @@ since wiiflow lite doesn't support versions less than v3.358
 we will use argsboot and version detection every time. */
 
 void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char *CheatPath, u8 lang, 
-							u32 n_cfg, u32 n_vm, s8 vidscale, s8 vidoffset, u8 netprofile)
+							u32 n_cfg, u32 n_vm, s8 vidscale, s8 vidoffset, u8 netprofile, const char *slotBCard,
+							const char *slotACard)
 {
 	memset(&NinCfg, 0, sizeof(NIN_CFG));
 	NinCfg.Magicbytes = 0x01070CF6;
@@ -91,6 +92,7 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 	u32 NIN_cfg_version = NIN_CFG_VERSION;
 	char NINVersion[7]= "";
 	u32 NINRev = 0;
+	bool ninFork = false;// the user's fork: config version 12
 	const char *dol_path = NULL;
 	for(u8 i = SD; i < MAXDEVICES; ++i)
 	{
@@ -116,6 +118,13 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 				break;
 			}
 		}
+		const size_t markerLen = strlen(NIN_FORK_MARKER);
+		for(u32 i = 0; buffer != NULL && i + markerLen <= filesize; ++i)
+			if(buffer[i] == NIN_FORK_MARKER[0] && memcmp(buffer + i, NIN_FORK_MARKER, markerLen) == 0)
+			{
+				ninFork = true;
+				break;
+			}
 		MEM2_free(buffer);
 		break;
 	}
@@ -130,11 +139,17 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 		NIN_cfg_version = 7;
 	else if(NINRev >= 431 && NINRev < 487)
 		NIN_cfg_version = 8;
+	else if(ninFork)
+		NIN_cfg_version = NIN_CFG_VERSION_FORK;
 	
 	NinCfg.Version = NIN_cfg_version;
 
-	/* set config options */
-	NinCfg.Config = n_cfg;
+	/* set config options; the fork's own only for the fork */
+	NinCfg.Config = ninFork ? n_cfg : (n_cfg & ~NIN_CFG_SAVES_USB);
+	if(ninFork && slotBCard != NULL)
+		snprintf(NinCfg.SlotBCard, sizeof(NinCfg.SlotBCard), "%s", slotBCard);
+	if(ninFork && slotACard != NULL)
+		snprintf(NinCfg.SlotACard, sizeof(NinCfg.SlotACard), "%s", slotACard);
 
 	/* VideoMode setup */
 	NinCfg.VideoMode = n_vm;
@@ -201,7 +216,9 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 	gprintf("Nintendont Game Path: %s, ID: %08x\n", NinCfg.GamePath, NinCfg.GameID);
 	
 	gprintf("Writing Arguments\n");
-	AddBootArgument((char*)&NinCfg, sizeof(NIN_CFG));
+	/* older configs are shorter: send only what that version has */
+	AddBootArgument((char*)&NinCfg, ninFork ? sizeof(NIN_CFG) :
+		sizeof(NIN_CFG) - sizeof(NinCfg.SlotACard) - sizeof(NinCfg.SlotBCard) - sizeof(NinCfg.WiiUGamepadSlot));
 }
 
 bool Nintendont_Installed()

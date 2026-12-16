@@ -12,6 +12,7 @@
 #include "types.h"
 #include "fonts.h"
 #include "banner/BannerWindow.hpp"
+#include "devicemounter/sdhc.h"
 #include "channel/nand.hpp"
 #include "channel/nand_save.hpp"
 #include "gc/gc.hpp"
@@ -33,10 +34,7 @@ extern const u8 wiiflow_lite_defaults_txt[];
 extern const u32 wiiflow_lite_defaults_txt_size;
 extern const u8 click_wav[];
 extern const u32 click_wav_size;
-extern const u8 hover_wav[];
-extern const u32 hover_wav_size;
-extern const u8 camera_wav[];
-extern const u32 camera_wav_size;
+
 
 CMenu mainMenu;
 
@@ -342,6 +340,9 @@ bool CMenu::init(bool usb_mounted)
 		gprintf("savesnand = %s:/%s/%s\n", DeviceName[savesPart],  emu_nands_dir, savesNand.c_str());
 		m_cfg.getInt(CHANNEL_DOMAIN, "emulation", 0);// partial by default
 		m_cfg.getInt(WII_DOMAIN, "save_emulation", 0);// off by default
+		/* the saves drive (USB), and the saves played last time back to it (menu_saves.cpp) */
+		_mountUsbSaves();
+		_savesToUsb();
 	}
 	
 	/* misc. setup */
@@ -497,7 +498,7 @@ bool CMenu::init(bool usb_mounted)
 	MusicPlayer.SetResampleSetting(m_cfg.getBool("general", "resample_to_48khz", false));
 
 	/* set sound volumes */
-	CoverFlow.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_coverflow", 255));
+	CoverFlow.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_gui", 255));// the coverflow's click is a GUI sound
 	m_bnrSndVol = m_cfg.getInt("GENERAL", "sound_volume_bnr", 255);
 	m_bnr_settings = m_cfg.getBool("GENERAL", "banner_in_settings", true);
 
@@ -669,13 +670,9 @@ void CMenu::_loadCFCfg()
 	//gprintf("Preparing to load sounds from %s\n", m_themeDataDir.c_str());
 	CoverFlow.setCachePath(m_cacheDir.c_str());
 	CoverFlow.setBufferSize(m_cfg.getInt("GENERAL", "cover_buffer", 20));
-	// Coverflow Sounds
-	CoverFlow.setSounds(
-		new GuiSound(fmt("%s/%s", m_themeDataDir.c_str(), m_theme.getString(domain, "sound_flip").c_str())),
-		_sound(theme.soundSet, m_theme.getString(domain, "sound_hover", "").c_str(),  hover_wav, hover_wav_size, "default_btn_hover", false),
-		_sound(theme.soundSet, m_theme.getString(domain, "sound_select", "").c_str(), click_wav, click_wav_size, "default_btn_click", false),
-		new GuiSound(fmt("%s/%s", m_themeDataDir.c_str(), m_theme.getString(domain, "sound_cancel").c_str()))
-	);
+	/* Coverflow sounds: only the GUI's click, when a game is opened (no flip, hover or cancel
+	   sound; going back clicks in the game menu). Owned by theme.soundSet, not the coverflow. */
+	CoverFlow.setSounds(NULL, NULL, theme.clickSound, NULL);
 
 	// Textures
 	string texLoading = fmt("%s/%s", m_themeDataDir.c_str(), m_theme.getString(domain, "loading_cover_box").c_str());
@@ -685,6 +682,14 @@ void CMenu::_loadCFCfg()
 	CoverFlow.setTextures(texLoading, texLoadingFlat, texNoCover, texNoCoverFlat);
 	// Font
 	CoverFlow.setFont(_font(domain, "font", theme.titleFont), m_theme.getColor(domain, "font_color", CColor(0xFFFFFFFF)));
+	/* the box (640x480 screen coordinates) the title stays in, e.g. the backgrounds' header bar;
+	   without title_area_width the layouts place it in 3D */
+	if(m_theme.has(domain, "title_area_width") && m_theme.has(domain, "title_area_height"))// (getInt adds missing keys)
+		CoverFlow.setTitleArea(m_theme.has(domain, "title_area_x") ? m_theme.getInt(domain, "title_area_x") : 0,
+			m_theme.has(domain, "title_area_y") ? m_theme.getInt(domain, "title_area_y") : 0,
+			m_theme.getInt(domain, "title_area_width"), m_theme.getInt(domain, "title_area_height"));
+	else
+		CoverFlow.setTitleArea(0, 0, 0, 0);
 }
 
 Vector3D CMenu::_getCFV3D(const string &domain, const string &key, const Vector3D &def, bool otherScrnFmt)
@@ -979,9 +984,12 @@ void CMenu::_buildMenus(void)
 	theme.txtFontColor = m_theme.getColor("GENERAL", "text_font_color", 0xFFFFFFFF);
 
 	// Default Sounds
+	/* the GUI has one sound: the click ([GENERAL] click_sound), played at the GUI volume when a
+	   button is used or a shortcut changes the screen. No hover or camera sounds. */
 	theme.clickSound	= _sound(theme.soundSet, m_theme.getString("GENERAL", "click_sound", "").c_str(), click_wav, click_wav_size, "default_btn_click", false);
-	theme.hoverSound	= _sound(theme.soundSet, m_theme.getString("GENERAL", "hover_sound", "").c_str(), hover_wav, hover_wav_size, "default_btn_hover", false);
-	theme.cameraSound	= _sound(theme.soundSet, m_theme.getString("GENERAL", "camera_sound", "").c_str(), camera_wav, camera_wav_size, "default_camera", false);
+	theme.hoverSound	= NULL;
+	theme.cameraSound	= NULL;
+	m_btnMgr.setClickSound(theme.clickSound);
 
 	// Default textures
 	TexHandle.fromImageFile(theme.btnTexL, fmt("%s/butleft.png", m_imgsDir.c_str()));
@@ -1604,9 +1612,7 @@ s16 CMenu::_addButton(const char *domain, SFont font, const wstringEx &text, int
 	btnTexSet.rightSel = _texture(domain, "texture_right_selected", theme.btnTexRS, false);
 	btnTexSet.centerSel = _texture(domain, "texture_center_selected", theme.btnTexCS, false);
 	font = _font(domain, "font", font);
-	GuiSound *clickSound = _sound(theme.soundSet, domain, "click_sound", theme.clickSound->GetName());
-	GuiSound *hoverSound = _sound(theme.soundSet, domain, "hover_sound", theme.hoverSound->GetName());
-	s16 id = m_btnMgr.addButton(font, text, x, y, width, height, c, btnTexSet, clickSound, hoverSound);
+	s16 id = m_btnMgr.addButton(font, text, x, y, width, height, c, btnTexSet, theme.clickSound, NULL);
 	if(m_theme.has(domain, "color_selected"))// the text's colour while selected
 		m_btnMgr.setSelTextColor(id, m_theme.getColor(domain, "color_selected", c));
 	return id;
@@ -1620,9 +1626,7 @@ s16 CMenu::_addPicButton(const char *domain, TexData &texNormal, TexData &texSel
 	height = m_theme.getInt(domain, "height", height);
 	TexData tex1 = _texture(domain, "texture_normal", texNormal, false);
 	TexData tex2 = _texture(domain, "texture_selected", texSelected, false);
-	GuiSound *clickSound = _sound(theme.soundSet, domain, "click_sound", theme.clickSound->GetName());
-	GuiSound *hoverSound = _sound(theme.soundSet, domain, "hover_sound", theme.hoverSound->GetName());
-	return m_btnMgr.addPicButton(tex1, tex2, x, y, width, height, clickSound, hoverSound);
+	return m_btnMgr.addPicButton(tex1, tex2, x, y, width, height, theme.clickSound, NULL);
 }
 
 s16 CMenu::_addLabel(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color, s16 style)
@@ -1702,10 +1706,28 @@ void CMenu::_addUserLabels(s16 *ids, u32 start, u32 size, const char *domain)
 	}
 }
 
+/* logs the SD card's and the USB drive's retried and failed transfers when they change
+   (sd_write_log=yes puts them in wiiflow.log): a drive that has to be asked again is slow or failing */
+static void reportSDErrors(void)
+{
+	static u32 shown[4] = { 0, 0, 0, 0 };
+	u32 now[4];
+	SDHC_GetErrorCounts(&now[0], &now[1]);
+	USBStorage2_GetErrorCounts(&now[2], &now[3]);
+	if(memcmp(now, shown, sizeof(now)) == 0)
+		return;
+	if(now[0] != shown[0] || now[1] != shown[1])
+		gprintf("SD card: %u transfers needed another try, %u failed every try\n", now[0], now[1]);
+	if(now[2] != shown[2] || now[3] != shown[3])
+		gprintf("USB drive: %u transfers needed another try, %u failed every try\n", now[2], now[3]);
+	memcpy(shown, now, sizeof(shown));
+}
+
 bool musicPaused = false;
 void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 {
 	MEM2_reportBadFrees();
+	reportSDErrors();
 	if(m_thrdWorking)
 	{
 		musicPaused = true;
@@ -1755,6 +1777,8 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			CoverFlow.draw();
 			m_vid.setup2DProjection(false, true);
 			CoverFlow.drawEffect();
+			/* drawEffect may draw the covers again in 3D: titles in the theme's title area are 2D */
+			m_vid.setup2DProjection(false, true);
 			if(!m_soundThrdBusy && !m_banner.GetSelectedGame() && !m_snapshot_loaded)
 				CoverFlow.drawText(adjusting);
 			m_vid.renderAAPass(i);
@@ -1771,6 +1795,8 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			CoverFlow.draw();
 			m_vid.setup2DProjection();
 			CoverFlow.drawEffect();
+			/* drawEffect may draw the covers again in 3D: titles in the theme's title area are 2D */
+			m_vid.setup2DProjection();
 			if(!m_soundThrdBusy && !m_banner.GetSelectedGame() && !m_snapshot_loaded)
 				CoverFlow.drawText(adjusting);
 		}
@@ -1877,8 +1903,7 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 		strftime(buffer,80,"%b-%d-20%y-%Hh%Mm%Ss.png",timeinfo);
 		gprintf("Screenshot taken and saved to: %s/%s\n", m_screenshotDir.c_str(), buffer);
 		m_vid.TakeScreenshot(fmt("%s/%s", m_screenshotDir.c_str(), buffer));
-		if(theme.cameraSound != NULL)
-			theme.cameraSound->Play(255);
+		_shortcutClick();
 	}
 
 	if(show_mem)
@@ -2832,8 +2857,9 @@ static bool nameInList(const char *name, const vector<string> &list)
 }
 
 /* true if a visible source=plugin button of the current source menu has token in its magic list
-   ("vc": VC titles of consoles without a plugin, "channels": channels that are not games) */
-bool CMenu::_sourceBtnHasMagic(const char *token)
+   ("vc": VC titles of consoles without a plugin, "channels": channels that are not games), or with
+   prefix set a magic that starts with token */
+bool CMenu::_sourceBtnHasMagic(const char *token, bool prefix)
 {
 	if(!m_use_source)
 		return false;
@@ -2844,7 +2870,7 @@ bool CMenu::_sourceBtnHasMagic(const char *token)
 			continue;
 		vector<string> magics = stringToVector(m_source.getString(domain, "magic", ""), ',');
 		for(vector<string>::iterator itr = magics.begin(); itr != magics.end(); ++itr)
-			if(*itr == token)
+			if(prefix ? strncasecmp(itr->c_str(), token, strlen(token)) == 0 : *itr == token)
 				return true;
 	}
 	return false;
@@ -2855,14 +2881,17 @@ bool CMenu::_sourceBtnHasMagic(const char *token)
    - Virtual Console titles: with the plugin (emulator) games of their console when a plugin for
      it is installed, else with the source button that has "vc" in its magic list, if any, else
      with the channels. [CHANNELS] vc_with_plugins=no keeps them all with the channels.
-   - other channels (Mii, Photo, News, Homebrew Channel...): with the source button that has
-     "channels" in its magic list, if any, else with the channels.
+   - the Homebrew Channel: with the homebrew apps, i.e. the source button that has a homebrew
+     plugin's magic (HBRx) in its magic list, if any; else as the other channels.
+   - other channels (Mii, Photo, News...): with the source button that has "channels" in its
+     magic list, if any, else with the channels.
    [CHANNELS] hidden_titles lists IDs (or ID beginnings, e.g. HAB for any Wii Shop Channel) that
    are never listed.
    vcPlatforms == NULL: the channels list.
    vcPlatforms != NULL: a plugin view: the VC titles of those platforms, those of consoles without a
-   plugin if otherVC is set, and the other channels if software is set. */
-bool CMenu::_loadChannelList(const vector<string> *vcPlatforms, bool otherVC, bool software)
+   plugin if otherVC is set, the other channels if software is set and the Homebrew Channel if hbc
+   is set (a homebrew plugin is listed). */
+bool CMenu::_loadChannelList(const vector<string> *vcPlatforms, bool otherVC, bool software, bool hbc)
 {
 	u8 chantypes = m_cfg.getUInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
 	if(chantypes < CHANNELS_REAL || chantypes > CHANNELS_BOTH)
@@ -2877,6 +2906,8 @@ bool CMenu::_loadChannelList(const vector<string> *vcPlatforms, bool otherVC, bo
 	filter.otherVC = otherVC && filter.otherVcBtn;
 	filter.softwareBtn = _sourceBtnHasMagic(SOFTWARE_CHANNELS_MAGIC);
 	filter.software = software && filter.softwareBtn;
+	filter.hbcBtn = _sourceBtnHasMagic(HOMEBREW_MAGIC_PREFIX, true);
+	filter.hbc = hbc && filter.hbcBtn;
 	filter.hidden = stringToVector(m_cfg.getString(CHANNEL_DOMAIN, "hidden_titles", ""), ',');
 	/* never listed: the Photo Channel (1.0 HAAA, 1.1 HAYA) and WiiFlow's own forwarder channels */
 	filter.hidden.push_back("HAA");
@@ -2947,7 +2978,9 @@ void CMenu::_addChannels(const ChannelFilter &filter)
 		bool game = !hbc && vcPlatform == NULL && (tmp_itr->id[0] == 'W' || _vcPlatform(&(*tmp_itr)) != NULL
 			|| tmp_itr->settings[0] == GAME_CHANNELS_TYPE);
 		bool add;
-		if(vcPlatform != NULL)
+		if(hbc && filter.hbcBtn)// with the homebrew apps
+			add = filter.enabled != NULL && filter.hbc;
+		else if(vcPlatform != NULL)
 		{
 			bool hasPlugin = nameInList(vcPlatform, filter.installed);
 			if(filter.enabled == NULL)// channels list
@@ -2969,6 +3002,7 @@ bool CMenu::_loadPluginList()
 	bool updateCache = m_cfg.getBool(PLUGIN_DOMAIN, "update_cache");
 	gprintf("Adding plugins list\n");
 	bool channels_done = false;
+	bool homebrewListed = false;// a homebrew plugin is: the Homebrew Channel goes with it
 	vector<string> vcPlatforms;// platforms of the enabled plugins, to list their VC titles with them
 	for(u8 i = 0; m_plugin.PluginExist(i); ++i)
 	{
@@ -2989,6 +3023,7 @@ bool CMenu::_loadPluginList()
 		{
 			if(strncasecmp(m_plugin.PluginMagicWord, HB_PMAGIC, 6) == 0)//HBRW
 			{
+				homebrewListed = true;
 				if(updateCache)
 					m_cfg.setBool(HOMEBREW_DOMAIN, "update_cache", true);
 				size_t firstApp = m_gameList.size();
@@ -3083,11 +3118,11 @@ bool CMenu::_loadPluginList()
 	}
 	bool otherVC = m_cfg.getBool(PLUGIN_DOMAIN, "other_vc", false);
 	bool software = m_cfg.getBool(PLUGIN_DOMAIN, "software_channels", false);
-	if(((!vcPlatforms.empty() || otherVC) && m_cfg.getBool(CHANNEL_DOMAIN, "vc_with_plugins", true)) || software)
+	if(((!vcPlatforms.empty() || otherVC) && m_cfg.getBool(CHANNEL_DOMAIN, "vc_with_plugins", true)) || software || homebrewListed)
 	{
 		if(updateCache && !channels_done)
 			m_cfg.setBool(CHANNEL_DOMAIN, "update_cache", true);
-		_loadChannelList(&vcPlatforms, otherVC, software);
+		_loadChannelList(&vcPlatforms, otherVC, software, homebrewListed);
 	}
 	m_cfg.remove(PLUGIN_DOMAIN, "update_cache");
 	return true;

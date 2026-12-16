@@ -43,6 +43,7 @@ bool CMenu::_code(char code[4], bool erase)
 		_mainLoopCommon();
 		if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideCode();
 			if(_homeFromMenu())
 				break;
@@ -53,7 +54,10 @@ bool CMenu::_code(char code[4], bool erase)
 		else if(ShowPointer())//wpad ir any or controller left stick to show pointer
 		{
 			if(BTN_B_PRESSED)
-				break;
+				{
+					_shortcutClick();
+					break;
+				}
 			else if(BTN_UP_PRESSED)
 				m_btnMgr.up();
 			else if(BTN_DOWN_PRESSED)

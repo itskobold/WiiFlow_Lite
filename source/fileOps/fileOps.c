@@ -406,17 +406,59 @@ u8 *fsop_ReadFile(const char *path, u32 *size)
 	return mem;
 }
 
+/* Writes a whole file: to path.tmp first, read back and compared, then put in place of the old
+   file. It used to write path directly and not check: on a full card that left a cut-off file
+   (a cached banner, say) that was then loaded as if it were whole. Now a failed write leaves the
+   old file as it was and returns false. */
 bool fsop_WriteFile(const char *path, const void *mem, const u32 size)
 {
 	if(mem == NULL || size == 0)
 		return false;
 
-	FILE *f = fopen(path, "wb");
+	char tmp[MAX_FAT_PATH + 8];
+	if(snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
+		return false;
+	FILE *f = fopen(tmp, "wb");
 	if(f == NULL)
 		return false;
 	//gprintf("Writing file: %s\n", path);
-	fwrite(mem, size, 1, f);
-	fclose(f);
+	bool ok = fwrite(mem, size, 1, f) == 1;
+	ok = (fclose(f) == 0) && ok;
+	if(ok)
+	{
+		/* read it back in pieces: what is on the card must be what was meant */
+		ok = false;
+		u8 *check = (u8*)MEM2_alloc(64 * 1024);
+		f = fopen(tmp, "rb");
+		if(check != NULL && f != NULL)
+		{
+			u32 done = 0;
+			while(done < size)
+			{
+				u32 n = size - done < 64 * 1024 ? size - done : 64 * 1024;
+				if(fread(check, 1, n, f) != n || memcmp(check, (const u8*)mem + done, n) != 0)
+					break;
+				done += n;
+			}
+			ok = done == size && fgetc(f) == EOF;
+		}
+		if(f != NULL)
+			fclose(f);
+		if(check != NULL)
+			MEM2_free(check);
+	}
+	if(!ok)
+	{
+		remove(tmp);
+		gprintf("Write failed: %s\n", path);
+		return false;
+	}
+	remove(path);
+	if(rename(tmp, path) != 0)
+	{
+		gprintf("Write failed: %s is left as %s\n", path, tmp);// keep it: the old file is gone
+		return false;
+	}
 	return true;
 }
 

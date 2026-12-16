@@ -21,7 +21,7 @@ u32 MALLOC_MEM2 = 0;
 
 // size = 6,405,888
 u8 *MEM1_lo_start = (u8*)0x80004000;// 2,147,500,032
-u8 *MEM1_lo_end = (u8*)0x805fff00;// just below .init (0x80600000, Makefile.main)
+u8 *MEM1_lo_end = (u8*)0x805dff00;// just below .init (0x805E0000, Makefile.main)
 u8 *MEM1_lo_list = (u8*)0x90080800;// list start = 2,416,445,440
 
 // size = 4,194,048

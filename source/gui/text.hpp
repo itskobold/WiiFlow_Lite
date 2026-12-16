@@ -50,8 +50,10 @@ public:
 	void tick(void);
 	void draw(void);
 	int getTotalHeight();
+	float getWidth(void) const { return m_width; }// the widest line, as laid out by setFrame
 private:
 	vector<CLine> m_lines;
+	float m_width;
 	SFont m_font;
 	CColor m_color;
 	u32 firstLine;

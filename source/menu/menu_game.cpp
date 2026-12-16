@@ -205,12 +205,7 @@ bool CMenu::_startVideo()
 void CMenu::_game(bool launch)
 {
 	m_banner_loaded = false;
-	bool coverFlipped = false;
-	int cf_version = 1;
-	string domain;
-	string key;
-	Vector3D v;
-	Vector3D savedv;
+	bool coverFlipped = false;// the cover's back is shown
 	
 	dir_discHdr *hdr = (dir_discHdr*)MEM2_alloc(sizeof(dir_discHdr));
 	memcpy(hdr, CoverFlow.getHdr(), sizeof(dir_discHdr));
@@ -260,33 +255,20 @@ void CMenu::_game(bool launch)
 			startGameSound = 1;
 			_playGameSound();
 		}
-		/* move and zoom flipped cover */
-		if(coverFlipped)
+		/* the cover's back is shown: any button turns it to the front again, and does nothing
+		   else, but left/right: they also move to the next game, as they do with the front shown
+		   (below, now that the cover isn't flipped) */
+		if(coverFlipped && _anyBtnPressed())
 		{
-			float step = 0.05f;
-			if(BTN_PLUS_PRESSED || BTN_MINUS_PRESSED)
-			{
-				if(BTN_MINUS_PRESSED)
-					step = -step;
-				v.z = min(max(-15.f, v.z + step), 15.f);
-			}
-			else if(BTN_LEFT_PRESSED || BTN_RIGHT_PRESSED)
-			{
-				if(BTN_RIGHT_PRESSED)
-					step = -step;
-				v.x = min(max(-15.f, v.x + step), 15.f);
-			}
-			else if(BTN_UP_PRESSED || BTN_DOWN_PRESSED)
-			{
-				if(BTN_UP_PRESSED)
-					step = -step;
-				v.y = min(max(-15.f, v.y + step), 15.f);
-			}
-			CoverFlow.setCoverFlipPos(v);
+			_shortcutClick();
+			CoverFlow.flip(true, false);
+			coverFlipped = false;
+			m_banner.SetShowBanner(true);
 		}
 		/* Home menu on top of the game menu */
-		if(BTN_HOME_PRESSED)
+		else if(BTN_HOME_PRESSED)
 		{
+			_shortcutClick();
 			_hideGame();
 			m_banner.SetShowBanner(false);
 			m_gameSelected = false;
@@ -301,25 +283,17 @@ void CMenu::_game(bool launch)
 			if(!coverFlipped)
 				m_banner.SetShowBanner(true);
 		}
+		/* exit game selected menu */
 		else if(BTN_B_PRESSED)
 		{
-			/* de flip cover */
-			if(coverFlipped)
-			{
-				CoverFlow.flip();
-				coverFlipped = false;
-				m_banner.SetShowBanner(true);
-			}
-			/* exit game selected menu */
-			else
-			{
-				_cleanupBanner();
-				break;
-			}
+			_shortcutClick();
+			_cleanupBanner();
+			break;
 		}
 		/* display game info screen */
 		else if(BTN_PLUS_PRESSED && hdr->type != TYPE_HOMEBREW && hdr->type != TYPE_SOURCE && !coverFlipped && !m_video_playing)
 		{
+			_shortcutClick();
 			_hideGame();
 			m_banner.SetShowBanner(false);
 			m_gameSelected = false;
@@ -333,6 +307,7 @@ void CMenu::_game(bool launch)
 		/* play or stop a trailer video */
 		else if(BTN_MINUS_PRESSED && !coverFlipped)
 		{
+			_shortcutClick();
 			if(m_video_playing)
 			{
 				m_video_playing = false;
@@ -348,6 +323,7 @@ void CMenu::_game(bool launch)
 		/* switch coverflow layout */
 		else if((BTN_1_PRESSED || BTN_2_PRESSED) && !CFLocked && !coverFlipped && !m_video_playing)
 		{
+			_shortcutClick();
 			u32 curPos = CoverFlow._currentPos();
 			s8 direction = BTN_1_PRESSED ? 1 : -1;
 			int cfVersion = loopNum((_getCFVersion() - 1) + direction, m_numCFVersions) + 1;
@@ -495,20 +471,16 @@ void CMenu::_game(bool launch)
 			}
 			else if(!coverFlipped)
 			{
-				/* flip cover if mouse over */
+				/* A on the cover: show its back */
 				for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 				{
 					if(CoverFlow.mouseOver(m_cursor[chan].x(), m_cursor[chan].y()))
 					{
-						cf_version = _getCFVersion();
-						domain = fmt("%s_%i_S", cf_domain, cf_version);
-						key = "flip_pos";
-						if(!m_vid.wide())
-							key += "_4_3";
-						v = m_coverflow.getVector3D(domain, key);
+						_shortcutClick();
 						coverFlipped = true;
-						CoverFlow.flip();
+						CoverFlow.flip(true, true);
 						m_banner.SetShowBanner(false);
+						break;
 					}
 				}
 			}
@@ -661,11 +633,7 @@ void CMenu::_game(bool launch)
 		}
 	}
 	if(coverFlipped)
-	{
-		m_coverflow.setVector3D(domain, key, savedv);
-		_loadCFLayout(cf_version, true);// true?
-		CoverFlow.applySettings();
-	}
+		CoverFlow.flip(true, false);
 	m_snapshot_loaded = false;
 	TexData emptyTex;
 	m_btnMgr.setTexture(m_gameLblSnap, emptyTex);

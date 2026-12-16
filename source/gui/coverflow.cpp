@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <new>
 #include <zlib.h>
+#include <errno.h>
 #include <cwctype>
 #include <sys/stat.h>
 #include "coverflow.hpp"
@@ -74,7 +75,8 @@ CCoverFlow::CItem::CItem(dir_discHdr *itemHdr, int playcount, unsigned int lastP
 	playcount(playcount),
 	lastPlayed(lastPlayed),
 	boxTexture(false),
-	state(STATE_Loading)
+	state(STATE_Loading),
+	fade(0)
 {
 
 }
@@ -176,7 +178,9 @@ CCoverFlow::CCoverFlow(void)
 	m_mirrorAlpha = 0.2f;
 	m_txtMirrorAlpha = 0.2f;
 	m_delay = 0;
-	m_minDelay = 5;
+	/* frames per cover while scrolling: half the speed it was (5), so the covers' textures can
+	   come off the SD card in time */
+	m_minDelay = 10;
 	m_jump = 0;
 	m_mutex = 0;
 	m_dvdskin_loaded = false;
@@ -238,13 +242,14 @@ bool CCoverFlow::init(const u8 *font, const u32 font_size, bool vid_50hz)
 	// Load font
 	m_font.fromBuffer(font, font_size, TITLEFONT);
 	m_fontColor = CColor(0xFFFFFFFF);
+	m_titleAreaX = m_titleAreaY = m_titleAreaW = m_titleAreaH = 0.f;
 
 	if(vid_50hz)
 	{
 		gprintf("WiiFlow is in 50hz mode\n");
 		m_normal_speed = 0.12f;
 		m_selected_speed = 0.084f;
-		m_minDelay = 4;
+		m_minDelay = 8;
 	}
 
 	if (CONF_GetAspectRatio() == CONF_ASPECT_16_9)
@@ -318,6 +323,27 @@ void CCoverFlow::setTextures(const string &loadingPic, const string &loadingPicF
 	m_pngLoadCoverFlat = loadingPicFlat;
 	m_pngNoCover = noCoverPic;
 	m_pngNoCoverFlat = noCoverPicFlat;
+}
+
+void CCoverFlow::setTitleArea(int x, int y, int width, int height)
+{
+	LockMutex lock(m_mutex);
+	bool on = width > 0 && height > 0;
+	m_titleAreaX = (float)x;
+	m_titleAreaY = (float)y;
+	m_titleAreaW = on ? (float)width : 0.f;
+	m_titleAreaH = on ? (float)height : 0.f;
+	if (m_covers != NULL)
+		_updateAllTargets(true);// the titles' layout
+}
+
+/* lays out a cover's title: in the title area, always one centred line */
+void CCoverFlow::_titleFrame(CCover &cvr, float width, u16 style, bool ignoreNewlines, bool instant)
+{
+	if (m_titleAreaW > 0.f)
+		cvr.title.setFrame(100000.f, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, true, true);
+	else
+		cvr.title.setFrame(width, style, ignoreNewlines, instant);
 }
 
 void CCoverFlow::setFont(const SFont &font, const CColor &color)
@@ -687,11 +713,10 @@ void CCoverFlow::shutdown(void)
 	TexHandle.Cleanup(m_dvdSkin_Clear);
 	clear();
 
-	if(m_flipSound != NULL)
-		delete m_flipSound;
+	/* the sounds belong to the menu's sound set */
 	m_flipSound = NULL;
-	if(m_cancelSound != NULL)
-		delete m_cancelSound;
+	m_hoverSound = NULL;
+	m_selectSound = NULL;
 	m_cancelSound = NULL;
 	LWP_MutexDestroy(m_mutex);
 }
@@ -1007,13 +1032,18 @@ void CCoverFlow::drawText(bool withRectangle)
 {
 	LockMutex lock(m_mutex);
 	Vector3D up(0.f, 1.f, 0.f);
-	Vector3D dir(m_cameraAim);
-	Vector3D pos(m_cameraPos);
+	Vector3D dir(m_loNormal.cameraAim);	// titles use the normal camera so they stay put when a game is selected
+	Vector3D pos(m_loNormal.camera);
 
 	if (m_covers == NULL) return;
 	if (m_fontColor.a == 0) return;
+	if (m_titleAreaW > 0.f)
+	{
+		_drawTitles2D();
+		return;
+	}
 
-	pos += _cameraMoves();
+	pos += _cameraMoves(m_loNormal);
 	// Camera
 	GX_LoadProjectionMtx(m_projMtx, GX_PERSPECTIVE);
 	guLookAt(m_viewMtx, &pos, &up, &dir);
@@ -1027,6 +1057,71 @@ void CCoverFlow::drawText(bool withRectangle)
 		_drawTitle(loopNum((i & 1) != 0 ? m_range / 2 - (i + 1) / 2 : m_range / 2 + i / 2, m_range), true, withRectangle);
 		_drawTitle(loopNum((i & 1) != 0 ? m_range / 2 - (i + 1) / 2 : m_range / 2 + i / 2, m_range), false, withRectangle);
 	}
+}
+
+/* The title in the theme's title area ([_COVERFLOW] title_area_*: the header bar): drawn flat on
+   the screen, so it never moves with the camera or the selected layout, in one line. Its size is
+   the size the layout's 3D title had (the normal layout's centre title position, seen by its
+   camera), made smaller to fit the area when the title is too long. Called in 2D projection. */
+void CCoverFlow::_drawTitles2D(void)
+{
+	if (m_hideCover || m_font.font == NULL) return;
+
+	/* screen pixels (640x480) per font pixel, from the 3D layout: 0.005 units per font pixel */
+	Mtx view;
+	Vector3D up(0.f, 1.f, 0.f);
+	Vector3D camPos(m_loNormal.camera);
+	Vector3D camAim(m_loNormal.cameraAim);
+	guLookAt(view, &camPos, &up, &camAim);
+	guVector txt = m_loNormal.txtCenterPos, eye;
+	guVecMultiply(view, &txt, &eye);
+	float sx = 0.6f, sy = 0.6f;
+	if (eye.z < -0.01f)
+	{
+		sx = 0.005f * m_projMtx[0][0] / -eye.z * 320.f;
+		sy = 0.005f * m_projMtx[1][1] / -eye.z * 240.f;
+	}
+
+	GX_SetNumChans(1);
+	GX_SetCullMode(GX_CULL_NONE);
+	GX_SetZMode(GX_DISABLE, GX_LEQUAL, GX_FALSE);
+	GX_ClearVtxDesc();
+	GX_SetNumTevStages(1);
+	GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+	GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+	GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+	GX_SetNumTexGens(1);
+	GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+	GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+	GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+
+	float lineH = (float)std::max(m_font.lineSpacing, m_font.fSize);
+	for (u32 i = 0; i < m_range; ++i)
+	{
+		if (m_covers[i].txtColor == 0)
+			continue;
+		CColor color(m_fontColor);
+		color.a = (u8)(((u32)m_fontColor.a * m_covers[i].txtColor) / 0xFF);
+		float w = m_covers[i].title.getWidth();
+		float s = 1.f;
+		if (w * sx > m_titleAreaW)
+			s = m_titleAreaW / (w * sx);
+		if (lineH * sy * s > m_titleAreaH)
+			s = m_titleAreaH / (lineH * sy);
+		Mtx modelViewMtx;
+		guMtxIdentity(modelViewMtx);
+		guMtxTransApply(modelViewMtx, modelViewMtx, m_titleAreaX + m_titleAreaW * 0.5f, m_titleAreaY + m_titleAreaH * 0.5f, 0.f);
+		GX_LoadPosMtxImm(modelViewMtx, GX_PNMTX0);
+		m_font.font->reset();
+		m_font.font->setXScale(sx * s);
+		m_font.font->setYScale(sy * s);
+		m_covers[i].title.setColor(color);
+		m_covers[i].title.draw();
+	}
+	m_font.font->reset();
 }
 
 void CCoverFlow::hideCover(void)
@@ -1141,9 +1236,8 @@ void CCoverFlow::_draw(DrawMode dm, bool mirror, bool blend)
 	}
 }
 
-Vector3D CCoverFlow::_cameraMoves(void)
+Vector3D CCoverFlow::_cameraMoves(const SLayout &lo)
 {
-	SLayout &lo = m_selected ? m_loSelected : m_loNormal;
 	float tick = (float)m_tickCount * 0.005f;
 	return Vector3D(cos(tick * lo.cameraOscSpeed.x) * lo.cameraOscAmp.x,
 		cos(tick * lo.cameraOscSpeed.y) * lo.cameraOscAmp.y,
@@ -1209,7 +1303,7 @@ void CCoverFlow::_drawTitle(int i, bool mirror, bool rectangle)
 		guMtxTransApply(modelMtx, modelMtx, m_covers[i].txtPos.x, mirror ? -m_covers[i].txtPos.y : m_covers[i].txtPos.y, m_covers[i].txtPos.z);
 		guMtxConcat(m_viewMtx, modelMtx, modelViewMtx);
 		GX_LoadPosMtxImm(modelViewMtx, GX_PNMTX0);
-		const SLayout &lo = m_selected ? m_loSelected : m_loNormal;
+		const SLayout &lo = m_loNormal;	// titles keep the normal layout when a game is selected
 		u16 s = (u32)i == m_range / 2 ? lo.txtCenterStyle : lo.txtSideStyle;
 		float x;
 		float y;
@@ -1273,6 +1367,8 @@ void CCoverFlow::_drawCover(int i, bool mirror, CCoverFlow::DrawMode dm)
 	Vector3D oscP;
 
 	if (m_hideCover)
+		return;
+	if (m_items[m_covers[i].index].fade == 0)// still loading
 		return;
 	if (m_covers[i].color.a == 0 || (dm == CCoverFlow::CFDR_SHADOW && m_covers[i].shadowColor.a == 0))
 		return;
@@ -1366,6 +1462,7 @@ void CCoverFlow::_drawCoverFlat(int i, bool mirror, CCoverFlow::DrawMode dm)
 			CColor color(m_covers[i].color);
 			if (mirror)
 				color.a = (u8)((float)color.a * m_mirrorAlpha);
+			color.a = _fadeAlpha(color.a, i);
 			GX_SetTevKColor(GX_KCOLOR0, color);
 			break;
 		}
@@ -1377,6 +1474,7 @@ void CCoverFlow::_drawCoverFlat(int i, bool mirror, CCoverFlow::DrawMode dm)
 			CColor color(m_covers[i].shadowColor);
 			if (mirror)
 				color.a = (u8)((float)color.a * m_mirrorAlpha);
+			color.a = _fadeAlpha(color.a, i);
 			GX_SetTevKColor(GX_KCOLOR0, color);
 			break;
 		}
@@ -1441,6 +1539,7 @@ void CCoverFlow::_drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm)
 			color = m_covers[i].color;
 			if (mirror)
 				color.a = (u8)((float)color.a * m_mirrorAlpha);
+			color.a = _fadeAlpha(color.a, i);
 			GX_SetTevKColor(GX_KCOLOR0, color);
 			break;
 		case CCoverFlow::CFDR_STENCIL:
@@ -1450,6 +1549,7 @@ void CCoverFlow::_drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm)
 			color = m_covers[i].shadowColor;
 			if (mirror)
 				color.a = (u8)((float)color.a * m_mirrorAlpha);
+			color.a = _fadeAlpha(color.a, i);
 			GX_SetTevKColor(GX_KCOLOR0, color);
 			break;
 	}
@@ -1792,11 +1892,11 @@ void CCoverFlow::_updateTarget(int i, bool instant)
 			cvr.targetColor = CColor::interpolate(lo.endColor, lo.begColor, a);
 			cvr.targetShadowColor = CColor::interpolate(lo.shadowColorEnd, lo.shadowColorBeg, a);
 		}
-		cvr.txtTargetAngle = lo.txtLeftAngle;
-		cvr.txtTargetPos = lo.txtLeftPos;
+		cvr.txtTargetAngle = m_loNormal.txtLeftAngle;
+		cvr.txtTargetPos = m_loNormal.txtLeftPos;
 		cvr.txtTargetColor = 0;
 		cvr.txtColor = 0;//instant fade out if was displayed
-		cvr.title.setFrame(lo.txtSideWidth, lo.txtSideStyle, false, instant);
+		_titleFrame(cvr, m_loNormal.txtSideWidth, m_loNormal.txtSideStyle, false, instant);
 	}
 	// Right covers
 	else if (x > hcenter)
@@ -1816,11 +1916,11 @@ void CCoverFlow::_updateTarget(int i, bool instant)
 			cvr.targetColor = CColor::interpolate(lo.endColor, lo.begColor, a);
 			cvr.targetShadowColor = CColor::interpolate(lo.shadowColorEnd, lo.shadowColorBeg, a);
 		}
-		cvr.txtTargetAngle = lo.txtRightAngle;
-		cvr.txtTargetPos = lo.txtRightPos;
+		cvr.txtTargetAngle = m_loNormal.txtRightAngle;
+		cvr.txtTargetPos = m_loNormal.txtRightPos;
 		cvr.txtTargetColor = 0;
 		cvr.txtColor = 0;//instant fade out if was displayed
-		cvr.title.setFrame(lo.txtSideWidth, lo.txtSideStyle, false, instant);
+		_titleFrame(cvr, m_loNormal.txtSideWidth, m_loNormal.txtSideStyle, false, instant);
 	}
 	// New center cover
 	else if (y == vcenter)
@@ -1831,9 +1931,9 @@ void CCoverFlow::_updateTarget(int i, bool instant)
 		cvr.targetPos = lo.centerPos;
 		cvr.targetScale = lo.centerScale;
 		cvr.txtTargetColor = 0xFF;
-		cvr.txtTargetAngle = lo.txtCenterAngle;
-		cvr.txtTargetPos = lo.txtCenterPos;
-		cvr.title.setFrame(lo.txtCenterWidth, lo.txtCenterStyle, false, true);
+		cvr.txtTargetAngle = m_loNormal.txtCenterAngle;
+		cvr.txtTargetPos = m_loNormal.txtCenterPos;
+		_titleFrame(cvr, m_loNormal.txtCenterWidth, m_loNormal.txtCenterStyle, false, true);
 	}
 	else // Center of a row
 	{
@@ -1846,15 +1946,15 @@ void CCoverFlow::_updateTarget(int i, bool instant)
 		cvr.txtColor = 0;//instant fade out if was displayed
 		if (y < vcenter)
 		{
-			cvr.txtTargetAngle = lo.txtLeftAngle;
-			cvr.txtTargetPos = lo.txtLeftPos;
+			cvr.txtTargetAngle = m_loNormal.txtLeftAngle;
+			cvr.txtTargetPos = m_loNormal.txtLeftPos;
 		}
 		else // (y > vcenter)
 		{
-			cvr.txtTargetAngle = lo.txtRightAngle;
-			cvr.txtTargetPos = lo.txtRightPos;
+			cvr.txtTargetAngle = m_loNormal.txtRightAngle;
+			cvr.txtTargetPos = m_loNormal.txtRightPos;
 		}
-		cvr.title.setFrame(lo.txtSideWidth, lo.txtSideStyle, false, instant);
+		_titleFrame(cvr, m_loNormal.txtSideWidth, m_loNormal.txtSideStyle, false, instant);
 	}
 	// Top row
 	if (y < vcenter)
@@ -2653,6 +2753,12 @@ void CCoverFlow::_coverTick(int i)
 	int colorDist = (int)m_covers[i].txtTargetColor - (int)m_covers[i].txtColor;
 	m_covers[i].txtColor += abs(colorDist) >= 8 ? (u8)(colorDist / 8) : (u8)colorDist;
 	m_covers[i].title.tick();
+	/* a cover shows only once its texture (or the no-cover art) is fully loaded, fading in */
+	CItem &item = m_items[m_covers[i].index];
+	if (item.state == STATE_Loading)
+		item.fade = 0;
+	else if (item.fade < 0xFF)
+		item.fade = item.fade > 0xFF - 0x20 ? 0xFF : item.fade + 0x20;
 }
 
 void CCoverFlow::_unselect(void)
@@ -2673,7 +2779,7 @@ void CCoverFlow::_unselect(void)
 
 void CCoverFlow::_jump(void)
 {
-	int step, delay = 2;
+	int step, delay = 4;// a page or letter jump: half the speed it was (2)
 
 	if (m_rows >= 3)
 		step = (u32)abs(m_jump) <= (m_rows - 2) / 2 ? 1 : m_rows - 2;
@@ -2751,6 +2857,89 @@ public:
 	}
 };
 
+/* After the texture a cache file made since 2026-12-16 holds this: CRCs of the whole texture
+   and of the part a low quality load reads (its end), so a load can tell its data is the data
+   that was written. Earlier files have none and are checked by their size only. WiiFlow builds
+   without it read the texture by its size and ignore what follows. */
+struct SWFCTrailer
+{
+	u32 magic;// WFC_TRAILER_MAGIC
+	u32 crcFull;
+	u32 crcLQ;
+};
+static const u32 WFC_TRAILER_MAGIC = 0x5746434B;// "WFCK"
+
+/* the length of the end of a texture that a low quality load reads */
+static u32 wfcLQLength(const TexData &full)
+{
+	TexData lq;
+	lq.format = full.format;
+	lq.width = full.width;
+	lq.height = full.height;
+	lq.maxLOD = full.maxLOD;
+	while(lq.width > 512 && lq.height > 512 && lq.maxLOD > 0)// as _calcTexLQLOD
+	{
+		--lq.maxLOD;
+		lq.width >>= 1;
+		lq.height >>= 1;
+	}
+	return fixGX_GetTexBufferSize(lq.width, lq.height, lq.format, lq.maxLOD > 0 ? GX_TRUE : GX_FALSE, lq.maxLOD);
+}
+
+/* Writes a cache file: to a temporary file first, read back and checked, then put in place of
+   the old one. A write that fails (the card full, say) leaves the old file as it was. */
+static bool wfcWrite(const char *wfcPath, const SWFCHeader &header, const TexData &tex, u32 bufSize)
+{
+	SWFCTrailer trailer;
+	trailer.magic = WFC_TRAILER_MAGIC;
+	trailer.crcFull = crc32(0, tex.data, bufSize);
+	const u32 lqLen = std::min(wfcLQLength(tex), bufSize);
+	trailer.crcLQ = crc32(0, tex.data + (bufSize - lqLen), lqLen);
+
+	char tmpPath[MAX_FAT_PATH + 32];
+	snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", wfcPath);
+	FILE *file = fopen(tmpPath, "wb");
+	if(file == NULL)
+		return false;
+	bool ok = fwrite(&header, 1, sizeof(header), file) == sizeof(header)
+		&& fwrite(tex.data, 1, bufSize, file) == bufSize
+		&& fwrite(&trailer, 1, sizeof(trailer), file) == sizeof(trailer);
+	ok = (fclose(file) == 0) && ok;
+	if(ok)
+	{
+		/* read it back: what is on the card must be what was meant */
+		ok = false;
+		u8 *check = (u8*)MEM2_alloc(bufSize);
+		file = fopen(tmpPath, "rb");
+		if(check != NULL && file != NULL)
+		{
+			SWFCHeader back;
+			SWFCTrailer backTrailer;
+			ok = fread(&back, 1, sizeof(back), file) == sizeof(back)
+				&& memcmp(&back, &header, sizeof(back)) == 0
+				&& fread(check, 1, bufSize, file) == bufSize
+				&& fread(&backTrailer, 1, sizeof(backTrailer), file) == sizeof(backTrailer)
+				&& memcmp(&backTrailer, &trailer, sizeof(trailer)) == 0
+				&& crc32(0, check, bufSize) == trailer.crcFull;
+		}
+		if(file != NULL)
+			fclose(file);
+		if(check != NULL)
+			MEM2_free(check);
+	}
+	if(ok)
+	{
+		remove(wfcPath);
+		ok = rename(tmpPath, wfcPath) == 0;
+	}
+	if(!ok)
+	{
+		remove(tmpPath);
+		gprintf("Cover cache not written: %s\n", wfcPath);
+	}
+	return ok;
+}
+
 bool CCoverFlow::cacheCoverFile(const char *wfcPath, const char *coverPath, bool full)
 {
 	TexData tex;
@@ -2765,19 +2954,11 @@ bool CCoverFlow::cacheCoverFile(const char *wfcPath, const char *coverPath, bool
 	m_renderingTex = NULL;
 	tex.thread = false;
 	u32 bufSize = fixGX_GetTexBufferSize(tex.width, tex.height, tex.format, tex.maxLOD > 0 ? GX_TRUE : GX_FALSE, tex.maxLOD);
+	bool ok = false;
 	if(tex.data != NULL)
-	{
-		FILE *file = fopen(wfcPath, "wb");
-		if(file != NULL)
-		{
-			SWFCHeader header(tex, full, false);
-			fwrite(&header, 1, sizeof(header), file);
-			fwrite(tex.data, 1, bufSize, file);
-			fclose(file);
-		}
-	}
+		ok = wfcWrite(wfcPath, SWFCHeader(tex, full, false), tex, bufSize);
 	TexHandle.Cleanup(tex);
-	return true;
+	return ok;
 }
 
 bool CCoverFlow::cacheCoverBuffer(const char *wfcPath, const u8 *png, bool full)
@@ -2788,19 +2969,11 @@ bool CCoverFlow::cacheCoverBuffer(const char *wfcPath, const u8 *png, bool full)
 		return false;
 
 	u32 bufSize = fixGX_GetTexBufferSize(tex.width, tex.height, tex.format, tex.maxLOD > 0 ? GX_TRUE : GX_FALSE, tex.maxLOD);
+	bool ok = false;
 	if(tex.data != NULL)
-	{
-		FILE *file = fopen(wfcPath, "wb");
-		if(file != NULL)
-		{
-			SWFCHeader header(tex, full, false);
-			fwrite(&header, 1, sizeof(header), file);
-			fwrite(tex.data, 1, bufSize, file);
-			fclose(file);
-		}
-	}
+		ok = wfcWrite(wfcPath, SWFCHeader(tex, full, false), tex, bufSize);
 	TexHandle.Cleanup(tex);
-	return true;
+	return ok;
 }
 
 bool CCoverFlow::fullCoverCached(const char *wfcPath)
@@ -2954,22 +3127,27 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 		
 		/* load wfc file */
 		FILE *fp;
+		errno = 0;
 		fp = fopen(full_path, "rb");
-		free(full_path);
+		/* not there, or the card failed to answer (then it is tried again later) */
+		const bool openFailed = fp == NULL && errno != ENOENT && errno != ENOTDIR;
 
 		if(fp != NULL)//if wfc chache file is found
 		{
 			bool success = false;
+			bool readFailed = false;
 			if(fseek(fp, 0, SEEK_END) != 0)
 			{
 				fclose(fp);
-				return CL_ERROR;
+				free(full_path);
+				return CL_READFAIL;
 			}
 			u32 fileSize = ftell(fp);
 			if(fseek(fp, 0, SEEK_SET) != 0)
 			{
 				fclose(fp);
-				return CL_ERROR;
+				free(full_path);
+				return CL_READFAIL;
 			}
 			
 			SWFCHeader header;
@@ -2978,7 +3156,8 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 				if(fread(&header, 1, sizeof(header), fp) != sizeof(header))
 				{
 					fclose(fp);
-					return CL_ERROR;
+					free(full_path);
+					return CL_READFAIL;
 				}
 				DCFlushRange(&header, sizeof(header));
 				//make sure wfc cache file matches what we want
@@ -2998,14 +3177,38 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 						CCoverFlow::_calcTexLQLOD(tex);
 					u32 texLen = fixGX_GetTexBufferSize(tex.width, tex.height, tex.format, tex.maxLOD > 0 ? GX_TRUE : GX_FALSE, tex.maxLOD);
 
-					tex.data = (u8*)MEM2_alloc(texLen);
-					if(tex.data == NULL)
+					/* a file made since the trailer was added says what its data must be */
+					SWFCTrailer trailer;
+					memset(&trailer, 0, sizeof(trailer));
+					const bool hasTrailer = fileSize >= sizeof(header) + bufSize + sizeof(trailer)
+						&& fseek(fp, sizeof(header) + bufSize, SEEK_SET) == 0
+						&& fread(&trailer, 1, sizeof(trailer), fp) == sizeof(trailer)
+						&& trailer.magic == WFC_TRAILER_MAGIC;
+					tex.data = fileSize < sizeof(header) + bufSize ? NULL : (u8*)MEM2_alloc(texLen);// too short: it was cut off
+					if(fileSize < sizeof(header) + bufSize)
+						gprintf("Cover cache too short: %s\n", full_path);
+					else if(tex.data == NULL)
 						allocFailed = true;
 					else
 					{
 						/* if not HQ cover then skip (bufSize - texLen) texture data after header */
-						fseek(fp, sizeof(header) + (bufSize - texLen), SEEK_SET);
-						if(fread(tex.data, 1, texLen, fp) == texLen)
+						bool read = fseek(fp, sizeof(header) + (bufSize - texLen), SEEK_SET) == 0
+							&& fread(tex.data, 1, texLen, fp) == texLen;
+						if(!read)
+							readFailed = true;
+						else if(hasTrailer && crc32(0, tex.data, texLen) != (texLen == bufSize ? trailer.crcFull : trailer.crcLQ)
+							&& !(fseek(fp, sizeof(header) + (bufSize - texLen), SEEK_SET) == 0
+								&& fread(tex.data, 1, texLen, fp) == texLen
+								&& crc32(0, tex.data, texLen) == (texLen == bufSize ? trailer.crcFull : trailer.crcLQ)))
+						{
+							/* not the data that was written, read twice: the file was damaged on the card */
+							gprintf("Cover cache damaged, removed: %s\n", full_path);
+							read = false;
+							fclose(fp);
+							fp = NULL;
+							remove(full_path);
+						}
+						if(read)
 						{
 							DCFlushRange(tex.data, texLen);
 							LockMutex lock(m_mutex);
@@ -3023,10 +3226,18 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 					}
 				}
 			}
-			fclose(fp);
+			if(fp != NULL)
+				fclose(fp);
+			free(full_path);
 			if(success)
 				return CL_OK;
+			if(readFailed)
+				return CL_READFAIL;
 		}
+		else
+			free(full_path);
+		if(openFailed)
+			return CL_READFAIL;
 	}
 	if(allocFailed)
 		return CL_NOMEM;
@@ -3045,6 +3256,7 @@ void * CCoverFlow::_coverLoader(void *obj)
 	bool hq_req = cf->m_useHQcover;
 	bool cur_pos_hq = false;
 	u32 bufferSize = min(cf->m_numBufCovers * max(2u, cf->m_rows), 80u);
+	u32 readRetries = 0;// passes in a row in which the card failed a read
 
 	while(cf->m_loadingCovers)
 	{
@@ -3064,6 +3276,7 @@ void * CCoverFlow::_coverLoader(void *obj)
 		}
 		ret = CL_OK;
 		bool hq_done = false;
+		bool readFailed = false;
 		/* we try 3 passes to get the full cover. because the cover loader randomly skips the wfc file for unknown reasons */
 		/* first time is full cover only */
 		/* second time is full then front */
@@ -3078,6 +3291,8 @@ void * CCoverFlow::_coverLoader(void *obj)
 					continue;
 				if(cur_pos_hq && hq_done)
 					continue;
+				/* a cover the card failed to read stays loading (not "no cover"), and no lesser
+				   cover is put in its place: it is read again in the next pass */
 				if(((ret = cf->_loadCoverTex(i, true, cur_pos_hq, false)) == CL_ERROR) && k > 1)
 				{
 					if(((ret = cf->_loadCoverTex(i, false, cur_pos_hq, false)) == CL_ERROR) && k > 2)
@@ -3086,12 +3301,30 @@ void * CCoverFlow::_coverLoader(void *obj)
 							cf->m_items[i].state = STATE_NoCover;
 					}
 				}
-				if(cur_pos_hq && ret == CL_OK)// stays set for the rest of this update
+				const bool itemReadFailed = ret == CL_READFAIL;
+				if(itemReadFailed)
+				{
+					readFailed = true;
+					ret = CL_OK;// carry on with the others
+				}
+				if(cur_pos_hq && ret == CL_OK && !itemReadFailed)// stays set for the rest of this update
 					hq_done = true;
 			}
 		}
 		if(ret == CL_NOMEM && bufferSize > 3)
 			bufferSize -= 2;
+		/* the card failed a read: go over the covers again after a pause (longer each time) */
+		if(readFailed && update && !cf->m_moved)
+		{
+			readRetries++;
+			if((readRetries & (readRetries - 1)) == 0)// 1, 2, 4, 8...: the log is on the card too
+				gprintf("Cover loader: the card failed a read, trying again (%u)\n", readRetries);
+			for(u32 t = 0; t < min(readRetries, 8u) && cf->m_loadingCovers && !cf->m_moved; ++t)
+				usleep(250000);
+			cf->m_moved = true;
+		}
+		else if(update)
+			readRetries = 0;
 	}
 	cf->m_coverThrdBusy = false;
 	return 0;

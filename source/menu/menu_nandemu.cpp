@@ -206,9 +206,13 @@ int CMenu::_NandEmuCfg(void)
 			_showNandEmu();
 		}
 		else if(BTN_B_PRESSED && !m_thrdWorking)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED && !m_thrdWorking)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideNandEmu();
 			if(_homeFromMenu())
 				break;
@@ -368,6 +372,7 @@ int CMenu::_NandEmuCfg(void)
 					_mainLoopCommon();
 					if(BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_nandemuBtnBack)))
 					{
+						_shortcutClick();
 						_hideNandEmu();
 						m_btnMgr.hide(m_nandfileLblDialog);
 						m_btnMgr.hide(m_nandemuLblDialog);
@@ -727,7 +732,10 @@ int CMenu::_FlashGameSave(string gameId)
 	{
 		_mainLoopCommon();
 		if(!m_thrdWorking && (BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_nandemuBtnBack))))
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 
 		if(m_thrdMessageAdded)
 		{
@@ -854,7 +862,10 @@ int CMenu::_ExtractGameSave(string gameId)// called from game settings menu to e
 	{
 		_mainLoopCommon();
 		if(finished && (BTN_HOME_PRESSED || BTN_B_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_nandemuBtnBack))))
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 
 		if(m_thrdMessageAdded)
 		{

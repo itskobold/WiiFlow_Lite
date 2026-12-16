@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include "menu.hpp"
 #include "types.h"
 
@@ -93,6 +94,7 @@ void CMenu::_resetGCSettings(const string &id)
 	m_gcfg2.setUInt(id, "net_profile", 0);
 	m_gcfg2.setInt(id, "nin_width", 127);
 	m_gcfg2.setInt(id, "nin_pos", 127);
+	m_gcfg2.setString(id, "slot_b_card", "");
 }
 
 void CMenu::_hideConfigGCGame(bool instant)
@@ -365,7 +367,58 @@ void CMenu::_showConfigGCGame()
 		m_btnMgr.setText(m_configBtn3, _t("yes", L"Yes"));
 		m_btnMgr.show(m_configLbl3);
 		m_btnMgr.show(m_configBtn3);
+
+		/* the Slot B card from the saves drive's library (menu_saves.cpp) */
+		if(_usbSavesOn())
+		{
+			m_btnMgr.setText(m_configLbl4, _t("cfgg70", L"Slot B Card"));
+			m_btnMgr.setText(m_configLbl4Val, _slotBCardText(m_gcfg2.getString(id, "slot_b_card", "")));
+			m_btnMgr.show(m_configLbl4);
+			m_btnMgr.show(m_configLbl4Val);
+			m_btnMgr.show(m_configBtn4P);
+			m_btnMgr.show(m_configBtn4M);
+		}
 	}
+}
+
+/* "None", a card's name, or "<name> (new)" if it isn't in the library yet */
+wstringEx CMenu::_slotBCardText(const string &card)
+{
+	if(card.empty())
+		return _t("none", L"None");
+	vector<string> cards = _slotBCards();
+	wstringEx s;
+	s.fromUTF8(card.c_str());
+	if(std::find(cards.begin(), cards.end(), card) == cards.end())
+		s.append(_t("cfgg71", L" (new)"));
+	return s;
+}
+
+/* None, the library's cards (and the chosen one), then a new card with a free name */
+void CMenu::_cycleSlotBCard(const string &id, s8 direction)
+{
+	string current = m_gcfg2.getString(id, "slot_b_card", "");
+	vector<string> cards = _slotBCards();
+	if(!current.empty() && std::find(cards.begin(), cards.end(), current) == cards.end())
+	{
+		cards.push_back(current);
+		std::sort(cards.begin(), cards.end());
+	}
+	string fresh;
+	for(int n = 1; fresh.empty(); ++n)
+	{
+		string name = sfmt("Card %i", n);
+		if(std::find(cards.begin(), cards.end(), name) == cards.end())
+			fresh = name;
+	}
+	vector<string> choices;
+	choices.push_back("");
+	choices.insert(choices.end(), cards.begin(), cards.end());
+	choices.push_back(fresh);
+	int pos = std::find(choices.begin(), choices.end(), current) - choices.begin();
+	pos = loopNum(pos + direction, (int)choices.size());
+	m_gcfg2.setString(id, "slot_b_card", choices[pos]);
+	m_btnMgr.setText(m_configLbl4Val, _slotBCardText(choices[pos]));
 }
 
 void CMenu::_configGCGame(const dir_discHdr *hdr, bool disc)
@@ -384,9 +437,13 @@ void CMenu::_configGCGame(const dir_discHdr *hdr, bool disc)
 	{
 		_mainLoopCommon();
 		if(BTN_B_PRESSED)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideConfigGCGame();
 			if(_homeFromMenu())
 				break;
@@ -707,6 +764,8 @@ void CMenu::_configGCGame(const dir_discHdr *hdr, bool disc)
 					else
 						m_btnMgr.setText(m_configLbl2Val, wfmt(L"%i", netprofile));
 				}
+				else if(m_btnMgr.selected(m_configBtn4P) || m_btnMgr.selected(m_configBtn4M))
+					_cycleSlotBCard(id, m_btnMgr.selected(m_configBtn4P) ? 1 : -1);
 				else if(m_btnMgr.selected(m_configBtn3))
 				{
 					/*m_gcfg2.setUInt(id, "language", 0);

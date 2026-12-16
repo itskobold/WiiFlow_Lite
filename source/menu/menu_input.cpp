@@ -165,6 +165,17 @@ void CMenu::ButtonsPressed()
 	}
 }
 
+/* any button newly pressed on any controller this frame */
+bool CMenu::_anyBtnPressed(void)
+{
+	if(gc_btnsPressed != 0)
+		return true;
+	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+		if(wii_btnsPressed[chan] != 0 || wupc_btnsPressed[chan] != 0)
+			return true;
+	return false;
+}
+
 void CMenu::ButtonsHeld()
 {
 	/* wii, gc, drc, and wupc controllers = no ds3 because libsicksaxis does not have a function to check for buttons held */

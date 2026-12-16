@@ -48,6 +48,8 @@ void CMenu::_error(const wstringEx &msg)
 	{
 		_mainLoopCommon();
 	} while (!m_exit && !BTN_B_PRESSED && !BTN_A_PRESSED && !BTN_HOME_PRESSED);
+	if(!m_exit)
+		_shortcutClick();// the message closed
 	_hideError(false);
 }
 

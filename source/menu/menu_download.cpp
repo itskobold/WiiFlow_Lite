@@ -242,6 +242,7 @@ void CMenu::_download(string gameId, int dl_type)
 		_mainLoopCommon();
 		if(BTN_HOME_PRESSED && !settingsmenu && !dl_finished)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideDownload();
 			if(_homeFromMenu())
 				break;
@@ -249,6 +250,7 @@ void CMenu::_download(string gameId, int dl_type)
 		}
 		else if(BTN_HOME_PRESSED || BTN_B_PRESSED)
 		{
+			_shortcutClick();
 			if(settingsmenu)
 			{
 				settingsmenu = false;
@@ -1779,7 +1781,10 @@ void CMenu::_downloadUrl(const char *url, u8 **dl_file, u32 *dl_size) // Nothing
 	{
 		_mainLoopCommon();
 		if ((BTN_HOME_PRESSED || BTN_B_PRESSED) && !m_thrdWorking)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		if (BTN_A_PRESSED && !(m_thrdWorking && m_thrdStop))
 		{
 			//if (m_btnMgr.selected(m_downloadBtnCancel))

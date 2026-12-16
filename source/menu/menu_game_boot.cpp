@@ -109,6 +109,12 @@ void CMenu::_launch(const dir_discHdr *hdr)
 		return;
 	if(_gameApp(hdr) != NULL && !_gameAppReady(hdr, NULL))
 		return;
+	/* a game with a game app, or the app: its own save on the NAND (menu_saves.cpp) */
+	if(!_prepareSave(hdr))
+		return;
+	/* the saves drive (USB) for what saves there, a channel's save from it (menu_saves.cpp) */
+	if(!_prepareUsbSaves(hdr))
+		return;
 
 	dir_discHdr launchHdr;
 	memcpy(&launchHdr, hdr, sizeof(dir_discHdr));
@@ -630,6 +636,22 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 
 		if(emuMC > 1)
 			n_config |= NIN_CFG_MC_MULTI;
+
+		/* the memory cards on the saves drive (USB); _prepareSave checked it's there, and
+		   Nintendont refuses to start without it */
+		string slotBCard, slotACard;
+		if((n_config & NIN_CFG_MEMCARDEMU) && _usbSavesOn())
+		{
+			n_config |= NIN_CFG_SAVES_USB;
+			slotBCard = m_gcfg2.getString(id, "slot_b_card", "");
+			/* a modified disc image (titles.ini gives it a parent game) gets its own card, as its
+			   ID's first 4 characters are often the original's */
+			TitleDB db;
+			db.load(fmt("%s/" TITLEDB_FILENAME, m_settingsDir.c_str()));
+			const TitleDB::Entry *entry = db.find("GAMECUBE", string(id, strnlen(id, 6)));
+			if(entry != NULL && !entry->parent.empty())
+				slotACard = string(id, strnlen(id, 6));
+		}
 			
 		/* set nintendont video options */
 		u32 n_videomode = 0;
@@ -683,7 +705,8 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 				break;
 		}
 
-		Nintendont_SetOptions(path, id, CheatPath, GClanguage, n_config, n_videomode, vidscale, vidoffset, netprofile);
+		Nintendont_SetOptions(path, id, CheatPath, GClanguage, n_config, n_videomode, vidscale, vidoffset, netprofile,
+			slotBCard.c_str(), slotACard.c_str());
 		ShutdownBeforeExit();// before launching nintendont
 		NandHandle.Patch_AHB();
 		IOS_ReloadIOS(58);

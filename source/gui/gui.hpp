@@ -75,6 +75,8 @@ public:
 	void deselect(void){ for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--) m_selected[chan] = -1; }
 	void stopSounds(void);
 	void setSoundVolume(int vol);
+	void setClickSound(GuiSound *snd);
+	void playClick(void);// the click sound alone: for shortcuts
 private:
 	struct SHideParam
 	{

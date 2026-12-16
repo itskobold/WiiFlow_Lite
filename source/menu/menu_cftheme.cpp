@@ -332,6 +332,7 @@ void CMenu::_cfTheme(void)
 		bool homeLeave = false;
 		if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideCFTheme();
 			homeLeave = _homeFromMenu();
 			if(!homeLeave)

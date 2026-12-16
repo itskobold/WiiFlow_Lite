@@ -77,9 +77,13 @@ void CMenu::_Boot(void)
 	{
 		_mainLoopCommon();
 		if(BTN_B_PRESSED)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideBoot();
 			if(_homeFromMenu())
 				break;

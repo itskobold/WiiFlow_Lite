@@ -58,9 +58,13 @@ void CMenu::_ConfigHB(void)
 	{
 		_mainLoopCommon();
 		if(BTN_B_PRESSED)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideConfigHB();
 			if(_homeFromMenu())
 				break;

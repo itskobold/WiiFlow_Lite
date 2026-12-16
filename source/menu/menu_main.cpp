@@ -400,6 +400,8 @@ int CMenu::main(void)
 				bUsed = false;
 				if(m_use_source)//if source_menu enabled
 				{
+					if(!fromSrcBtn && !m_source_on_start)
+						_shortcutClick();// B opened it (the source button clicks itself)
 					_hideMain();
 					m_refreshGameList = _Source();
 					if(m_exit || m_reload)// exit or reboot chosen in the Home Menu
@@ -422,6 +424,8 @@ int CMenu::main(void)
 		}
 		if(BTN_HOME_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_mainBtnHome)))
 		{
+			if(BTN_HOME_PRESSED)
+				_shortcutClick();
 			// open Home Menu
 			_hideMain();
 			if(_Home())
@@ -593,6 +597,7 @@ int CMenu::main(void)
 			   nothing here. A DS4 is paired as a Wii Remote, so it is its d-pad up/down. */
 			else if((cfNextPressed || cfPrevPressed) && !CFLocked && !CoverFlow.empty())
 			{
+				_shortcutClick();
 				u32 curPos = CoverFlow._currentPos();
 				s8 direction = cfNextPressed ? 1 : -1;
 				int cfVersion = 1 + loopNum((_getCFVersion() - 1) + direction, m_numCFVersions);
@@ -609,16 +614,19 @@ int CMenu::main(void)
 			if(BTN_LEFT_PRESSED)// b+left = previous song
 			{
 				bUsed = true;
+				_shortcutClick();
 				MusicPlayer.Previous();
 			}
 			else if(BTN_RIGHT_PRESSED)// b+right = next song
 			{
 				bUsed = true;
+				_shortcutClick();
 				MusicPlayer.Next();
 			}
 			/* b+minus = select random game or boot random game */ 
 			else if(BTN_MINUS_PRESSED && !CoverFlow.empty())
 			{
+				_shortcutClick();
 				_hideMain();
 				srand(time(NULL));
 				u16 place = (rand() + rand() + rand()) % CoverFlow.size();

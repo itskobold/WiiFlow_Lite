@@ -524,6 +524,7 @@ private:
 	void ScanInput(void);
 	
 	void ButtonsPressed(void);
+	bool _anyBtnPressed(void);
 	void ButtonsHeld(void);
 
 	void LeftStick();
@@ -752,6 +753,7 @@ private:
 	void _textPluginSettings(void);
 	void _textCheckboxesMenu(void);
 // menu hides
+	void _shortcutClick(void) { m_btnMgr.playClick(); }// a shortcut (B, Home, d-pad...) changed the screen
 	void _hideMain(bool instant = false);
 	void _hideError(bool instant = false);
 	void _hideConfigMain(bool instant = true);
@@ -974,11 +976,13 @@ private:
 		bool otherVC;// add those titles
 		bool softwareBtn;// a source button lists the channels that are not games
 		bool software;// add those channels
+		bool hbcBtn;// a source button lists homebrew (a homebrew plugin magic): the Homebrew Channel goes there
+		bool hbc;// add the Homebrew Channel
 		vector<string> hidden;// IDs (or their beginnings) never listed
 	};
 	bool _channelAppListed(const char *folder);
 	void _addChannelApps(void);
-	bool _loadChannelList(const vector<string> *vcPlatforms = NULL, bool otherVC = false, bool software = false);
+	bool _loadChannelList(const vector<string> *vcPlatforms = NULL, bool otherVC = false, bool software = false, bool hbc = false);
 	bool _loadPluginList(void);
 	string _pluginPlatform(u32 magic);
 	const char *_vcPlatform(const dir_discHdr *hdr);
@@ -997,7 +1001,7 @@ private:
 	vector<SeriesGame> m_seriesGames;
 	string m_seriesGamesSig;// _seriesListSig() of m_seriesGames, "" until it is made
 	string m_seriesDomain;// a series' wiiflow_lite.ini section, for _domainFromView
-	bool _sourceBtnHasMagic(const char *token);
+	bool _sourceBtnHasMagic(const char *token, bool prefix = false);
 	void _addChannels(const ChannelFilter &filter);
 	/* Riivolution mods launched through Friivolution (menu_riivolution.cpp) */
 	struct RiivModEntry
@@ -1029,6 +1033,20 @@ private:
 	const char *_gameAppCoverName(const dir_discHdr *hdr);
 	bool _gameAppCoverNameBuf(const dir_discHdr *hdr, char *buf, size_t size);
 	bool _gameAppReady(const dir_discHdr *hdr, string *boot);
+	/* separate saves for games with game apps, kept on the saves emuNAND (menu_saves.cpp) */
+	string _saveTitleDir(const char *id4, const wchar_t *title);
+	void _savesToUsb(void);
+	bool _prepareSave(const dir_discHdr *hdr);
+	/* the saves drive (USB): GameCube memory cards, WiiWare/VC saves, emulators (menu_saves.cpp) */
+	bool _usbSavesOn(void);
+	bool _usbSavesReady(void);
+	void _mountUsbSaves(void);
+	string _channelSaveDir(const dir_discHdr *hdr);
+
+	bool _prepareUsbSaves(const dir_discHdr *hdr);
+	vector<string> _slotBCards(void);
+	wstringEx _slotBCardText(const string &card);
+	void _cycleSlotBCard(const string &id, s8 direction);
 	void _launchGameApp(dir_discHdr *hdr);
 	bool _loadHomebrewList(const char *HB_Dir, bool channelApps = false);
 	void _initCF(void);

@@ -306,7 +306,10 @@ bool CMenu::_wbfsOp(CMenu::WBFS_OP op)
 	{
 		_mainLoopCommon();
 		if((BTN_HOME_PRESSED || BTN_B_PRESSED) && !m_thrdWorking)
-			break;
+			{
+				_shortcutClick();
+				break;
+			}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED)

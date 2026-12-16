@@ -481,7 +481,7 @@ void CMenu::_buildSeriesList(void)
 }
 
 /* Favorites first and Other last always; between them by number of games (most first), or by
-   name when [GENERAL] series_sort_alpha is set (+/- in Select Series) */
+   name when [GENERAL] series_sort_alpha is set (1/2 in Select Series) */
 void CMenu::_sortSeriesList(void)
 {
 	bool alpha = m_cfg.getBool("GENERAL", "series_sort_alpha", false);
@@ -637,8 +637,8 @@ void CMenu::_selectSeriesTile(void)
 	m_btnMgr.setSelected(m_seriesList.empty() ? m_sourceBtnDisc : m_sourceBtnSeries[idx - seriesTop]);
 }
 
-/* Select Console <-> Select Series: the title bar button; from Select Console also +/- (Wii
-   Remote, so a DS4's Share/Options, or Classic Controller); GameCube controller Z either way */
+/* Select Console <-> Select Series: the title bar button, + or - (Wii Remote, so a DS4's
+   Share/Options, or Classic Controller) and GameCube controller Z, either way */
 void CMenu::_switchSourceMenu(bool fromSetupBtn)
 {
 	seriesMenu = !seriesMenu;
@@ -686,6 +686,7 @@ bool CMenu::_Source()
 			;// the pointer is on the scroll bar
 		else if(BTN_HOME_PRESSED)// open Home Menu, same as from the games list
 		{
+			_shortcutClick();
 			_hideSource();
 			bool exitWiiflow = _Home();
 			if(exitWiiflow || m_exit || m_themeName != srcThemeName)
@@ -749,11 +750,11 @@ bool CMenu::_Source()
 		}
 		else if(BTN_A_PRESSED && m_btnMgr.selected(m_sourceBtnSetup))// "Series" / "Consoles"
 			_switchSourceMenu(true);
-		/* Select Series' sort, by number of games or by name: Wii Remote +/- (a DS4 paired as a
-		   Wii Remote: Share/Options), Classic Controller +/-, X or Y, GameCube controller X or Y */
-		else if(seriesMenu && (WBTN_PLUS_PRESSED || WBTN_MINUS_PRESSED || GBTN_1_PRESSED || GBTN_2_PRESSED
-			|| wBtn_Pressed(WPAD_CLASSIC_BUTTON_X, WPAD_EXP_CLASSIC) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_Y, WPAD_EXP_CLASSIC)))
+		/* Select Series' sort, by number of games or by name: Wii Remote 1 or 2, Classic Controller
+		   and GameCube controller X or Y (+/- go back to Select Console, below) */
+		else if(seriesMenu && (BTN_1_PRESSED || BTN_2_PRESSED))
 		{
+			_shortcutClick();
 			/* the series in focus (the selected tile's, else the top one) stays where it is on screen,
 			   the list reordered around it */
 			u32 n = m_seriesList.size();
@@ -780,10 +781,13 @@ bool CMenu::_Source()
 				m_btnMgr.setSelected(m_sourceBtnSeries[idx - seriesTop]);
 			}
 		}
-		/* Select Console <-> Select Series: +/- from Select Console, GameCube Z either way (and the
-		   title bar's Series / Consoles button) */
+		/* Select Console <-> Select Series: Wii Remote / Classic Controller + or -, GameCube Z (and
+		   the title bar's Series / Consoles button) */
 		else if(WBTN_PLUS_PRESSED || WBTN_MINUS_PRESSED || GBTN_Z_PRESSED)
+		{
+			_shortcutClick();
 			_switchSourceMenu(false);
+		}
 		else if(seriesMenu)
 		{
 			/* d-pad: up/down through the tiles, scrolling at the top and bottom, or while pointing

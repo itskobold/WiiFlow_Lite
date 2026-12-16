@@ -163,6 +163,7 @@ void CMenu::_checkboxesMenu(u8 md)
 		_mainLoopCommon();
 		if(BTN_HOME_PRESSED)// the Home menu on top of this one
 		{
+			_shortcutClick();
 			_hideCheckboxesMenu();
 			if(_homeFromMenu())
 				break;
