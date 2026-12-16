@@ -60,6 +60,24 @@ void BannerWindow::Init(u8 *font1, u8 *font2)
 	stepy1 = ((ScreenProps.y * 0.9f - yDiff) - (AnimPosY + 0.5f * fIconHeight - 0.5f * iconHeight)) * ratioY;
 	stepy2 = ((ScreenProps.y * 0.9f + yDiff) - (AnimPosY + 0.5f * fIconHeight + 0.5f * iconHeight)) * ratioY;
 
+	/* a theme's banner place: map the banner's drawn area (the scissor box in Draw) onto that rectangle
+	   at the unzoomed step (AnimStep 20), by setting the steps the zoom animation scales from */
+	if(smallW > 0.f && smallH > 0.f)
+	{
+		const float c = (float)(MaxAnimSteps - 20) / (float)MaxAnimSteps;
+		const float l0 = ScreenProps.x * 0.5f - xDiff, r0 = ScreenProps.x * 0.5f + xDiff;
+		const float t0 = ScreenProps.y * 0.5f - yDiff, b0 = ScreenProps.y * 0.5f + yDiff;
+		const float bx0 = 0.5f * (ScreenProps.x - fBannerWidth), bx1 = 0.5f * (ScreenProps.x + fBannerWidth);
+		const float by0 = 0.5f * (ScreenProps.y - fBannerHeight), by1 = 0.5f * (ScreenProps.y + fBannerHeight) - 104.f;
+		/* the projection spans the viewport, the theme 640x480 */
+		const float ux = (bx1 - bx0) / smallW, uy = (by1 - by0) / smallH;
+		const float l = bx0 - smallX * ux, t = by0 - smallY * uy;
+		stepx1 = (l - l0) / c;
+		stepx2 = (l + 640.f * ux - r0) / c;
+		stepy1 = (t - t0) / c;
+		stepy2 = (t + 480.f * uy - b0) / c;
+	}
+
 	gameBanner.Clear();
 	if(!FontLoaded)
 	{
@@ -93,6 +111,7 @@ BannerWindow::BannerWindow()
 	AnimZoom = false;
 	AnimStep = 20;
 	gameSelected = 0;
+	smallX = smallY = smallW = smallH = 0.f;
 }
 
 void BannerWindow::LoadBannerBin(u8 *bnr, u32 bnr_size, u8 *font1, u8 *font2)

@@ -60,6 +60,8 @@ struct PluginOptions
 	s8 boxMode;
 	s16 boxRotation;// degrees the box is turned (landscape cases whose scans hold the front sideways)
 	vector<string> appFolders;// homebrew plugins: list only these apps folders (all if empty)
+	string previewDir;// folder of the emulator's saves, whose screenshots are the games' previews
+	string previewBoot;// the console's boot screen picture: the preview of a game with no save
 	bool state;
 };
 
@@ -68,6 +70,9 @@ class Plugin
 public:
 	u8 *GetBannerSound(u32 magic);
 	u32 GetBannerSoundSize();
+	const char *GetBannerSoundPath(u32 magic);
+	const char *GetPreviewDir(u32 magic);
+	const char *GetPreviewBoot(u32 magic);
 	u32 GetCaseColor(u8 pos);
 	const char *GetDolName(u32 magic);
 	const char *GetCoverFolderName(u32 magic);

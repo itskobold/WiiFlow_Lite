@@ -95,6 +95,8 @@ void Plugin::AddPlugin(Config &plugin, const string &iniPath)
 	NewPlugin.boxMode = plugin.getInt(PLUGIN, "boxmode", -1);
 	NewPlugin.boxRotation = plugin.getInt(PLUGIN, "boxrotation", 0) % 360;
 	NewPlugin.appFolders = stringToVector(plugin.getString(PLUGIN, "appfolders", ""), '|');
+	NewPlugin.previewDir = plugin.getString(PLUGIN, "previewdir", "");
+	NewPlugin.previewBoot = plugin.getString(PLUGIN, "previewboot", "");
 	NewPlugin.state = false;
 	string PluginName = plugin.getString(PLUGIN, "displayname");
 	if(PluginName.size() < 2)
@@ -155,6 +157,28 @@ u32 Plugin::GetBannerSoundSize()
 	if(Plugin_Pos >= 0 && (u32)Plugin_Pos < Plugins.size())
 		return Plugins[Plugin_Pos].BannerSoundSize;
 	return 0;
+}
+
+const char *Plugin::GetBannerSoundPath(u32 magic)
+{
+	/* also called by the game sound thread: no shared Plugin_Pos */
+	u8 pos = GetPluginPosition(magic);
+	return pos < 255 ? Plugins[pos].BannerSound.c_str() : "";
+}
+
+/* [PLUGIN] previewdir: the folder the emulator saves to (e.g. usb1:/SNES/saves). A screenshot saved
+   there with a game's save is that game's preview; previewboot (a picture in wiiflow/snapshots, or a
+   full path) is shown for games with none. Both are read by the game sound thread. */
+const char *Plugin::GetPreviewDir(u32 magic)
+{
+	u8 pos = GetPluginPosition(magic);
+	return pos < 255 ? Plugins[pos].previewDir.c_str() : "";
+}
+
+const char *Plugin::GetPreviewBoot(u32 magic)
+{
+	u8 pos = GetPluginPosition(magic);
+	return pos < 255 ? Plugins[pos].previewBoot.c_str() : "";
 }
 
 const char *Plugin::GetDolName(u32 magic)

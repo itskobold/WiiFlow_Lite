@@ -64,7 +64,8 @@ void Musicplayer::Init(Config &cfg, const string& musicDir, const string& themeM
 	vector<string> Types = stringToVector(".mp3|.ogg", '|');
 	GetFiles(musicDir.c_str(), Types, FileNameAdder, false, MUSIC_DEPTH);
 	GetFiles(themeMusicDir.c_str(), Types, FileNameAdder, false, MUSIC_DEPTH);
-	if(cfg.getBool("GENERAL", "randomize_music", true) && FileNames.size() > 0)
+	Shuffle = cfg.getBool("GENERAL", "randomize_music", true);
+	if(Shuffle && FileNames.size() > 0)
 	{
 		srand(unsigned(time(NULL)));
 		random_shuffle(FileNames.begin(), FileNames.end());
@@ -110,7 +111,8 @@ int Musicplayer::InitPlaylist(Config &cfg, const char *playlist, u8 device)
 	curPlaylist = playlist;
 	usingPlaylist = true;
 	pl_device = device;
-	if(cfg.getBool("GENERAL", "randomize_music", true) && FileNames.size() > 0)
+	Shuffle = cfg.getBool("GENERAL", "randomize_music", true);
+	if(Shuffle && FileNames.size() > 0)
 	{
 		srand(unsigned(time(NULL)));
 		random_shuffle(FileNames.begin(), FileNames.end());
@@ -161,7 +163,17 @@ void Musicplayer::Next()
 
 	++CurrentFileName;
 	if(CurrentFileName == FileNames.end())
+	{
+		/* played through: a new order, not starting with the song just played */
+		if(Shuffle && FileNames.size() > 2)
+		{
+			string last = FileNames.back();
+			random_shuffle(FileNames.begin(), FileNames.end());
+			if(FileNames.front() == last)
+				swap(FileNames.front(), FileNames.back());
+		}
 		CurrentFileName = FileNames.begin();
+	}
 	LoadCurrentFile();
 }
 
@@ -214,12 +226,26 @@ void Musicplayer::Tick(bool attenuate)// attenuate means fade to zero volume
 		Next();
 }
 
+/* A song that won't load (damaged, or not really an mp3/ogg) is dropped from the list without a
+   word. At most 3 tries per call, so a run of bad files can't hold up a frame: Tick goes on with the
+   next ones a frame later. */
 void Musicplayer::LoadCurrentFile()
 {
-	LoadFile(CurrentFileName->c_str());
+	for(int tries = 0; tries < 3 && !FileNames.empty(); ++tries)
+	{
+		if(LoadFile(CurrentFileName->c_str()))
+			return;
+		if(FileNames.size() == 1 && *CurrentFileName == PLUGIN_DOMAIN)
+			return;
+		vector<string>::iterator bad = FileNames.begin() + (CurrentFileName - FileNames.begin());
+		CurrentFileName = FileNames.erase(bad);
+		if(CurrentFileName == FileNames.end())
+			CurrentFileName = FileNames.begin();
+		OneSong = (FileNames.size() == 1);
+	}
 }
 
-void Musicplayer::LoadFile(const char *name, bool display_change)
+bool Musicplayer::LoadFile(const char *name, bool display_change)
 {
 	if(FileNames.empty())
 	{
@@ -230,14 +256,19 @@ void Musicplayer::LoadFile(const char *name, bool display_change)
 	{
 		MusicFile.FreeMemory();// GuiSound is MusicFile in gui_sound.cpp
 		MusicStopped = true;
-		return;
+		return false;
 	}
-	MusicFile.Load(name);
+	if(!MusicFile.Load(name))
+	{
+		MusicStopped = true;
+		return false;
+	}
 	SetVolume(CurrentVolume);
 	MusicFile.Play();
 	CurrentPosition = 0;
 	MusicStopped = false;
 	MusicChanged = display_change;
+	return true;
 }
 
 void Musicplayer::ReLoadCurrentFile()

@@ -1383,7 +1383,7 @@ void CCoverFlow::_drawCover(int i, bool mirror, CCoverFlow::DrawMode dm)
 	guMtxIdentity(modelMtx);
 	/* A full box cover that isn't the Wii case's 1024x680 shape (a GBA or PlayStation scan, say)
 	   gets a box of its own proportions: the height follows the art's height/width, the box
-	   standing on the same bottom edge as the others. */
+	   centred on the same level as the others (so every box, front or back, shares one centre line). */
 	if (m_box)
 	{
 		const CItem &item = m_items[m_covers[i].index];
@@ -1392,27 +1392,28 @@ void CCoverFlow::_drawCover(int i, bool mirror, CCoverFlow::DrawMode dm)
 			/* the texture is resized to a power of 2 (often square): use the image's own size,
 			   kept in the cover cache; unknown (an older cache file) = the standard shape */
 			float hScale = 1.f;
+			const float boxMidY = (g_boxTopY + g_boxBottomY) * 0.5f;
 			if (item.texture.srcWidth > 0 && item.texture.srcHeight > 0)
 				hScale = ((float)item.texture.srcHeight / (float)item.texture.srcWidth) / g_boxTexAspect;
 			if (hScale > 0.3f && hScale < 1.5f && item.boxRotation != 0)
 			{
 				/* a landscape case: the box of the art's proportions, turned on its side and
-				   scaled to 1.2x a standard box's width, standing on the same bottom edge */
+				   scaled to 1.2x a standard box's width, centred on the standard box's centre */
 				const float boxH = (g_boxTopY - g_boxBottomY) * hScale;
 				const float k = 1.2f * (2.f * g_boxHalfWidth) / boxH;
 				Mtx turnMtx;
-				guMtxTransApply(modelMtx, modelMtx, 0.f, -(g_boxTopY + g_boxBottomY) * 0.5f, 0.f);
+				guMtxTransApply(modelMtx, modelMtx, 0.f, -boxMidY, 0.f);
 				guMtxScaleApply(modelMtx, modelMtx, 1.f, hScale, 1.f);
 				guMtxRotDeg(turnMtx, 'Z', (float)item.boxRotation);
 				guMtxConcat(turnMtx, modelMtx, modelMtx);
 				guMtxScaleApply(modelMtx, modelMtx, k, k, k);
-				guMtxTransApply(modelMtx, modelMtx, 0.f, g_boxBottomY + g_boxHalfWidth * k, 0.f);
+				guMtxTransApply(modelMtx, modelMtx, 0.f, boxMidY, 0.f);
 			}
 			else if (hScale > 0.3f && hScale < 1.5f && (hScale < 0.99f || hScale > 1.01f))
 			{
-				guMtxTransApply(modelMtx, modelMtx, 0.f, -g_boxBottomY, 0.f);
+				guMtxTransApply(modelMtx, modelMtx, 0.f, -boxMidY, 0.f);
 				guMtxScaleApply(modelMtx, modelMtx, 1.f, hScale, 1.f);
-				guMtxTransApply(modelMtx, modelMtx, 0.f, g_boxBottomY, 0.f);
+				guMtxTransApply(modelMtx, modelMtx, 0.f, boxMidY, 0.f);
 			}
 		}
 	}

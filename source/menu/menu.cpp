@@ -64,6 +64,8 @@ CMenu::CMenu()
 	m_homeClose = false;
 	m_reloadCacheReq = false;
 	m_gamesound_changed = false;
+	m_keepSameSound = false;
+	m_soundMayKeep = false;
 	m_video_playing = false;
 	m_base_font = NULL;
 	m_base_font_size = 0;
@@ -1297,7 +1299,6 @@ void CMenu::_buildMenus(void)
 	_initCodeMenu();
 	_initCFThemeMenu();
 	_initGameMenu();
-	_initGameInfoMenu();
 	_initConfigGameMenu();
 	_initCheatSettingsMenu(); 
 	_initCoverBanner();
@@ -1873,7 +1874,7 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 		game/banner sound is loaded and ready to play or||
 		gamesound hasn't finished - when finishes music volume back to normal - some gamesounds don't loop continuously
 		also this switches to next song if current song is done */
-	MusicPlayer.Tick((withCF && (m_video_playing || (m_gameSelected && m_soundThrdBusy) || 
+	MusicPlayer.Tick((withCF && (m_video_playing || (m_gameSelected && m_soundThrdBusy && !m_soundMayKeep) || 
 						(m_gameSelected && m_gamesound_changed))) ||  m_gameSound.IsPlaying());
 
 	// set song title and display it if music info is allowed

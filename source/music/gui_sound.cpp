@@ -165,12 +165,8 @@ bool GuiSound::Load(const char *path)
 	if(path == NULL || path[strlen(path)-1] == '/')
 		return false;
 
-	if(!fsop_FileExist(path))
-	{
-		gprintf("gui_sound.cpp: Failed to load file %s!!\n", path);
-		return false;
-	}
-
+	/* no separate existence check: the decoder's own open fails for a missing file (one less
+	   lookup of the path per song) */
 	SoundHandle.AddDecoder(this->voice, path);
 	//gprintf("gui_sound.cpp: Loading %s using voice %d\n", path, this->voice);
 	SoundDecoder *decoder = SoundHandle.Decoder(this->voice);

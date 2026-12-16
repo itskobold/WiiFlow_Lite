@@ -52,7 +52,7 @@ public:
 	time_t DisplayTime;
 	bool OneSong;
 
-	void LoadFile(const char *name, bool display_change = true);
+	bool LoadFile(const char *name, bool display_change = true);
 	void LoadCurrentFile();
 	void ReLoadCurrentFile();
 protected:
@@ -63,6 +63,7 @@ protected:
 	u8 FadeRate;
 	int CurrentPosition;
 	bool MusicStopped;
+	bool Shuffle;// randomize_music: shuffled, and shuffled again each time the list has played through
 	bool MusicChanged;
 	const char *curPlaylist;
 	bool usingPlaylist = false;

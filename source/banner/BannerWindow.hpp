@@ -58,6 +58,8 @@ public:
 	void ToggleGameSettings();
 	bool GetShowBanner() { return ShowBanner; }
 	void SetShowBanner(bool show) { ShowBanner = show; }
+	/* where the banner is shown when not zoomed (theme coordinates); a width of 0 = the built-in place */
+	void SetSmallRect(float x, float y, float w, float h) { smallX = x; smallY = y; smallW = w; smallH = h; }
 	void ReSetup_GX(void);
 protected:
 	int MainLoop();
@@ -85,6 +87,7 @@ protected:
 	bool ShowBanner;
 
 	float xDiff, yDiff;
+	float smallX, smallY, smallW, smallH;
 	float iconWidth, iconHeight;
 	float stepx1, stepx2, stepy1, stepy2;
 	f32 ratioX, ratioY;

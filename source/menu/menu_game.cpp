@@ -1,4 +1,6 @@
 
+#include <sys/stat.h>
+#include <algorithm>
 #include "menu.hpp"
 #include "banner/BannerWindow.hpp"
 #include "gc/gcdisc.hpp"
@@ -133,10 +135,11 @@ void CMenu::_showGame(void)
 	}
 }
 
-void CMenu::_cleanupBanner(bool gamechange)
+void CMenu::_cleanupBanner(bool gamechange, bool keepSound)
 {
 	//banner
-	m_gameSound.FreeMemory();
+	if(!keepSound)
+		m_gameSound.FreeMemory();
 	_stopGameSoundThread();// stop banner and gamesound loading
 	m_banner.DeleteBanner(gamechange);
 	//movie
@@ -223,6 +226,7 @@ void CMenu::_game(bool launch)
 		m_banner.ToggleGameSettings();
 	m_gameSelected = true;
 	s8 startGameSound = -7;
+	bool movedGame = false;// left/right moved to this game: its sound may be the one already there
 	SetupInput();
 
 	while(!m_exit)
@@ -253,7 +257,8 @@ void CMenu::_game(bool launch)
 		if(startGameSound == 0)
 		{
 			startGameSound = 1;
-			_playGameSound();
+			_playGameSound(movedGame);// moved by left/right: the same stand-in sound isn't replayed
+			movedGame = false;
 		}
 		/* the cover's back is shown: any button turns it to the front again, and does nothing
 		   else, but left/right: they also move to the next game, as they do with the front shown
@@ -289,20 +294,6 @@ void CMenu::_game(bool launch)
 			_shortcutClick();
 			_cleanupBanner();
 			break;
-		}
-		/* display game info screen */
-		else if(BTN_PLUS_PRESSED && hdr->type != TYPE_HOMEBREW && hdr->type != TYPE_SOURCE && !coverFlipped && !m_video_playing)
-		{
-			_shortcutClick();
-			_hideGame();
-			m_banner.SetShowBanner(false);
-			m_gameSelected = false;
-			launch = _gameinfo();
-			m_gameSelected = true;
-			_showGame();
-			if(m_newGame)
-				startGameSound = -10;
-			m_banner.SetShowBanner(true);
 		}
 		/* play or stop a trailer video */
 		else if(BTN_MINUS_PRESSED && !coverFlipped)
@@ -471,18 +462,12 @@ void CMenu::_game(bool launch)
 			}
 			else if(!coverFlipped)
 			{
-				/* A on the cover: show its back */
-				for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
-				{
-					if(CoverFlow.mouseOver(m_cursor[chan].x(), m_cursor[chan].y()))
-					{
-						_shortcutClick();
-						coverFlipped = true;
-						CoverFlow.flip(true, true);
-						m_banner.SetShowBanner(false);
-						break;
-					}
-				}
+				/* A with the pointer on the cover, or anywhere else that isn't a button: show the
+				   cover's back (no test of the cover's exact outline, which could miss it) */
+				_shortcutClick();
+				coverFlipped = true;
+				CoverFlow.flip(true, true);
+				m_banner.SetShowBanner(false);
 			}
 		}
 		if(!coverFlipped && !m_video_playing)
@@ -492,11 +477,13 @@ void CMenu::_game(bool launch)
 			{
 				CoverFlow.right();
 				startGameSound = -10;
+				movedGame = true;
 			}
 			if((startGameSound == 1 || startGameSound < -8) && (BTN_LEFT_REPEAT || RIGHT_STICK_LEFT))
 			{
 				CoverFlow.left();
 				startGameSound = -10;
+				movedGame = true;
 			}
 			if(startGameSound == -10)// if -10 then we moved to new cover
 			{
@@ -510,7 +497,7 @@ void CMenu::_game(bool launch)
 				{
 					m_newGame = false;
 					startGameSound = 1;
-					_playGameSound();
+					_playGameSound(true);// left/right: the same stand-in sound isn't replayed
 				}
 			}
 		}
@@ -676,6 +663,13 @@ void CMenu::_initGameMenu()
 	TexHandle.fromImageFile(texBannerFrame, fmt("%s/blank.png", m_imgsDir.c_str()));
 
 	_addUserLabels(m_gameLblUser, ARRAY_SIZE(m_gameLblUser), "GAME");
+	/* the game info screen is gone, so its hint ("+ : Game info", game_user_info.png) isn't shown */
+	for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
+		if(m_gameLblUser[i] != -1 && strcasecmp(m_theme.getString(fmt("GAME/USER%i", i + 1), "background_texture").c_str(), "game_user_info.png") == 0)
+		{
+			m_btnMgr.hide(m_gameLblUser[i], true);
+			m_gameLblUser[i] = -1;
+		}
 	m_gameBg = _texture("GAME/BG", "texture", theme.bg, false);
 	if(m_theme.loaded() && TexHandle.fromImageFile(bgLQ, fmt("%s/%s", m_themeDataDir.c_str(), m_theme.getString("GAME/BG", "texture").c_str()), GX_TF_CMPR, 64, 64) == TE_OK)
 		m_gameBgLQ = bgLQ;
@@ -725,6 +719,9 @@ void CMenu::_initGameMenu()
 	snapbg_y = m_theme.getInt("GAME/SNAP_BG", "y", 31);
 	snapbg_w = m_theme.getInt("GAME/SNAP_BG", "width", 246);
 	snapbg_h = m_theme.getInt("GAME/SNAP_BG", "height", 170);
+	/* the banner's place when not zoomed: [GAME/BANNER_FRAME] banner_x, banner_y, banner_width, banner_height */
+	m_banner.SetSmallRect(m_theme.getInt("GAME/BANNER_FRAME", "banner_x", 0), m_theme.getInt("GAME/BANNER_FRAME", "banner_y", 0),
+		m_theme.getInt("GAME/BANNER_FRAME", "banner_width", 0), m_theme.getInt("GAME/BANNER_FRAME", "banner_height", 0));
 	
 	/* gc disc prompt menu */
 	m_promptBg = _texture("PROMPT/BG", "texture", theme.bg, false);
@@ -757,6 +754,36 @@ struct IMD5Header
 	u8 crypto[16];
 } ATTRIBUTE_PACKED;
 
+/* the screenshot an emulator saved with a game's newest save, in the emulator's save folder dir:
+   <rom>.png (the PS1 and N64 forks: one per game, rewritten at each save), <rom> Auto.png and
+   <rom> <slot>.png (Snes9x, VBA and FCE Ultra GX), <rom>__<slot>.png (Genesis Plus GX). Empty if none. */
+static string _savePreview(const char *dir, const char *rom)
+{
+	if(dir == NULL || dir[0] == '\0' || rom == NULL || rom[0] == '\0')
+		return string();
+	string best;
+	time_t bestTime = 0;
+	char path[MAX_FAT_PATH];
+	for(int i = -2; i < 20; ++i)
+	{
+		if(i == -2)
+			snprintf(path, sizeof(path), "%s/%s.png", dir, rom);
+		else if(i == -1)
+			snprintf(path, sizeof(path), "%s/%s Auto.png", dir, rom);
+		else if(i < 10)
+			snprintf(path, sizeof(path), "%s/%s %d.png", dir, rom, i);
+		else
+			snprintf(path, sizeof(path), "%s/%s__%d.png", dir, rom, i - 10);
+		struct stat st;
+		if(stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && (best.empty() || st.st_mtime > bestTime))
+		{
+			best = path;
+			bestTime = st.st_mtime;
+		}
+	}
+	return best;
+}
+
 // loads game banner and sound to be played by mainloop
 void * CMenu::_gameSoundThread(void *obj)
 {
@@ -784,6 +811,15 @@ void * CMenu::_gameSoundThread(void *obj)
 	cached_banner[255] = '\0';
 	
 	const dir_discHdr *GameHdr = CoverFlow.getHdr();
+
+	/* moved here by left/right from a game whose stand-in sound was played: that sound is kept
+	   (left playing, or quiet if it has finished) when this game's is the same one; otherwise it
+	   is replaced below. Only plugin and GC games have stand-in sounds, so stop it now for others */
+	const string keptKey = m->m_keepSameSound ? m->m_gameSoundKey : string();
+	m->m_keepSameSound = false;
+	m->m_gameSoundKey.clear();
+	if(!keptKey.empty() && GameHdr->type != TYPE_PLUGIN && GameHdr->type != TYPE_GC_GAME)
+		m->m_gameSound.FreeMemory();
 	
 	if(GameHdr->type == TYPE_PLUGIN)
 	{
@@ -826,28 +862,39 @@ void * CMenu::_gameSoundThread(void *obj)
 				}
 			}
 		}
-		/* if no banner try getting snap shot */
-		if((custom_bnr_size == 0 || custom_bnr_file == NULL) && m->m_platform.loaded())
+		/* no custom banner: the preview is a picture. First the screenshot saved with the game's newest
+		   save (the emulator's save folder, the plugin's previewdir), then a snapshot found through the
+		   platform's GameTDB, then the console's boot screen (the plugin's previewboot) */
+		if(custom_bnr_size == 0 || custom_bnr_file == NULL)
 		{
 			//gprintf("trying to get snapshot\n");
 			m_banner.DeleteBanner();
 			char GameID[7];
 			char platformName[16];
+			platformName[0] = '\0';
 			const char *TMP_Char = NULL;
 			GameTDB gametdb;
+			string snap_file;
 			
 			strncpy(m_plugin.PluginMagicWord, fmt("%08x", GameHdr->settings[0]), 8);
-			snprintf(platformName, sizeof(platformName), "%s", m->m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "").c_str());
 			strcpy(GameID, GameHdr->id);// GameHdr->id is null terminated
-			
-			if(strlen(platformName) != 0 && strcasecmp(GameID, "PLUGIN") != 0)
-			{	
-				string newName = m->m_platform.getString("COMBINED", platformName);
-				if(newName.empty())
-					m->m_platform.remove("COMBINED", platformName);
-				else
-					snprintf(platformName, sizeof(platformName), "%s", newName.c_str());
+			if(m->m_platform.loaded())
+			{
+				snprintf(platformName, sizeof(platformName), "%s", m->m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "").c_str());
+				if(strlen(platformName) != 0)
+				{
+					string newName = m->m_platform.getString("COMBINED", platformName);
+					if(newName.empty())
+						m->m_platform.remove("COMBINED", platformName);
+					else
+						snprintf(platformName, sizeof(platformName), "%s", newName.c_str());
+				}
+			}
 
+			snap_file = _savePreview(m_plugin.GetPreviewDir(GameHdr->settings[0]), fileName);
+			
+			if(snap_file.empty() && strlen(platformName) != 0 && strcasecmp(GameID, "PLUGIN") != 0)
+			{	
 				/* Load platform name.xml database to get game's info using the gameID */
 				gametdb.OpenFile(fmt("%s/%s/%s.xml", m->m_pluginDataDir.c_str(), platformName, platformName));
 				if(gametdb.IsLoaded())
@@ -877,44 +924,45 @@ void * CMenu::_gameSoundThread(void *obj)
 						snap_path = fmt("%s/%s/%s.png", m->m_snapDir.c_str(), platformName, GameID);
 
 					if(fsop_FileExist(snap_path))
-					{
-						m->m_snapshot_loaded = true;
-						TexHandle.fromImageFile(m->m_game_snap, snap_path);
-						/* get snapshot position and dimensions to center it on the snap background */
-						int snap_w = m->m_game_snap.width;
-						int snap_h = m->m_game_snap.height;
-						int width_over = snap_w - m->snapbg_w;
-						int height_over = snap_h - m->snapbg_h;
-						float aspect_ratio = (float)snap_w / (float)snap_h;
-						if(width_over > 0 || height_over > 0)
-						{
-							if(width_over > height_over)
-							{
-								snap_w = m->snapbg_w;
-								snap_h = (int)((float)snap_w / aspect_ratio);
-							}
-							else
-							{
-								snap_h = m->snapbg_h;
-								snap_w = (int)((float)snap_h * aspect_ratio);
-							}
-						}
-
-						int x_pos = (m->snapbg_w - snap_w) / 2 + m->snapbg_x;
-						int y_pos = (m->snapbg_h - snap_h) / 2 + m->snapbg_y;
-						m_btnMgr.setTexture(m->m_gameLblSnap, m->m_game_snap, x_pos, y_pos, snap_w, snap_h);
-						
-						/* get possible overlay */
-						const char *overlay_path = fmt("%s/%s_overlay.png", m->m_snapDir.c_str(), platformName);
-						if(fsop_FileExist(overlay_path))
-						{
-							TexHandle.fromImageFile(m->m_game_overlay, overlay_path);
-							m_btnMgr.setTexture(m->m_gameLblOverlay, m->m_game_overlay, x_pos, y_pos, snap_w, snap_h);
-						}
-						else
-							TexHandle.Cleanup(m->m_game_overlay);
-					}
+						snap_file = snap_path;
 				}
+			}
+			if(snap_file.empty())
+			{
+				const char *boot = m_plugin.GetPreviewBoot(GameHdr->settings[0]);
+				if(boot[0] != '\0')
+				{
+					const char *boot_path = strchr(boot, ':') != NULL ? boot : fmt("%s/%s", m->m_snapDir.c_str(), boot);
+					if(fsop_FileExist(boot_path))
+						snap_file = boot_path;
+				}
+			}
+			if(!snap_file.empty() && TexHandle.fromImageFile(m->m_game_snap, snap_file.c_str()) == TE_OK)
+			{
+				m->m_snapshot_loaded = true;
+				/* fit the snapshot to the snapshot background, scaled up or down, keeping its shape */
+				int snap_w = m->m_game_snap.width;
+				int snap_h = m->m_game_snap.height;
+				if(snap_w > 0 && snap_h > 0)
+				{
+					float scale = std::min((float)m->snapbg_w / (float)snap_w, (float)m->snapbg_h / (float)snap_h);
+					snap_w = (int)((float)snap_w * scale + 0.5f);
+					snap_h = (int)((float)snap_h * scale + 0.5f);
+				}
+
+				int x_pos = (m->snapbg_w - snap_w) / 2 + m->snapbg_x;
+				int y_pos = (m->snapbg_h - snap_h) / 2 + m->snapbg_y;
+				m_btnMgr.setTexture(m->m_gameLblSnap, m->m_game_snap, x_pos, y_pos, snap_w, snap_h);
+				
+				/* get possible overlay */
+				const char *overlay_path = strlen(platformName) != 0 ? fmt("%s/%s_overlay.png", m->m_snapDir.c_str(), platformName) : NULL;
+				if(overlay_path != NULL && fsop_FileExist(overlay_path))
+				{
+					TexHandle.fromImageFile(m->m_game_overlay, overlay_path);
+					m_btnMgr.setTexture(m->m_gameLblOverlay, m->m_game_overlay, x_pos, y_pos, snap_w, snap_h);
+				}
+				else
+					TexHandle.Cleanup(m->m_game_overlay);
 			}
 			if(!m->m_snapshot_loaded)
 			{
@@ -938,16 +986,24 @@ void * CMenu::_gameSoundThread(void *obj)
 				strcat(game_sound, ".ogg");
 				found = true;
 			}
-			if(found)
-			{
-				u32 size = 0;
-				u8 *sf = fsop_ReadFile(game_sound, &size);
-				m->m_gameSound.Load(sf, size);
-			}
+			const string soundKey = found ? string(game_sound) : string("plugin:") + m_plugin.GetBannerSoundPath(GameHdr->settings[0]);
+			if(soundKey == keptKey && m->m_gameSound.IsLoaded())
+				;// the sound just played: not replayed
 			else
-				m->m_gameSound.Load(m_plugin.GetBannerSound(GameHdr->settings[0]), m_plugin.GetBannerSoundSize());
+			{
+				if(found)
+				{
+					u32 size = 0;
+					u8 *sf = fsop_ReadFile(game_sound, &size);
+					m->m_gameSound.Load(sf, size);
+				}
+				else
+					m->m_gameSound.Load(m_plugin.GetBannerSound(GameHdr->settings[0]), m_plugin.GetBannerSoundSize());
+				if(m->m_gameSound.IsLoaded())
+					m->m_gamesound_changed = true;
+			}
 			if(m->m_gameSound.IsLoaded())
-				m->m_gamesound_changed = true;
+				m->m_gameSoundKey = soundKey;
 			m->m_soundThrdBusy = false;
 			return NULL;
 		}
@@ -1011,11 +1067,18 @@ void * CMenu::_gameSoundThread(void *obj)
 		GC_Disc_Reader.clear();
 		if(m->m_gc_play_default_sound)
 		{
-			//get wiiflow gc ogg sound to play with banner
-			m->m_gameSound.Load(gc_ogg, gc_ogg_size, false);
+			//get wiiflow gc ogg sound to play with banner, unless it's the sound just played
+			if(keptKey != "gc:default" || !m->m_gameSound.IsLoaded())
+			{
+				m->m_gameSound.Load(gc_ogg, gc_ogg_size, false);
+				if(m->m_gameSound.IsLoaded())
+					m->m_gamesound_changed = true;
+			}
 			if(m->m_gameSound.IsLoaded())
-				m->m_gamesound_changed = true;
+				m->m_gameSoundKey = "gc:default";
 		}
+		else
+			m->m_gameSound.FreeMemory();
 		m->m_soundThrdBusy = false;
 		return NULL;
 	}
@@ -1116,9 +1179,15 @@ void * CMenu::_gameSoundThread(void *obj)
 
 u8 *GameSoundStack = NULL;
 u32 GameSoundSize = 0x10000; //64kb
-void CMenu::_playGameSound(void)// starts banner and gamesound loading thread
+void CMenu::_playGameSound(bool keepSameSound)// starts banner and gamesound loading thread
 {
-	_cleanupBanner(true);
+	/* keepSameSound: keep a stand-in sound that has been played (not one still waiting to start,
+	   m_gamesound_changed), so the thread can leave it be if the next game has the same one */
+	_stopGameSoundThread();
+	keepSameSound = keepSameSound && !m_gamesound_changed && !m_gameSoundKey.empty() && m_gameSound.IsLoaded();
+	_cleanupBanner(true, keepSameSound);
+	m_keepSameSound = keepSameSound;
+	m_soundMayKeep = keepSameSound;
 	m_gamesound_changed = false;
 	if(m_bnrSndVol == 0) 
 		return;

@@ -191,7 +191,6 @@ private:
 	TexData m_configBg;
 	TexData m_cheatBg;
 	TexData m_downloadBg;
-	TexData m_gameinfoBg;
 	TexData m_codeBg;
 	TexData m_aboutBg;
 	TexData m_wbfsBg;
@@ -449,22 +448,6 @@ private:
 	s16 m_cheatBtnItem[4];
 	s16 m_cheatLblUser[4];
 // Gameinfo menu
-	s16 m_gameinfoLblTitle;
-	s16 m_gameinfoLblID;
-	s16 m_gameinfoLblSynopsis;
-	s16 m_gameinfoLblDev;
-	s16 m_gameinfoLblRegion;
-	s16 m_gameinfoLblPublisher;
-	s16 m_gameinfoLblRlsdate;
-	s16 m_gameinfoLblGenre;
-	s16 m_gameinfoLblRating;
-	s16 m_gameinfoLblWifiplayers;
-	s16 m_gameinfoLblUser[5];
-	s16 m_gameinfoLblControlsReq[4];
-	s16 m_gameinfoLblControls[4];
-	s16 m_gameinfoLblSnap;
-	s16 m_gameinfoLblCartDisk;
-	s16 m_gameinfoLblOverlay;
 	s16 m_gameLblSnap;
 	s16 m_gameLblOverlay;
 	TexData m_game_snap;
@@ -714,7 +697,6 @@ private:
 	void _initCodeMenu();
 	void _initCFThemeMenu();
 	void _initGameMenu();
-	void _initGameInfoMenu();
 	void _initConfigGameMenu();
 	void _initCheatSettingsMenu();
 	void _initCoverBanner();
@@ -738,7 +720,6 @@ private:
 	void _textDownload(void);
 	void _textCode(void);
 	void _textGame(void);
-	void _textGameInfo(void);
 	void _textConfigGame(void);
 	void _textCheatSettings(void);
 	void _textCoverBanner(void);
@@ -768,7 +749,6 @@ private:
 	void _hideCode(bool instant = false);
 	void _hideCFTheme(bool instant = false);
 	void _hideGame(bool instant = false);
-	void _hideGameInfo(bool instant = false);
 	void _hideConfigGame(bool instant = true);
 	void _hideConfigGCGame(bool instant = true);
 	void _hideCheatSettings(bool instant = false);
@@ -801,7 +781,6 @@ private:
 	void _showGame(void);
 	void _showConfigGame(void);
 	void _showConfigGCGame(void);
-	void _showGameInfo(void);
 	void _showCheatSettings(void);
 	void _showCoverBanner(void);
 	void _showWBFS(WBFS_OP op);
@@ -827,7 +806,6 @@ private:
 	bool _code(char code[4], bool erase = false);
 	void _cfTheme(void);
 	void _game(bool launch = false);
-	bool _gameinfo(void);
 	void _configGame(const dir_discHdr *GameHdr, bool disc = false);
 	void _configGCGame(const dir_discHdr *GameHdr, bool disc = false);
 	void _CheatSettings();
@@ -948,10 +926,10 @@ private:
 	void _setCurrentItem(const dir_discHdr *hdr);
 	/* a coverflow position key: the favourites-only list keeps its own ("current_item_fav") */
 	string _posKey(const char *key) { return m_favorites ? string(key) + "_fav" : string(key); }
-	void _cleanupBanner(bool gamechange = false);
+	void _cleanupBanner(bool gamechange = false, bool keepSound = false);
 	void _cleanupVideo();
 	bool _startVideo();
-	void _playGameSound(void);
+	void _playGameSound(bool keepSameSound = false);
 	void _stopGameSoundThread(void);
 	static void * _gameSoundThread(void *obj);
 	GuiSound m_gameSound;
@@ -959,6 +937,13 @@ private:
 	volatile bool m_soundThrdBusy;
 	lwp_t m_gameSoundThread;
 	bool m_gamesound_changed;
+	/* m_gameSoundKey: which stand-in preview sound m_gameSound holds (a plugin's default sound or
+	   game sound file, the GC default), empty for a game's own banner sound. m_keepSameSound tells
+	   the sound thread that moving to the next game may keep that sound rather than replay it;
+	   m_soundMayKeep: while that thread works out whether it keeps it, the music isn't faded */
+	string m_gameSoundKey;
+	bool m_keepSameSound;
+	bool m_soundMayKeep;
 	u8 m_bnrSndVol;
 	bool m_video_playing;
 	
