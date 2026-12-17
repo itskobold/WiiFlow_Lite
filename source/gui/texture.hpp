@@ -39,6 +39,7 @@ public:
 	TexErr fromTHP(TexData *dest, const u8 *buffer, u32 w, u32 h);
 private:
 	void _reduceAlpha(TexData &dest, bool reduce_alpha);
+	void _fillTransparent(TexData &dest);
 	void _resize(u8 *dst, u32 dstWidth, u32 dstHeight, const u8 *src, u32 srcWidth, u32 srcHeight);
 	void _resizeD2x2(u8 *dst, const u8 *src, u32 srcWidth, u32 srcHeight);
 	u8 *_genMipMaps(u8 *&src, u32 width, u32 height, u8 maxLOD, u32 lod0Width, u32 lod0Height);

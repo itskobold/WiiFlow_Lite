@@ -548,12 +548,57 @@ TexErr STexture::fromPNG(TexData &dest, const u8 *buffer, u8 f, u32 minMipSize, 
 				break;
 		}
 		PNGU_ReleaseImageContext(ctx);
+		_fillTransparent(dest);
 	}
 	DCFlushRange(dest.data, dest.dataSize);
 	// reduceAlpha only used for cover region flag images on cover settings menu.
 	// on and off images use the same image but off has its alpha reduced.
 	_reduceAlpha(dest, reduce_alpha);
 	return TE_OK;
+}
+
+/* Fully transparent pixels keep whatever colour the image stored in them: black, in most GIMP
+   exports and stock theme images. Bilinear filtering blends that colour into the visible edge
+   whenever a texture is scaled or stretched (zooming buttons, a button's stretched middle), a dark
+   fringe. So each fully transparent pixel next to a visible one gets the alpha-weighted average
+   colour of its visible neighbours; its alpha stays 0, so nothing new shows. One pass is enough:
+   the 2x2 texels a bilinear sample mixes are all neighbours of each other. */
+void STexture::_fillTransparent(TexData &dest)
+{
+	if(dest.format != GX_TF_RGBA8 || dest.data == NULL || dest.maxLOD != 0)
+		return;
+	const int w = dest.width;
+	const int h = dest.height;
+	u8 *d = dest.data;
+	for(int y = 0; y < h; ++y)
+	{
+		for(int x = 0; x < w; ++x)
+		{
+			u32 i = coordsRGBA8(x, y, w);
+			if(d[i] != 0)// A, then R at +1, G at +32, B at +33
+				continue;
+			u32 r = 0, g = 0, b = 0, a = 0;
+			for(int ny = (y > 0 ? y - 1 : 0); ny <= (y < h - 1 ? y + 1 : y); ++ny)
+			{
+				for(int nx = (x > 0 ? x - 1 : 0); nx <= (x < w - 1 ? x + 1 : x); ++nx)
+				{
+					u32 j = coordsRGBA8(nx, ny, w);
+					u32 na = d[j];// filled pixels keep alpha 0, so they are never read as a source
+					if(na == 0)
+						continue;
+					r += d[j + 1] * na;
+					g += d[j + 32] * na;
+					b += d[j + 33] * na;
+					a += na;
+				}
+			}
+			if(a == 0)
+				continue;
+			d[i + 1] = r / a;
+			d[i + 32] = g / a;
+			d[i + 33] = b / a;
+		}
+	}
 }
 
 void STexture::_reduceAlpha(TexData &dest, bool reduce_alpha)
