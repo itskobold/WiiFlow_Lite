@@ -28,7 +28,7 @@ enum {
 };
 
 /* Writes the hint (if it isn't already there). ios: the IOS slot it is for, 0 for any.
-   title: the full title ID, or only its lower half (the game ID) with the upper half 0.
+   title: the full title ID, or only its lower half (the game ID) with the upper half 0, or 0 for any title on that IOS.
    ISFS must be up and NAND emulation off. True if the hint is on the NAND now. */
 bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title);
 

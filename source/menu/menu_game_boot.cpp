@@ -636,14 +636,15 @@ void CMenu::_launchPlugin(dir_discHdr *hdr)
 	if(hdr->settings[0] == 1414875969) //wiituka
 		settime(637962048000000000);// Aug 16, 2022
 	
-	/* the emulators start a DS4 as a Classic Controller (fakemote's launch hint): they run on
-	   IOS58 under WiiFlow's own title; other plugins keep fakemote's own choice */
+	/* the emulators start a DS4 as a Classic Controller (fakemote's launch hint). The hint is
+	   for whatever runs next, any title (ES names none after the IOS reload) and any IOS
+	   (IOS58's kernel doesn't report its slot); WiiFlow deletes it at startup, before its own
+	   IOS reload, and for every other launch. Other plugins keep fakemote's own choice */
 	bool emulator = FakemoteHint_IsEmulator(plugin_file);
 	if(emulator)
 	{
-		u64 ownTitle = 0;
 		NandHandle.Init_ISFS();
-		if(ES_GetTitleID(&ownTitle) < 0 || !FakemoteHint_Set(FMHINT_START_CLASSIC, FMHINT_HOLD_UPRIGHT, 58, ownTitle))
+		if(!FakemoteHint_Set(FMHINT_START_CLASSIC, FMHINT_HOLD_UPRIGHT, 0, 0))
 			FakemoteHint_Clear();
 	}
 
