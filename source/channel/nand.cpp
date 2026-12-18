@@ -73,6 +73,11 @@ void Nand::Init()
 	EmuDevice = WII_NAND;
 	Partition = 0;
 	FullMode = 0x100;
+	SdHdr = NULL;
+	SdFrags = NULL;
+	SdFragsLen = 0;
+	SdLog = NULL;
+	SdImageRet = 1;
 	memset(NandPath, 0, sizeof(NandPath));
 	isfs_inited = false;
 }
@@ -114,7 +119,7 @@ s32 Nand::Nand_Unmount(NandDevice *Device)
 	return ret;
 }
 
-s32 Nand::Nand_Enable(NandDevice *Device)
+s32 Nand::Nand_Enable(NandDevice *Device, u32 extraMode)
 {
 	gprintf("Enabling NAND Emulator...");
 	s32 fd = IOS_Open("/dev/fs", 0);
@@ -128,7 +133,8 @@ s32 Nand::Nand_Enable(NandDevice *Device)
 
 	static ioctlv vector[2] ATTRIBUTE_ALIGN(32);
 
-	static u32 mode ATTRIBUTE_ALIGN(32) = Device->Mode | FullMode;
+	static u32 mode ATTRIBUTE_ALIGN(32);
+	mode = Device->Mode | FullMode | extraMode;
 
 	vector[0].data = &mode;
 	vector[0].len = sizeof(u32);
@@ -141,6 +147,29 @@ s32 Nand::Nand_Enable(NandDevice *Device)
 	gprintf(" %s!\n", ret < 0 ? "failed" : "OK");
 	return ret;
 } 
+
+/* The virtual SD card's image to the d2x FAT module (IOCTL_FAT_SDIMAGE), after the USB mount: a cIOS without it
+   refuses the ioctl, and emulation then goes on without the card */
+s32 Nand::Nand_SetSdImage(void)
+{
+	s32 fd = IOS_Open("fat", 0);
+	if(fd < 0)
+		return fd;
+
+	static ioctlv vector[3] ATTRIBUTE_ALIGN(32);
+	vector[0].data = (void *)SdHdr;
+	vector[0].len = 3 * sizeof(u32);
+	vector[1].data = (void *)SdFrags;
+	vector[1].len = SdFragsLen;
+	vector[2].data = (void *)SdLog;
+	vector[2].len = SdLog != NULL ? strlen(SdLog) + 1 : 0;
+
+	s32 ret = IOS_Ioctlv(fd, 0xF8, SdLog != NULL && SdLog[0] ? 3 : 2, 0, vector);
+	IOS_Close(fd);
+
+	gprintf("Virtual SD card image: %d\n", ret);
+	return ret;
+}
 
 s32 Nand::Nand_Disable(void)
 {
@@ -166,7 +195,17 @@ s32 Nand::Enable_Emu()
 	if(ret < 0)
 		return ret;
 
-	ret = Nand_Enable(Device);
+	/* the virtual SD card, if one is set: MODE_SDIMAGE (0x200) sends games' SD slot to it */
+	u32 extraMode = 0;
+	SdImageRet = 1;
+	if(SdHdr != NULL && EmuDevice == EMU_USB)
+	{
+		SdImageRet = Nand_SetSdImage();
+		if(SdImageRet >= 0)
+			extraMode = 0x200;
+	}
+
+	ret = Nand_Enable(Device, extraMode);
 	if(ret < 0)
 		return ret;
 
@@ -1025,6 +1064,9 @@ s32 Nand::PreNandCfg(bool miis, bool realconfig)
 	CreatePath(FullNANDPath);
 	CreatePath("%s/shared2", FullNANDPath);
 	CreatePath("%s/shared2/sys", FullNANDPath);
+	CreatePath("%s/shared2/sys/net", FullNANDPath);
+	CreatePath("%s/shared2/sys/net/02", FullNANDPath);
+	CreatePath("%s/shared2/wc24", FullNANDPath);
 	CreatePath("%s/shared2/menu", FullNANDPath);
 	CreatePath("%s/shared2/menu/FaceLib", FullNANDPath);
 	CreatePath("%s/title", FullNANDPath);
@@ -1044,6 +1086,76 @@ s32 Nand::PreNandCfg(bool miis, bool realconfig)
 
 		snprintf(dest, sizeof(dest), "%s%s", FullNANDPath, TXTPATH);
 		__DumpNandFile(TXTPATH, dest);
+
+		/* Sync /shared2/sys/net/02/config.dat from real NAND while preserving any manual DNS
+		   (e.g. WiiLink DNS 167.235.229.36) already set on the emuNAND if real NAND uses Auto DNS */
+		static const char NETCFGPATH[] = "/shared2/sys/net/02/config.dat";
+		static const u32 NETCFG_SIZE = 7004;
+		static const u32 SLOT_SIZE = 0x91C;
+		u8 savedDns[8] = {0};
+		bool hasSavedDns = false;
+		snprintf(dest, sizeof(dest), "%s%s", FullNANDPath, NETCFGPATH);
+		FILE *ef = fopen(dest, "rb");
+		if(ef != NULL)
+		{
+			u8 *buf = (u8 *)malloc(NETCFG_SIZE);
+			if(buf != NULL && fread(buf, 1, NETCFG_SIZE, ef) == NETCFG_SIZE)
+			{
+				for(int s = 0; s < 3; ++s)
+				{
+					u8 *slot = buf + 8 + s * SLOT_SIZE;
+					if((slot[0] & 0x80) && !(slot[0] & 0x02) && (slot[16] | slot[17] | slot[18] | slot[19]))
+					{
+						memcpy(savedDns, slot + 16, 8);
+						hasSavedDns = true;
+						break;
+					}
+				}
+			}
+			free(buf);
+			fclose(ef);
+		}
+		__DumpNandFile(NETCFGPATH, dest);
+		if(hasSavedDns)
+		{
+			FILE *nf = fopen(dest, "r+b");
+			if(nf != NULL)
+			{
+				u8 *buf = (u8 *)malloc(NETCFG_SIZE);
+				if(buf != NULL && fread(buf, 1, NETCFG_SIZE, nf) == NETCFG_SIZE)
+				{
+					bool patched = false;
+					for(int s = 0; s < 3; ++s)
+					{
+						u8 *slot = buf + 8 + s * SLOT_SIZE;
+						if((slot[0] & 0x80) && (slot[0] & 0x02))
+						{
+							slot[0] &= ~0x02; // clear DNS_DHCP
+							memcpy(slot + 16, savedDns, 8);
+							patched = true;
+							break;
+						}
+					}
+					if(patched)
+					{
+						rewind(nf);
+						fwrite(buf, 1, NETCFG_SIZE, nf);
+					}
+				}
+				free(buf);
+				fclose(nf);
+			}
+		}
+
+		/* Sync /shared2/wc24/nwc24msg.cfg from real NAND when present (keeps WiiLink Mail ID synced to current Wii) */
+		static const char WC24MSGPATH[] = "/shared2/wc24/nwc24msg.cfg";
+		s32 wfd = ISFS_Open(WC24MSGPATH, ISFS_OPEN_READ);
+		if(wfd >= 0)
+		{
+			ISFS_Close(wfd);
+			snprintf(dest, sizeof(dest), "%s%s", FullNANDPath, WC24MSGPATH);
+			__DumpNandFile(WC24MSGPATH, dest);
+		}
 	}
 	if(miis)
 	{

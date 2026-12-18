@@ -71,6 +71,7 @@ public:
 	void renderStencil(void);
 	int stencilVal(int x, int y);
 	void setCustomWaitImgs(const char *path, bool loop);
+	void setWaitProgress(float progress) { m_waitProgress = progress; }
 	void hideWaitMessage();
 	void waitMessage(float delay);
 	void waitMessage(const vector<TexData> &tex, float delay);
@@ -103,6 +104,7 @@ private:
 	float m_vpW;
 	float m_vpH;
 	float m_waitMessageDelay;
+	volatile float m_waitProgress;
 	volatile bool m_showWaitMessage;
 	volatile bool m_WaitThreadRunning;
 	volatile bool m_showingWaitMessages;

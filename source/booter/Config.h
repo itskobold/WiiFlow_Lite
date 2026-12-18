@@ -59,6 +59,8 @@ struct the_CFG {
 	u32 hooktype;
 	u32 returnTo;
 	bool use_led;
+	u8 relaunchHook;// channels: hook ES_LaunchTitle so title launches return through WiiFlow
+	u8 launchTrace;// Wii games: each booter step appended to ISFS /tmp/wftrace.txt
 } ATTRIBUTE_PACKED;
 
 #endif /* _CFG_HPP_ */

@@ -163,7 +163,7 @@ void CMenu::_showCF(bool refreshList)
 					break;
 				case COVERFLOW_CHANNEL:
 					Msg = _t("main3", L"No titles found in");
-					Pth = sfmt("%s:/%s/%s", DeviceName[currentPartition],  emu_nands_dir, m_cfg.getString(CHANNEL_DOMAIN, "current_emunand").c_str());
+					Pth = sfmt("%s:%s", DeviceName[currentPartition], _nandPath(EMU_NAND, m_cfg.getString(CHANNEL_DOMAIN, "current_emunand")).c_str());
 					break;
 				case COVERFLOW_HOMEBREW:
 					Msg = _t("main4", L"No apps found in");

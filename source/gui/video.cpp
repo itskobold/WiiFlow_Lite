@@ -105,7 +105,7 @@ CVideo::CVideo(void) :
 	m_rmode(NULL), m_frameBuf(), m_curFB(0), m_fifo(NULL),
 	m_yScale(0.0f), m_xfbHeight(0), m_wide(false),
 	m_width2D(640), m_height2D(480), m_x2D(0), m_y2D(0), m_aa(0), m_aaAlpha(false),
-	m_aaWidth(0), m_aaHeight(0), m_screensaver_alpha(0), m_showWaitMessage(false), 
+	m_aaWidth(0), m_aaHeight(0), m_screensaver_alpha(0), m_waitProgress(-1.f), m_showWaitMessage(false), 
 	m_WaitThreadRunning(false), m_showingWaitMessages(false)
 {
 	memset(m_frameBuf, 0, sizeof m_frameBuf);
@@ -590,6 +590,7 @@ void * CVideo::_showWaitMessages(void *obj)// wait images thread
 	//s16 currentLightLevel = 0;
 
 	vector<TexData>::iterator waitItr = m->m_waitMessages.begin();// set start frame image
+	float lastProg = -2.f;
 	m->_clearScreen();
 
 	m->prepare();
@@ -598,33 +599,27 @@ void * CVideo::_showWaitMessages(void *obj)// wait images thread
 	//gprintf("Wait Message Thread: Start\nDelay: %d, Images: %d\n", waitFrames, m->m_waitMessages.size());
 	while(m->m_showWaitMessage)
 	{
-		/*currentLightLevel += fadeDirection * 5;
-		if(currentLightLevel >= 255) 
+		float prog = m->m_waitProgress;
+		bool progChanged = prog != lastProg;
+		if(waitFrames == 0 || progChanged)// if delay count reaches 0 or progress changed
 		{
-			currentLightLevel = 255;
-			fadeDirection = -1;
-		}
-		else if(currentLightLevel <= 0)
-		{
-			currentLightLevel = 0;
-			fadeDirection = 1;
-		}*/
-		//wiiLightSetLevel(currentLightLevel);
-
-		if(waitFrames == 0)// if delay count reaches 0
-		{
-			m->waitMessage(*waitItr);// draw frame image
-			waitItr += PNGfadeDirection;// move to next image
-			if(waitLoop && waitItr == m->m_waitMessages.end())
-				waitItr = m->m_waitMessages.begin();
-			else if(!waitLoop && (waitItr + 1 == m->m_waitMessages.end() || waitItr == m->m_waitMessages.begin()))
-				PNGfadeDirection *= (-1);// change direction if at beginning or end
-			waitFrames = frames;// reset delay count
+			m->waitMessage(*waitItr);// draw frame image + optional progress bar
+			lastProg = prog;
+			if(waitFrames == 0)
+			{
+				waitItr += PNGfadeDirection;// move to next image
+				if(waitLoop && waitItr == m->m_waitMessages.end())
+					waitItr = m->m_waitMessages.begin();
+				else if(!waitLoop && (waitItr + 1 == m->m_waitMessages.end() || waitItr == m->m_waitMessages.begin()))
+					PNGfadeDirection *= (-1);// change direction if at beginning or end
+				waitFrames = frames;// reset delay count
+			}
 			m->render();
 		}
 		else
 			VIDEO_WaitVSync();
-		waitFrames--;// decrement delay count
+		if(waitFrames > 0)
+			waitFrames--;// decrement delay count
 	}
 	//gprintf("Wait Message Thread: End\n");
 	m->m_showingWaitMessages = false;
@@ -634,6 +629,7 @@ void * CVideo::_showWaitMessages(void *obj)// wait images thread
 void CVideo::hideWaitMessage()// stop wait images thread and wii disc slot light thread
 {
 	m_showWaitMessage = false;
+	m_waitProgress = -1.f;
 	if(waitThread != LWP_THREAD_NULL)
 	{
 		/* end animation */
@@ -687,6 +683,27 @@ void CVideo::waitMessage(const TexData &tex)
 	GX_Position3f32((float)((640 - texWidth) / 2), (float)((480 + tex.height) / 2), 0.f);
 	GX_TexCoord2f32(0.f, 1.f);
 	GX_End();
+
+	float prog = m_waitProgress;
+	if(prog >= 0.f)
+	{
+		if(prog > 1.f)
+			prog = 1.f;
+		f32 barW = m_wide ? 210.f : 280.f;
+		f32 barH = 12.f;
+		f32 barX = (640.f - barW) * 0.5f;
+		f32 barY = (f32)((480 + tex.height) / 2) + 24.f;
+		if(barY + barH + 16.f > 480.f)
+			barY = 440.f;
+		GX_SetNumChans(1);
+		GX_SetNumTexGens(0);
+		GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+		GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+		DrawRectangle(barX - 2.f, barY - 2.f, barW + 4.f, barH + 4.f, (GXColor){0x70, 0x70, 0x70, 0xFF});
+		DrawRectangle(barX, barY, barW, barH, (GXColor){0x18, 0x18, 0x18, 0xFF});
+		if(prog > 0.f)
+			DrawRectangle(barX, barY, barW * prog, barH, (GXColor){0x33, 0xBB, 0xEE, 0xFF});
+	}
 }
 
 /* save screenshot */

@@ -45,6 +45,7 @@ void Sys_SetNeekPath(const char*);
 
 void Open_Inputs(void);
 void Close_Inputs(void);
+void Sys_SetControllersOff(bool off);
 void Sys_ResetWiimoteIR(void);
 void Sys_RefreshWiimoteIR(void);
 

@@ -71,6 +71,9 @@ bool hddInUse[2] = { false, false };
 u32 hdd_sector_size[2] = { 512, 512 };
 bool first = false;
 int usb_libogc_mode = 0;
+static u8 *usb_vbuf = NULL;// a write read back: guard, data, guard (also a read's second copy)
+static u8 *usb_gbuf = NULL;// the guards as they were before the write
+static u32 hdd_sectors[2] = { 0, 0 };
 
 static inline s32 __USBStorage_isMEM2Buffer(const void *buffer)
 {
@@ -138,6 +141,12 @@ void USBStorage2_Deinit()
 	if(mem2_ptr != NULL)
 		MEM2_free(mem2_ptr);
 	mem2_ptr = NULL;
+	if(usb_vbuf != NULL)
+		MEM2_free(usb_vbuf);
+	usb_vbuf = NULL;
+	if(usb_gbuf != NULL)
+		MEM2_free(usb_gbuf);
+	usb_gbuf = NULL;
 	usb_unlock();
 
 	/* Reset Variables */
@@ -190,6 +199,8 @@ s32 USBStorage2_GetCapacity(u32 port, u32 *_sector_size)
 	}
 	else
 		numSectors = IOS_IoctlvFormat(hid, fd, USB_IOCTL_UMS_GET_CAPACITY, ":i", &sectorSize);
+	if(port <= 1 && numSectors)
+		hdd_sectors[port] = numSectors;// the last sector's number: the guards stop short of it
 
 	if(first && numSectors && sectorSize)
 	{
@@ -239,35 +250,60 @@ static void usb_unlock(void)
 	LWP_MutexUnlock(usb_mutex);
 }
 
-/* one transfer to or from mem2_ptr: >= 0 when it worked */
-static s32 usb_transfer(bool write, u32 port, u32 sector, u32 secs)
+/* Checked transfers (2026-12-17). On the saves drive the cIOS's USB driver has twice put a 32 KB
+   write the wrong number of sectors along after a failed transfer (31 sectors on, then one sector
+   back: a packet repeated or lost across a reset), over the boot sector and the FAT. So:
+   - a write is read back with USB_GUARD_SECTORS either side (saved before it), and what came back
+     wrong - the data, or a neighbour it spilled onto - is written again, up to USB_WRITE_ROUNDS
+     times; then the write fails, so libfat stops instead of building on a damaged drive;
+   - a read of up to USB_CHECKED_READ sectors (the FAT and folder pages libfat keeps and writes back)
+     is read twice and must agree, so a shifted page isn't taken in and later written back. */
+#define USB_GUARD_SECTORS	64	// the furthest shift seen was 31 sectors
+#define USB_WRITE_ROUNDS	3
+#define USB_CHECKED_READ	64
+#define USB_READ_TRIES		4
+
+static u32 usb_fixed = 0;// writes or reads that came back wrong and were put right
+static u32 usb_refused = 0;// that couldn't be: the call failed
+
+static bool usb_check_buffers(void)
+{
+	if(usb_vbuf == NULL)
+		usb_vbuf = MEM2_alloc((MAX_BUFFER_SECTORS + 2 * USB_GUARD_SECTORS) * MAX_SECTOR_SIZE);
+	if(usb_gbuf == NULL)
+		usb_gbuf = MEM2_alloc(2 * USB_GUARD_SECTORS * MAX_SECTOR_SIZE);
+	return usb_vbuf != NULL && usb_gbuf != NULL;
+}
+
+/* one transfer to or from buf (MEM2, 32-byte aligned), at most MAX_BUFFER_SECTORS: >= 0 when it worked */
+static s32 usb_transfer(bool write, u32 port, u32 sector, u32 secs, u8 *buf)
 {
 	if(usb_libogc_mode)
 	{
 		USBKeepAliveThreadReset();
 		bool ok;
 		if(write)
-			ok = __io_usbstorage_ogc.writeSectors(sector, secs, mem2_ptr);
+			ok = __io_usbstorage_ogc.writeSectors(sector, secs, buf);
 		else
 		{
 			reading = true;
-			ok = __io_usbstorage_ogc.readSectors(sector, secs, mem2_ptr);
+			ok = __io_usbstorage_ogc.readSectors(sector, secs, buf);
 			reading = false;
 		}
 		return ok ? 0 : -1;
 	}
 	return IOS_IoctlvFormat(hid, fd, write ? USB_IOCTL_UMS_WRITE_SECTORS : USB_IOCTL_UMS_READ_SECTORS,
-		"ii:d", sector, secs, mem2_ptr, secs * hdd_sector_size[port]);
+		"ii:d", sector, secs, buf, secs * hdd_sector_size[port]);
 }
 
-static s32 usb_transfer_tries(bool write, u32 port, u32 sector, u32 secs)
+static s32 usb_transfer_tries(bool write, u32 port, u32 sector, u32 secs, u8 *buf)
 {
 	s32 ret = -1;
 	for(int attempt = 0; attempt < USB_TRIES; ++attempt)
 	{
 		if(attempt > 0)
 			usleep(attempt * 20000);// 20, 40, 60 ms
-		ret = usb_transfer(write, port, sector, secs);
+		ret = usb_transfer(write, port, sector, secs, buf);
 		if(ret >= 0)
 		{
 			if(attempt > 0)
@@ -279,15 +315,104 @@ static s32 usb_transfer_tries(bool write, u32 port, u32 sector, u32 secs)
 	return ret;
 }
 
+/* any number of sectors, in pieces the driver takes */
+static s32 usb_span(bool write, u32 port, u32 sector, u32 secs, u8 *buf)
+{
+	s32 ret = 0;
+	while(secs > 0 && ret >= 0)
+	{
+		const u32 n = secs > MAX_BUFFER_SECTORS ? MAX_BUFFER_SECTORS : secs;
+		ret = usb_transfer_tries(write, port, sector, n, buf);
+		buf += n * hdd_sector_size[port];
+		sector += n;
+		secs -= n;
+	}
+	return ret;
+}
+
+/* mem2_ptr's secs sectors to sector, read back with the guards either side */
+static s32 usb_write_checked(u32 port, u32 sector, u32 secs)
+{
+	const u32 ss = hdd_sector_size[port];
+	const u32 lo = sector >= USB_GUARD_SECTORS ? sector - USB_GUARD_SECTORS : 0;
+	u32 hi = sector + secs + USB_GUARD_SECTORS;
+	if(hdd_sectors[port] > sector + secs && hi > hdd_sectors[port])
+		hi = hdd_sectors[port];
+	const u32 before = sector - lo, after = hi - (sector + secs);
+	u8 *gBefore = usb_gbuf, *gAfter = usb_gbuf + before * ss;
+	if(usb_span(false, port, lo, before, gBefore) < 0 || usb_span(false, port, sector + secs, after, gAfter) < 0)
+	{
+		gprintf("USB write check: couldn't read around sectors %u+%u: write refused\n", sector, secs);
+		usb_refused++;
+		return -1;
+	}
+	for(int round = 0; round < USB_WRITE_ROUNDS; ++round)
+	{
+		s32 ret = usb_transfer_tries(true, port, sector, secs, mem2_ptr);// failed or not: what's there is checked
+		bool read = usb_span(false, port, lo, hi - lo, usb_vbuf) >= 0;
+		bool dataOk = read && memcmp(usb_vbuf + before * ss, mem2_ptr, secs * ss) == 0;
+		bool beforeOk = read && memcmp(usb_vbuf, gBefore, before * ss) == 0;
+		bool afterOk = read && memcmp(usb_vbuf + (before + secs) * ss, gAfter, after * ss) == 0;
+		if(ret >= 0 && dataOk && beforeOk && afterOk)
+		{
+			if(round > 0)
+			{
+				usb_fixed++;
+				gprintf("USB write check: sectors %u+%u right after %d round(s)\n", sector, secs, round + 1);
+			}
+			return ret;
+		}
+		gprintf("USB write check: sectors %u+%u: write %s, read back %s, data %s, %u before %s, %u after %s (round %d)\n",
+			sector, secs, ret >= 0 ? "ok" : "FAILED", read ? "ok" : "FAILED", dataOk ? "right" : "WRONG",
+			before, beforeOk ? "unchanged" : "CHANGED", after, afterOk ? "unchanged" : "CHANGED", round + 1);
+		if(read && !beforeOk)
+			usb_span(true, port, lo, before, gBefore);
+		if(read && !afterOk)
+			usb_span(true, port, sector + secs, after, gAfter);
+	}
+	usb_refused++;
+	gprintf("USB write check: sectors %u+%u still wrong after %d rounds: write refused\n", sector, secs, USB_WRITE_ROUNDS);
+	return -1;
+}
+
+/* secs sectors into mem2_ptr; small reads twice, until two agree */
+static s32 usb_read_checked(u32 port, u32 sector, u32 secs)
+{
+	s32 ret = usb_transfer_tries(false, port, sector, secs, mem2_ptr);
+	if(ret < 0 || secs > USB_CHECKED_READ)
+		return ret;
+	const u32 size = secs * hdd_sector_size[port];
+	for(int i = 0; i < USB_READ_TRIES; ++i)
+	{
+		ret = usb_transfer_tries(false, port, sector, secs, usb_vbuf);
+		if(ret < 0)
+			return ret;
+		if(memcmp(mem2_ptr, usb_vbuf, size) == 0)
+		{
+			if(i > 0)
+			{
+				usb_fixed++;
+				gprintf("USB read check: sectors %u+%u agreed on read %d\n", sector, secs, i + 2);
+			}
+			return ret;
+		}
+		gprintf("USB read check: sectors %u+%u came back different on read %d\n", sector, secs, i + 2);
+		memcpy(mem2_ptr, usb_vbuf, size);
+	}
+	usb_refused++;
+	gprintf("USB read check: sectors %u+%u never read the same twice: read refused\n", sector, secs);
+	return -1;
+}
+
 static s32 usb_rw(bool write, u32 port, u32 sector, u32 numSectors, u8 *buffer)
 {
 	if(buffer == NULL || port > 1)
 		return -1;
 	usb_lock();
-	if(mem2_ptr == NULL || (!usb_libogc_mode && fd < 0))
+	if(mem2_ptr == NULL || (!usb_libogc_mode && fd < 0) || !usb_check_buffers())
 	{
 		usb_unlock();
-		return mem2_ptr == NULL ? IPC_ENOMEM : fd;
+		return mem2_ptr == NULL || usb_vbuf == NULL || usb_gbuf == NULL ? IPC_ENOMEM : fd;
 	}
 	if(!usb_libogc_mode)
 		USBStorage2_SetPort(port);
@@ -298,16 +423,28 @@ static s32 usb_rw(bool write, u32 port, u32 sector, u32 numSectors, u8 *buffer)
 		const u32 secs = numSectors > MAX_BUFFER_SECTORS ? MAX_BUFFER_SECTORS : numSectors;
 		const u32 size = secs * secSize;
 		if(write)
+		{
 			memcpy(mem2_ptr, buffer, size);
-		ret = usb_transfer_tries(write, port, sector, secs);
-		if(ret >= 0 && !write)
-			memcpy(buffer, mem2_ptr, size);
+			ret = usb_write_checked(port, sector, secs);
+		}
+		else
+		{
+			ret = usb_read_checked(port, sector, secs);
+			if(ret >= 0)
+				memcpy(buffer, mem2_ptr, size);
+		}
 		buffer += size;
 		sector += secs;
 		numSectors -= secs;
 	}
 	usb_unlock();
 	return ret;
+}
+
+void USBStorage2_GetCheckCounts(u32 *fixed, u32 *refused)
+{
+	*fixed = usb_fixed;
+	*refused = usb_refused;
 }
 
 s32 USBStorage2_ReadSectors(u32 port, u32 sector, u32 numSectors, void *buffer)

@@ -470,6 +470,19 @@ void CMenu::_listEmuNands(const char *path, vector<string> &nands)
 	sort(nands.begin(), nands.end());
 }
 
+/* an emuNAND's path on its device ("/nands/default"; "/WII DLC" when its folder is the top) */
+string CMenu::_nandPath(bool savesnand, const string &name)
+{
+	const char *dir = savesnand ? save_nands_dir : emu_nands_dir;
+	return dir[0] ? sfmt("/%s/%s", dir, name.c_str()) : sfmt("/%s", name.c_str());
+}
+
+/* the folder an emuNAND is chosen from ("usb1:/WII SAVES/nands", "usb1:/") */
+string CMenu::_nandsDir(bool savesnand, int part)
+{
+	return sfmt("%s:/%s", DeviceName[part], savesnand ? save_nands_dir : emu_nands_dir);
+}
+
 void CMenu::_getEmuNands(void)
 {
 	u8 i;
@@ -479,7 +492,7 @@ void CMenu::_getEmuNands(void)
 	int savesPart = m_cfg.getInt(WII_DOMAIN, "savepartition", -1);
 
 	/* emu Nands */
-	_listEmuNands(fmt("%s:/%s", DeviceName[emuPart], emu_nands_dir), emuNands);
+	_listEmuNands(_nandsDir(EMU_NAND, emuPart).c_str(), emuNands);
 	
 	if(emuNands.empty())// in case device has been temporarily disconnected
 		emuNands.push_back(emuNand);
@@ -506,7 +519,7 @@ void CMenu::_getEmuNands(void)
 	}
 	
 	/* saves Nands */
-	_listEmuNands(fmt("%s:/%s", DeviceName[savesPart],  emu_nands_dir), savesNands);
+	_listEmuNands(_nandsDir(SAVES_NAND, savesPart).c_str(), savesNands);
 
 	if(savesNands.empty())
 		savesNands.push_back(savesNand);
@@ -588,12 +601,12 @@ int CMenu::_FindEmuPart(bool savesnand, bool skipchecks)
 	if(savesnand)
 	{
 		emuPart = m_cfg.getInt(WII_DOMAIN, "savepartition");
-		strncpy(tmpPath, fmt("/%s/%s",  emu_nands_dir, m_cfg.getString(WII_DOMAIN, "current_save_emunand").c_str()), sizeof(tmpPath) - 1);
+		strncpy(tmpPath, _nandPath(SAVES_NAND, m_cfg.getString(WII_DOMAIN, "current_save_emunand")).c_str(), sizeof(tmpPath) - 1);
 	}
 	else
 	{
 		emuPart = m_cfg.getInt(CHANNEL_DOMAIN, "partition");
-		strncpy(tmpPath, fmt("/%s/%s",  emu_nands_dir, m_cfg.getString(CHANNEL_DOMAIN, "current_emunand").c_str()), sizeof(tmpPath) - 1);
+		strncpy(tmpPath, _nandPath(EMU_NAND, m_cfg.getString(CHANNEL_DOMAIN, "current_emunand")).c_str(), sizeof(tmpPath) - 1);
 	}
 	if(!DeviceHandle.PartitionUsableForNandEmu(emuPart))//check if device is mounted and partition is FAT
 		return -1;
@@ -660,7 +673,8 @@ bool CMenu::_checkSave(string id, int nand_type)
 	else // SAVES_NAND
 	{
 		int emuPartition = m_cfg.getInt(WII_DOMAIN, "savepartition");
-		const char *emuPath = fmt("/%s/%s",  emu_nands_dir, m_cfg.getString(WII_DOMAIN, "current_save_emunand").c_str());
+		string emuNandPath = _nandPath(SAVES_NAND, m_cfg.getString(WII_DOMAIN, "current_save_emunand"));
+		const char *emuPath = emuNandPath.c_str();
 		if(emuPartition < 0 || emuPath == NULL)
 			return false;
 		struct stat fstat;

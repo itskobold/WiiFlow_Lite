@@ -1,6 +1,8 @@
 /* Every save on the saves drive (USB, [GENERAL] usb_saves, on by default), for easy backing up.
 
-   The drive (its first partition, usb1:/) holds the master copy of:
+   The drive (its first partition, usb1:/) holds, in its WII SAVES folder (USB_SAVES_DIR; since
+   2026-12-17, when the saves moved to a 16 GB drive beside the Guitar Hero DLC's WII DLC emuNAND),
+   the master copy of:
      Wii/<ID4> <title>/        a Wii game's saves, one slot (folder) for each way it's played:
          Game/                 the game itself
          Mod - <xml>/          each Riivolution mod (Friivolution leaves the save to WiiFlow)
@@ -23,7 +25,7 @@
      afterwards the NAND's save is copied back to its slot, only the files that changed. The first
      time, the save already on the NAND becomes the game's. A game started with save emulation
      uses the SD's emuNAND instead, and isn't swapped.
-   - A channel plays from the channel emuNAND. On the drive (usb1:/nands, since 2026-12-16: the
+   - A channel plays from the channel emuNAND. On the drive (WII SAVES/nands, since 2026-12-16: the
      cIOS's writes hung on the full 256 GB SD) its saves are there already. On the SD, the
      drive's copy is put there before it starts (only the files that differ), and copied back
      after. The emulators (the user's forks) save on the drive themselves.
@@ -49,8 +51,10 @@
 #define SAVE_MARKER_FILE	"real_nand.txt"
 #define SAVE_BLOCK			0x8000
 #define USB_SAVES_DEV		USB1
+#define USB_SAVES_DIR		"WII SAVES"	// the saves' folder on the drive (Nintendont and the emulator forks use it too)
 #define USB_PENDING_FILE	"usb_saves_pending.txt"
 #define PENDING_WII			"wii|"
+#define PENDING_WII_EMU		"wiiemu|"// a game with full save emulation: its save on the saves emuNAND
 
 /* NAND names may hold characters FAT doesn't allow: escaped as on every emuNAND (Nand::__FATify) */
 static const char *const nandEsc[][2] = { { "\"", "&qt;" }, { "*", "&st;" }, { ":", "&cl;" },
@@ -425,6 +429,10 @@ static bool mirrorCardDir(const string &from, const string &to)
 	{
 		if(strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
 			continue;
+		/* macOS's ._ files (AppleDouble metadata from copies made on a Mac) are no NAND data: never copied, and
+		   the copy's own are removed below. Names up to 12 characters are visible to games through the cIOS. */
+		if(strncmp(ent->d_name, "._", 2) == 0)
+			continue;
 		names.push_back(ent->d_name);
 		string src = from + "/" + ent->d_name, dst = to + "/" + ent->d_name;
 		if(ent->d_type == DT_DIR)
@@ -481,7 +489,16 @@ static string slotName(const string &owner)
 
 static string usbRoot(void)
 {
-	return sfmt("%s:", DeviceName[USB_SAVES_DEV]);
+	return sfmt("%s:/" USB_SAVES_DIR, DeviceName[USB_SAVES_DEV]);
+}
+
+/* the game's title folder on an emuNAND (as nandTitleDir) */
+static string emuTitleDir(const string &root, const char *id4)
+{
+	string dir4 = root + sfmt("/title/00010004/%08x", titleLow(id4));
+	if(fsop_FolderExist(dir4.c_str()))
+		return dir4;
+	return root + sfmt("/title/00010000/%08x", titleLow(id4));
 }
 
 /* The drive's folder of a game: the one in base starting with its ID, else (title given) a new
@@ -589,8 +606,38 @@ string CMenu::_saveTitleDir(const char *id4, const wchar_t *title)
 	int part = m_cfg.getInt(WII_DOMAIN, "savepartition", 0);
 	if(part < 0 || part >= MAXDEVICES || !DeviceHandle.IsInserted(part))
 		return string();
-	return sfmt("%s:/%s/%s%s", DeviceName[part], emu_nands_dir,
-		m_cfg.getString(WII_DOMAIN, "current_save_emunand", "default").c_str(), nandTitleDir(id4).c_str());
+	return sfmt("%s:%s%s", DeviceName[part],
+		_nandPath(SAVES_NAND, m_cfg.getString(WII_DOMAIN, "current_save_emunand", "default")).c_str(), nandTitleDir(id4).c_str());
+}
+
+/* the saves emuNAND and the channels emuNAND (the master), "" if not usable */
+string CMenu::_savesNandRoot(void)
+{
+	int part = m_cfg.getInt(WII_DOMAIN, "savepartition", 0);
+	if(part < 0 || part >= MAXDEVICES || !DeviceHandle.IsInserted(part))
+		return string();
+	return sfmt("%s:%s", DeviceName[part], _nandPath(SAVES_NAND, m_cfg.getString(WII_DOMAIN, "current_save_emunand", "default")).c_str());
+}
+
+string CMenu::_channelsNandRoot(void)
+{
+	int part = m_cfg.getInt(CHANNEL_DOMAIN, "partition", 1);
+	if(part < 0 || part >= MAXDEVICES || !DeviceHandle.IsInserted(part))
+		return string();
+	return sfmt("%s:%s", DeviceName[part], _nandPath(EMU_NAND, m_cfg.getString(CHANNEL_DOMAIN, "current_emunand", "default")).c_str());
+}
+
+/* a played game's save on the saves emuNAND back to its slot ("Game") in dir */
+static bool emuSaveToSlot(const string &root, const string &dir, const char *id4)
+{
+	if(root.empty() || dir.empty())
+		return false;
+	string data = emuTitleDir(root, id4) + "/data";
+	if(!fsop_FolderExist(data.c_str()))
+		return true;// it has no save
+	bool ok = mirrorCardDir(data, dir + "/" + slotName(SAVE_OWNER_GAME));
+	gprintf("Saves: %.4s: emuNAND save copied to %s %s\n", id4, dir.c_str(), ok ? "" : "FAILED");
+	return ok;
 }
 
 /* The save on the NAND back to its slot in dir (only the files that changed). false if it
@@ -665,7 +712,12 @@ void CMenu::_savesToUsb(void)
 	{
 		const string &line = pending[i];
 		bool done;
-		if(line.compare(0, strlen(PENDING_WII), PENDING_WII) == 0)
+		if(line.compare(0, strlen(PENDING_WII_EMU), PENDING_WII_EMU) == 0)
+		{
+			string id4 = line.substr(strlen(PENDING_WII_EMU));
+			done = id4.size() != 4 || emuSaveToSlot(_savesNandRoot(), _saveTitleDir(id4.c_str(), NULL), id4.c_str());
+		}
+		else if(line.compare(0, strlen(PENDING_WII), PENDING_WII) == 0)
 		{
 			string id4 = line.substr(strlen(PENDING_WII));
 			done = id4.size() == 4 && saveFromNand(_saveTitleDir(id4.c_str(), NULL), id4.c_str());
@@ -710,6 +762,7 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 		owner = "mod:" + (dot != string::npos && dot > 0 ? xml.substr(0, dot) : xml);
 	}
 	string id4 = upperCase(string(hdr->id, 4));
+	gprintf("Saves: %s: preparing (saves drive %s)\n", id4.c_str(), usb ? "USB" : "SD");
 	string dir = _saveTitleDir(id4.c_str(), hdr->title);
 	string marker = dir + "/" SAVE_MARKER_FILE;
 	const wstringEx where = usb ? _t("errsave6", L"the saves drive (USB)") : _t("errsave7", L"the SD card");
@@ -723,6 +776,7 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 	string pendingFile = m_settingsDir + "/" USB_PENDING_FILE;
 	string current = readText(marker);
 
+	gprintf("Saves: %s: NAND save checked (marker \"%s\")\n", id4.c_str(), current.c_str());
 	/* the game itself with save emulation: it uses the emuNAND's save, not the NAND's */
 	bool emulated = false;
 	if(app == NULL && mod == NULL)
@@ -736,6 +790,52 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 	if(emulated)
 	{
 		writeText(marker, "");// the NAND's copy (already in its slot) is nobody's now
+		if(!usb)
+			return true;// the slots are on the saves emuNAND itself
+		wstringEx err;
+		string root = _savesNandRoot();
+		string line = PENDING_WII_EMU + id4;
+		if(root.empty())
+			err = wfmt(_fmt("errsave2", L"Couldn't put this game's save on the NAND, so it was not started. The saves are kept on %ls."), where.c_str());
+		else
+		{
+			/* last time's copy back first, or that save would be lost */
+			vector<string> pending = readPending(pendingFile);
+			vector<string>::iterator it = std::find(pending.begin(), pending.end(), line);
+			if(it != pending.end())
+			{
+				if(emuSaveToSlot(root, dir, id4.c_str()))
+				{
+					pending.erase(it);
+					writePending(pendingFile, pending);
+				}
+				else
+					err = wfmt(_fmt("errsave1", L"Couldn't copy the game's save from the NAND to %ls, so it was not started."), where.c_str());
+			}
+			if(err.empty())
+			{
+				string data = emuTitleDir(root, id4.c_str()) + "/data";
+				string slot = dir + "/" + slotName(SAVE_OWNER_GAME);
+				bool ok;
+				if(fsop_FolderExist(slot.c_str()))
+					ok = mirrorCardDir(slot, data);
+				else
+				{
+					if(fsop_FolderExist(data.c_str()))
+						fsop_deleteFolder(data.c_str());
+					ok = fsop_MakeFolder(data.c_str());// no save yet
+				}
+				if(!ok)
+					err = wfmt(_fmt("errsave2", L"Couldn't put this game's save on the NAND, so it was not started. The saves are kept on %ls."), where.c_str());
+			}
+		}
+		if(!err.empty())
+		{
+			_error(err);
+			return false;
+		}
+		addPending(pendingFile, line);
+		gprintf("Saves: %s: game's save put on the saves emuNAND\n", id4.c_str());
 		return true;
 	}
 	if(current == owner)
@@ -810,8 +910,8 @@ string CMenu::_channelSaveDir(const dir_discHdr *hdr)
 	int part = m_cfg.getInt(CHANNEL_DOMAIN, "partition", 1);
 	if(part < 0 || part >= MAXDEVICES || !DeviceHandle.IsInserted(part))
 		return string();
-	return sfmt("%s:/%s/%s/title/%08x/%08x/data", DeviceName[part], emu_nands_dir,
-		m_cfg.getString(CHANNEL_DOMAIN, "current_emunand", "default").c_str(), hdr->settings[0], hdr->settings[1]);
+	return sfmt("%s:%s/title/%08x/%08x/data", DeviceName[part],
+		_nandPath(EMU_NAND, m_cfg.getString(CHANNEL_DOMAIN, "current_emunand", "default")).c_str(), hdr->settings[0], hdr->settings[1]);
 }
 
 /* The emulator plugins (magic) that save on the drive, by themselves (the user's forks, when
@@ -819,13 +919,13 @@ string CMenu::_channelSaveDir(const dir_discHdr *hdr)
 static const u32 emulatorSaves[] = {
 	/* folders named for the console (2026-12-16); the Tantric emulators' come from their
 	   settings.xml (saveFolder, cheatFolder) */
-	0x53454761,		// Genesis Plus GX: usb:/Genesis/saves
-	0x4E4F3634,		// Not64 (the fork on devkitPro libogc): usb:/N64/saves
-	0x534e4553,		// Snes9x GX: usb:/SNES/saves and cheats
-	0x46434555,		// FCE Ultra GX: usb:/NES/saves and cheats
-	0x56424188,		// VBA GX (GBA): usb:/Game Boy/saves and cheats
+	0x53454761,		// Genesis Plus GX: usb:/WII SAVES/Genesis/saves
+	0x4E4F3634,		// Not64 (the fork on devkitPro libogc): usb:/WII SAVES/N64/saves
+	0x534e4553,		// Snes9x GX: usb:/WII SAVES/SNES/saves and cheats
+	0x46434555,		// FCE Ultra GX: usb:/WII SAVES/NES/saves and cheats
+	0x56424188,		// VBA GX (GBA): usb:/WII SAVES/Game Boy/saves and cheats
 	0x56424178,		// VBA GX (GB/GBC)
-	0x57323434,		// WiiSXRX: usb:/PS1/saves and savestates
+	0x57323434,		// WiiSXRX: usb:/WII SAVES/PS1/saves and savestates
 };
 
 

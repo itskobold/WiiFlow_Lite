@@ -43,6 +43,7 @@
 #include "video_tinyload.h"
 #include "apploader.h"
 #include "memory.h"
+#include "gecko.h"
 
 void *dolchunkoffset[18];
 u32	dolchunksize[18];
@@ -271,4 +272,108 @@ void PatchChannel(u8 vidMode, GXRModeObj *vmode, bool vipatch, bool countryStrin
 		
 	if(private_server == PRIVSERV_WIIMMFI)
 		do_new_wiimmfi_nonMKWii();
+}
+
+/* An emu NAND channel that launches a title itself (Reset restarting it, or one channel opening
+   another) would leave NAND emulation: d2x keeps it across ES_LaunchTitle only for disc games, so the
+   title would start from the real NAND. ES_LaunchTitle() is hooked: launching anything but a system
+   title stores the title ID at RELAUNCH_ADDR and launches the System Menu instead. WiiFlow set d2x to
+   launch the System Menu itself (it gets its own ticket view), Priiloader starts WiiFlow, and WiiFlow
+   starts the title again under NAND emulation. */
+#define RELAUNCH_ADDR	0x8132FF00	// below Priiloader (0x81330000) and its magic word (0x8132FFFB)
+#define RELAUNCH_MAGIC	0x5746524C	// "WFRL"
+
+bool PatchChannelRelaunch(void)
+{
+	static const char mw[] = "Metrowerks Target Resident Kernel for PowerPC";
+	u32 *cave = NULL;
+	u32 *func = NULL;
+	u32 lo = 0;
+	u32 matches = 0;
+
+	for(u32 i = 0; i < dolchunkcount; i++)
+	{
+		u32 *w = (u32 *)dolchunkoffset[i];
+		u32 n = dolchunksize[i] / 4;
+		for(u32 j = 0; j + 4 < n; j++)
+		{
+			/* the zero padding after the Metrowerks string (PatchReturnTo uses +0x30..+0x44) */
+			if(cave == NULL && memcmp(&w[j], mw, sizeof(mw)) == 0 && j + 0x40 <= n)
+			{
+				u32 *c = (u32 *)((u8 *)&w[j] + 0x60);
+				bool zero = true;
+				for(u32 k = 0; k < 0x28 && zero; k++)
+					zero = c[k] == 0;
+				if(zero)
+					cave = c;
+			}
+			/* ES_LaunchTitle: li r8,8 ; li r0,216 (ticket view size), with li r4,8 (ioctlv 8, LaunchTitle)
+			   and the title ID stored as a u64 (stw hi,D-4(r1) ; stw lo,D(r1)) next to them, in any order */
+			if(w[j] == 0x39000008 && w[j + 1] == 0x380000D8)
+			{
+				u32 from = j >= 4 ? j - 4 : 0, to = j + 8 < n ? j + 8 : n;
+				bool ioctl = false;
+				u32 l = 0;
+				for(u32 k = from; k < to; k++)
+				{
+					if(w[k] == 0x38800008)
+						ioctl = true;
+					if((w[k] >> 26) != 36 || ((w[k] >> 16) & 31) != 1)// stw rS,D(r1)
+						continue;
+					u32 rs = (w[k] >> 21) & 31, d = w[k] & 0xFFFF;
+					if(rs < 4 || rs > 10 || d < 4)
+						continue;
+					for(u32 m = from; m < to; m++)
+						if(w[m] == ((36u << 26) | ((rs - 1) << 21) | (1u << 16) | (d - 4)))
+							l = rs;
+				}
+				/* the function starts with clrlwi r11,r1,27, which can run anywhere */
+				for(u32 k = 1; ioctl && l != 0 && k <= 24 && k <= j; k++)
+				{
+					if(w[j - k] == 0x542B06FE)
+					{
+						matches++;
+						func = &w[j - k];
+						lo = l;
+						break;
+					}
+				}
+			}
+		}
+	}
+	if(cave == NULL || func == NULL || matches != 1 || lo < 4 || lo > 10)
+	{
+		gprintf("Relaunch hook not patched (cave %p, ES_LaunchTitle %p, %u matches)\n", cave, func, matches);
+		return false;
+	}
+
+	u32 hi = lo - 1;// the title ID is in hi:lo (r3:r4, or r5:r6 in old SDKs)
+	u32 stub[18] = {
+		0x2C000001 | (hi << 16),		// cmpwi hi,1 (a system title: IOS or System Menu)
+		0x4182003C,						// beq the original code
+		0x3D600000 | ((RELAUNCH_ADDR + 0x100) >> 16),// lis r11,(RELAUNCH_ADDR + 0x100)@h
+		0x3D800000 | (RELAUNCH_MAGIC >> 16),		// lis r12,magic@h
+		0x618C0000 | (RELAUNCH_MAGIC & 0xFFFF),		// ori r12,r12,magic@l
+		0x918BFF00,						// stw r12,-0x100(r11)
+		0x900BFF04 | (hi << 21),		// stw hi,-0xFC(r11)
+		0x900BFF08 | (lo << 21),		// stw lo,-0xF8(r11)
+		0x7D8C0278 | (hi << 11),		// xor r12,r12,hi
+		0x7D8C0278 | (lo << 11),		// xor r12,r12,lo
+		0x918BFF0C,						// stw r12,-0xF4(r11) (check word)
+		0x396BFF00,						// addi r11,r11,-0x100
+		0x7C0058AC,						// dcbf 0,r11 (the PPC is reset before the next title runs)
+		0x7C0004AC,						// sync
+		0x38000001 | (hi << 21),		// li hi,1
+		0x38000002 | (lo << 21),		// li lo,2 (launch the System Menu)
+		*func,							// the instruction replaced below
+		0x48000000 | (((u32)(func + 1) - (u32)&cave[17]) & 0x03FFFFFC),// b func+4
+	};
+	memcpy(cave, stub, sizeof(stub));
+	*func = 0x48000000 | (((u32)cave - (u32)func) & 0x03FFFFFC);// b cave
+	DCFlushRange(cave, sizeof(stub));
+	ICInvalidateRange(cave, sizeof(stub));
+	DCFlushRange(func, 4);
+	ICInvalidateRange(func, 4);
+	gprintf("Relaunch hook: ES_LaunchTitle %p, stub %p, title ID in r%u:r%u\n", func, cave, hi, lo);
+	return true;
 }

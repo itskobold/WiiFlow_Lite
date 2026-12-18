@@ -33,6 +33,7 @@ bool IOS_D2X(u8 ios, u8 *base);
 u8 IOS_GetType(u8 slot);
 
 s32 D2X_PatchReturnTo(u32 returnTo);
+s32 D2X_SetSystemMenuLaunch(u64 titleId);
 
 #ifdef __cplusplus
 }

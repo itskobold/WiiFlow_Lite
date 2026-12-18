@@ -79,7 +79,11 @@ public:
 	bool EmulationEnabled(void);
 
 	void Set_Partition(u32 partition) { Partition = partition; };
-	void Set_FullMode(bool fullmode) { FullMode = fullmode ? 0x100 : 0; };// 00000001 00000000
+	void Set_FullMode(bool fullmode) { FullMode = fullmode ? 0x100 : 0; };
+	/* Virtual SD card (d2x FAT module): the image's header {flags, sectors, runs}, its runs of USB sectors and
+	   the log path, given to the cIOS by the next Enable_Emu on USB. Get_SdImageResult: 1 not asked, else the ioctl's */
+	void Set_SdImage(const u32 *hdr, const void *frags, u32 fragsLen, const char *logPath) { SdHdr = hdr; SdFrags = frags; SdFragsLen = fragsLen; SdLog = logPath; };
+	s32 Get_SdImageResult(void) { return SdImageRet; };// 00000001 00000000
 	void Set_RCMode(bool rcmode) { FullMode = rcmode ? 0x40 : 0; };//00000000 01000000
 	void Set_SSMode(bool ssmode) { FullMode = ssmode ? 0x60 : 0; };//00000000 01100000
 
@@ -109,6 +113,11 @@ public:
 	void ResetCounters(void);
 
 private:
+	const u32 *SdHdr;
+	const void *SdFrags;
+	u32 SdFragsLen;
+	const char *SdLog;
+	s32 SdImageRet;
 	enum GameRegion 
 	{
 		JAP = 0,
@@ -123,7 +132,8 @@ private:
 	/* Prototypes */
 	s32 Nand_Mount(NandDevice *Device);
 	s32 Nand_Unmount(NandDevice *Device);
-	s32 Nand_Enable(NandDevice *Device);
+	s32 Nand_Enable(NandDevice *Device, u32 extraMode);
+	s32 Nand_SetSdImage(void);
 	s32 Nand_Disable(void);	
 
 	void PatchAHB(void);

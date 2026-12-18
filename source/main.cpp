@@ -28,6 +28,26 @@ bool sdOnly = false;
 volatile bool NANDemuView = false;
 volatile bool networkInit = false;
 
+/* A channel started from the emu nand launched a title (see PatchChannelRelaunch in the game booter):
+   its title ID waits below Priiloader, which leaves that memory alone. Read and clear it before
+   anything else can use the memory. */
+#define RELAUNCH_ADDR	0x8132FF00
+#define RELAUNCH_MAGIC	0x5746524C	// "WFRL"
+static u64 relaunchTitleId = 0;
+
+__attribute__((constructor(101))) static void readRelaunchTitle(void)
+{
+	vu32 *m = (vu32 *)RELAUNCH_ADDR;
+	DCInvalidateRange((void *)RELAUNCH_ADDR, 32);
+	if(m[0] != RELAUNCH_MAGIC)
+		return;
+	if(m[3] == (RELAUNCH_MAGIC ^ m[1] ^ m[2]) && m[1] != 1)
+		relaunchTitleId = ((u64)m[1] << 32) | m[2];
+	for(u8 i = 0; i < 4; ++i)
+		m[i] = 0;
+	DCFlushRange((void *)RELAUNCH_ADDR, 32);
+}
+
 int main(int argc, char **argv)
 {
 	MEM_init(); //Inits both mem1lo and mem2
@@ -170,7 +190,11 @@ int main(int argc, char **argv)
 		if(!isWiiVC && strlen(gameid) != 0)// if argv game ID then launch it
 			mainMenu.directlaunch(gameid);
 		else
+		{
+			if(!isWiiVC && relaunchTitleId != 0)// a title an emu nand channel launched
+				mainMenu.relaunchTitle(relaunchTitleId);// returns only if it couldn't
 			mainMenu.main();// start wiiflow with main menu displayed
+		}
 	}
 	// at this point either wiiflow bootup failed or the user is exiting wiiflow
 	ShutdownBeforeExit();// unmount devices and close inputs

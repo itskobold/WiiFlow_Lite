@@ -58,6 +58,7 @@ CMenu::CMenu()
 	m_bgCrossFade = 0;
 	m_bnrSndVol = 0;
 	m_directLaunch = false;
+	m_relaunching = false;
 	m_exit = false;
 	m_reload = false;
 	m_homeDepth = 0;
@@ -103,6 +104,15 @@ CMenu::CMenu()
 	m_source_autoboot = false;
 }
 
+/* an emuNAND folder setting: no slash at either end ("" = the top of the device) */
+static void _setNandsDir(char *dst, size_t size, const string &dir)
+{
+	size_t b = dir.find_first_not_of('/'), e = dir.find_last_not_of('/');
+	string d = b == string::npos ? string() : dir.substr(b, e - b + 1);
+	memset(dst, 0, size);
+	strncpy(dst, d.c_str(), size - 1);
+}
+
 bool CMenu::init(bool usb_mounted)
 {
 	/* Clear Playlog to prevent wiiflow from being added to it */
@@ -124,6 +134,7 @@ bool CMenu::init(bool usb_mounted)
 
 	m_appDir = fmt("%s:/%s", drive, APPS_DIR);
 	gprintf("Wiiflow boot.dol Location: %s\n", m_appDir.c_str());
+	gprintf("Build: %s %s (virtual SD card support)\n", __DATE__, __TIME__);
 
 	m_imgsDir = fmt("%s/imgs", m_appDir.c_str());
 	m_binsDir = fmt("%s/bins", m_appDir.c_str());
@@ -331,6 +342,13 @@ bool CMenu::init(bool usb_mounted)
 		memset(emu_nands_dir, 0, sizeof(emu_nands_dir));
 		bool vwiinands = IsOnWiiU() && m_cfg.getBool(CHANNEL_DOMAIN, "use_vwiinands", true);
 		strncpy(emu_nands_dir, vwiinands ? "vwiinands" : "nands", sizeof(emu_nands_dir) - 1);
+		/* each emuNAND's folder on its device: the channels one on the saves drive is in WII SAVES/nands,
+		   the saves one (Guitar Hero's DLC) is a folder of its own at the top, WII DLC ("/") */
+		memset(save_nands_dir, 0, sizeof(save_nands_dir));
+		if(m_cfg.has(CHANNEL_DOMAIN, "emunand_dir"))
+			_setNandsDir(emu_nands_dir, sizeof(emu_nands_dir), m_cfg.getString(CHANNEL_DOMAIN, "emunand_dir", "/"));
+		_setNandsDir(save_nands_dir, sizeof(save_nands_dir),
+			m_cfg.has(WII_DOMAIN, "save_emunand_dir") ? m_cfg.getString(WII_DOMAIN, "save_emunand_dir", "/") : string(emu_nands_dir));
 		
 		int dev = DeviceHandle.PartitionUsableForNandEmu(SD) ? 0 : 1;
 		string emuNand = m_cfg.getString(CHANNEL_DOMAIN, "current_emunand", "default");// just to set to default on first boot
@@ -338,8 +356,8 @@ bool CMenu::init(bool usb_mounted)
 		string savesNand = m_cfg.getString(WII_DOMAIN, "current_save_emunand", "default");
 		int savesPart = m_cfg.getInt(WII_DOMAIN, "savepartition", dev);
 
-		gprintf("emunand = %s:/%s/%s\n", DeviceName[emuPart], emu_nands_dir, emuNand.c_str());
-		gprintf("savesnand = %s:/%s/%s\n", DeviceName[savesPart],  emu_nands_dir, savesNand.c_str());
+		gprintf("emunand = %s:%s\n", DeviceName[emuPart], _nandPath(EMU_NAND, emuNand).c_str());
+		gprintf("savesnand = %s:%s\n", DeviceName[savesPart], _nandPath(SAVES_NAND, savesNand).c_str());
 		m_cfg.getInt(CHANNEL_DOMAIN, "emulation", 0);// partial by default
 		m_cfg.getInt(WII_DOMAIN, "save_emulation", 0);// off by default
 		/* the saves drive (USB), and the saves played last time back to it (menu_saves.cpp) */
@@ -1711,16 +1729,19 @@ void CMenu::_addUserLabels(s16 *ids, u32 start, u32 size, const char *domain)
    (sd_write_log=yes puts them in wiiflow.log): a drive that has to be asked again is slow or failing */
 static void reportSDErrors(void)
 {
-	static u32 shown[4] = { 0, 0, 0, 0 };
-	u32 now[4];
+	static u32 shown[6] = { 0, 0, 0, 0, 0, 0 };
+	u32 now[6];
 	SDHC_GetErrorCounts(&now[0], &now[1]);
 	USBStorage2_GetErrorCounts(&now[2], &now[3]);
+	USBStorage2_GetCheckCounts(&now[4], &now[5]);
 	if(memcmp(now, shown, sizeof(now)) == 0)
 		return;
 	if(now[0] != shown[0] || now[1] != shown[1])
 		gprintf("SD card: %u transfers needed another try, %u failed every try\n", now[0], now[1]);
 	if(now[2] != shown[2] || now[3] != shown[3])
 		gprintf("USB drive: %u transfers needed another try, %u failed every try\n", now[2], now[3]);
+	if(now[4] != shown[4] || now[5] != shown[5])
+		gprintf("USB drive checks: %u came back wrong and were put right, %u couldn't be (refused)\n", now[4], now[5]);
 	memcpy(shown, now, sizeof(shown));
 }
 
@@ -2910,9 +2931,8 @@ bool CMenu::_loadChannelList(const vector<string> *vcPlatforms, bool otherVC, bo
 	filter.hbcBtn = _sourceBtnHasMagic(HOMEBREW_MAGIC_PREFIX, true);
 	filter.hbc = hbc && filter.hbcBtn;
 	filter.hidden = stringToVector(m_cfg.getString(CHANNEL_DOMAIN, "hidden_titles", ""), ',');
-	/* never listed: the Photo Channel (1.0 HAAA, 1.1 HAYA) and WiiFlow's own forwarder channels */
+	/* never listed: Photo Channel 1.0 stub (HAAA) and WiiFlow's own forwarder channels */
 	filter.hidden.push_back("HAA");
-	filter.hidden.push_back("HAY");
 	filter.hidden.push_back("DWF");
 	for(u8 i = 0; m_plugin.PluginExist(i); ++i)
 	{

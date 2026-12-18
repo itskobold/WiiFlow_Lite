@@ -3,12 +3,82 @@
 #include "types.h"
 #include "loader/wbfs.h"
 #include "libwbfs/wiidisc.h"
+#include <dirent.h>
+#include <algorithm>
 
 #define ARRAY_SIZE(a)	(sizeof a / sizeof a[0])
 
 u8 m_configGameMaxPgs = 5;
 u8 m_configGamePage = 0;
 static const dir_discHdr *GameHdr;
+static vector<string> s_vsdDirs;
+static vector<string> s_vsdLabels;
+
+static void _scanVirtualSdCards(const string &defaultDir, const string &curDir)
+{
+	s_vsdDirs.clear();
+	s_vsdLabels.clear();
+	s_vsdDirs.push_back("");
+	s_vsdLabels.push_back("Off");
+
+	string root = "usb1:/VIRTUAL SD";
+	if(!defaultDir.empty())
+	{
+		size_t slash = defaultDir.find_last_of('/');
+		if(slash != string::npos && slash > 0)
+			root = defaultDir.substr(0, slash);
+	}
+
+	vector< std::pair<string, string> > found;
+	DIR *dir = opendir(root.c_str());
+	if(dir != NULL)
+	{
+		struct dirent *ent;
+		while((ent = readdir(dir)) != NULL)
+		{
+			if(ent->d_name[0] == '.')
+				continue;
+			string full = root + "/" + ent->d_name;
+			string part0 = full + "/sd.000";
+			if(fsop_FileExist(part0.c_str()))
+				found.push_back(std::make_pair(string(ent->d_name), full));
+		}
+		closedir(dir);
+	}
+	std::sort(found.begin(), found.end());
+	for(size_t k = 0; k < found.size(); ++k)
+	{
+		s_vsdLabels.push_back(found[k].first);
+		s_vsdDirs.push_back(found[k].second);
+	}
+
+	auto ensureDir = [](const string &d) {
+		if(d.empty())
+			return;
+		for(size_t k = 1; k < s_vsdDirs.size(); ++k)
+			if(strcasecmp(s_vsdDirs[k].c_str(), d.c_str()) == 0)
+				return;
+		size_t slash = d.find_last_of('/');
+		string lbl = (slash != string::npos && slash + 1 < d.size()) ? d.substr(slash + 1) : d;
+		s_vsdLabels.push_back(lbl);
+		s_vsdDirs.push_back(d);
+	};
+	ensureDir(defaultDir);
+	ensureDir(curDir);
+}
+
+static u32 _getVirtualSdIndex(Config &gcfg2, const string &id, const string &defaultDir)
+{
+	string dir = gcfg2.getString(id, "virtual_sd_dir", "");
+	bool on = gcfg2.getBool(id, "virtual_sd", false) || !dir.empty();
+	if(!on)
+		return 0;
+	string eff = !dir.empty() ? dir : defaultDir;
+	for(size_t k = 1; k < s_vsdDirs.size(); ++k)
+		if(strcasecmp(s_vsdDirs[k].c_str(), eff.c_str()) == 0)
+			return (u32)k;
+	return s_vsdDirs.size() > 1 ? 1 : 0;
+}
 
 const CMenu::SOption CMenu::_GlobalVideoModes[6] = {
 	{ "vidgame", L"Game" },
@@ -438,6 +508,21 @@ void CMenu::_showConfigGame()
 			m_btnMgr.show(m_configLbl2);
 			m_btnMgr.show(m_configBtn2);
 		}
+
+		if(GameHdr->type == TYPE_WII_GAME || GameHdr->type == TYPE_CHANNEL || GameHdr->type == TYPE_EMUCHANNEL)
+		{
+			string defaultVsd = m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "");
+			u32 vsdIdx = _getVirtualSdIndex(m_gcfg2, id, defaultVsd);
+			m_btnMgr.setText(m_configLbl3, _t("cfgg66", L"Virtual SD"));
+			if(vsdIdx == 0)
+				m_btnMgr.setText(m_configLbl3Val, _t("off", L"Off"));
+			else
+				m_btnMgr.setText(m_configLbl3Val, wstringEx(s_vsdLabels[vsdIdx]));
+			m_btnMgr.show(m_configLbl3);
+			m_btnMgr.show(m_configLbl3Val);
+			m_btnMgr.show(m_configBtn3P);
+			m_btnMgr.show(m_configBtn3M);
+		}
 	}
 }
 
@@ -465,6 +550,8 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 	string id = keys.key;// its ID, or a homebrew app's or plugin game's key (see _gameKeys)
 	if(GameHdr->type == TYPE_PLUGIN)
 		strncpy(m_plugin.PluginMagicWord, fmt("%08x", GameHdr->settings[0]), 8);
+	if(GameHdr->type == TYPE_WII_GAME || GameHdr->type == TYPE_CHANNEL || GameHdr->type == TYPE_EMUCHANNEL)
+		_scanVirtualSdCards(m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", ""), m_gcfg2.getString(id, "virtual_sd_dir", ""));
 	
 	m_configGamePage = 1;
 	_showConfigGame();
@@ -778,6 +865,8 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 					m_gcfg2.setOptBool(id, "fix480p", 2);// default
 					m_gcfg2.setUInt(id, "deflicker_wii", 0);
 					m_gcfg2.setUInt(id, "widescreen_wiiu", 0);
+					m_gcfg2.setBool(id, "virtual_sd", false);
+					m_gcfg2.remove(id, "virtual_sd_dir");
 					if(GameHdr->type == TYPE_WII_GAME)
 						m_gcfg2.setUInt(id, "emulate_save", 0);
 					else // channel
@@ -800,6 +889,25 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 				{
 					m_gcfg2.setBool(id, "led", !m_gcfg2.getBool(id, "led", 0));
 					m_btnMgr.setText(m_configBtn2, _optBoolToString(m_gcfg2.getOptBool(id, "led", 0)));
+				}
+				else if((m_btnMgr.selected(m_configBtn3P) || m_btnMgr.selected(m_configBtn3M)) && s_vsdDirs.size() > 1)
+				{
+					s8 direction = m_btnMgr.selected(m_configBtn3P) ? 1 : -1;
+					string defaultVsd = m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "");
+					u32 curIdx = _getVirtualSdIndex(m_gcfg2, id, defaultVsd);
+					u32 nextIdx = loopNum((int)curIdx + direction, (int)s_vsdDirs.size());
+					if(nextIdx == 0)
+					{
+						m_gcfg2.setBool(id, "virtual_sd", false);
+						m_gcfg2.remove(id, "virtual_sd_dir");
+						m_btnMgr.setText(m_configLbl3Val, _t("off", L"Off"));
+					}
+					else
+					{
+						m_gcfg2.setBool(id, "virtual_sd", true);
+						m_gcfg2.setString(id, "virtual_sd_dir", s_vsdDirs[nextIdx]);
+						m_btnMgr.setText(m_configLbl3Val, wstringEx(s_vsdLabels[nextIdx]));
+					}
 				}
 			}
 		}

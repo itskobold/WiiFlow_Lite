@@ -673,7 +673,7 @@ void CMenu::_Wad(const char *wad_path)
 			return;
 		}
 		
-		_listEmuNands(fmt("%s:/%s", DeviceName[emuPart],  emu_nands_dir), emuNands);
+		_listEmuNands(_nandsDir(EMU_NAND, emuPart).c_str(), emuNands);
 		for(u8 i = 0; i < emuNands.size(); ++i)
 		{
 			if(emuNands[i] == emuNand)
@@ -721,8 +721,7 @@ void CMenu::_Wad(const char *wad_path)
 				/* mios is real nand, chans are emu */
 				if(mios == false)
 				{
-					const char *emu_char = fmt("/%s/%s",  emu_nands_dir, emuNands[curEmuNand].c_str());
-					NandHandle.SetPaths(emu_char, DeviceName[emuPart]);
+					NandHandle.SetPaths(_nandPath(EMU_NAND, emuNands[curEmuNand]).c_str(), DeviceName[emuPart]);
 				}
 				_start_pThread();
 				m_thrdMessage = _t("wad4", L"Installing WAD, please wait...");

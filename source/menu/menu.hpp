@@ -45,6 +45,8 @@ public: // functions called from outside CMenu
 	bool init(bool usb_mounted);
 	int main(void);
 	void directlaunch(const char *GameID);
+	void relaunchTitle(u64 titleId);
+	void _freePlayerSlots(void);
 	
 	const char *getBoxPath(const dir_discHdr *element);
 	const char *getFrontPath(const dir_discHdr *element);
@@ -110,6 +112,7 @@ private:
 	bool m_refreshGameList;
 	bool m_bnr_settings;
 	bool m_directLaunch;
+	bool m_relaunching;// relaunchTitle: a channel's Reset restarting it
 	bool m_locked;
 	bool m_favorites;
 	bool m_music_info;
@@ -168,7 +171,8 @@ private:
 
 
 // Nand Emulation
-	char emu_nands_dir[32];
+	char emu_nands_dir[32];		// the channels emuNAND's folder ([CHANNELS] emunand_dir), "" = the top of the device
+	char save_nands_dir[32];	// the saves emuNAND's ([WII] save_emunand_dir, "/" = the top)
 	string m_saveExtGameId;
 	bool m_forceext;
 
@@ -826,6 +830,8 @@ private:
 
 //nand emu functions
 	int _FindEmuPart(bool savesnand, bool searchvalid);
+	string _nandPath(bool savesnand, const string &name);
+	string _nandsDir(bool savesnand, int part);
 	bool _checkSave(string id, int nand_type);
 	bool _TestEmuNand(int epart, const char *path, bool indept);
 	void _getEmuNands(void);
@@ -1022,6 +1028,8 @@ private:
 	string _saveTitleDir(const char *id4, const wchar_t *title);
 	void _savesToUsb(void);
 	bool _prepareSave(const dir_discHdr *hdr);
+	string _savesNandRoot(void);
+	string _channelsNandRoot(void);
 	/* the saves drive (USB): GameCube memory cards, WiiWare/VC saves, emulators (menu_saves.cpp) */
 	bool _usbSavesOn(void);
 	bool _usbSavesReady(void);

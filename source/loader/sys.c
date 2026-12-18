@@ -45,8 +45,72 @@ void Open_Inputs(void)
 	WPAD_SetIdleTimeout(60 * 2); // idle after 2 minutes
 }
 
+/* libogc 2.4.0's lwbt, which isn't in its public headers: the active Bluetooth links (only the
+   fields used here; the rest of struct hci_link follows) and the HCI Disconnect command */
+struct lwbt_bd_addr { u8 addr[6]; };
+struct lwbt_hci_link { struct lwbt_hci_link *next; struct lwbt_bd_addr bdaddr; };
+extern struct lwbt_hci_link *hci_active_links;
+extern s8 hci_disconnect(struct lwbt_bd_addr *bdaddr, u8 reason);
+#define HCI_REMOTE_USER_TERMINATED 0x13
+
+static bool controllersOff = false;
+
+/* Starting a game: turn the controllers off (see Close_Inputs) */
+void Sys_SetControllersOff(bool off)
+{
+	controllersOff = off;
+}
+
+static bool linkActive(const struct lwbt_bd_addr *addr)
+{
+	u32 level;
+	bool found = false;
+	_CPU_ISR_Disable(level);
+	for(struct lwbt_hci_link *link = hci_active_links; link != NULL && !found; link = link->next)
+		found = memcmp(link->bdaddr.addr, addr->addr, 6) == 0;
+	_CPU_ISR_Restore(level);
+	return found;
+}
+
+/* WPAD_Disconnect only closes a Wii Remote's L2CAP channels: its Bluetooth link lives on until the
+   next IOS reload drops it, and a Wii Remote that loses its link keeps paging the Wii, so the game
+   started next takes it back on its own. Ending each link with an HCI Disconnect ("user terminated",
+   as a Wii Remote's power off from the Wii does) turns the controller off instead, still registered:
+   a button press connects it again, and the first to connect is player 1. fakemote turns a DS4 off
+   the same way. One at a time: the Bluetooth controller takes one command at a time. */
+static void Sys_TurnOffControllers(void)
+{
+	struct lwbt_bd_addr addrs[8];
+	u32 count = 0, level;
+	_CPU_ISR_Disable(level);
+	for(struct lwbt_hci_link *link = hci_active_links; link != NULL && count < 8; link = link->next)
+		addrs[count++] = link->bdaddr;
+	_CPU_ISR_Restore(level);
+	for(u32 i = 0; i < count; ++i)
+	{
+		_CPU_ISR_Disable(level);
+		s8 ret = hci_disconnect(&addrs[i], HCI_REMOTE_USER_TERMINATED);
+		_CPU_ISR_Restore(level);
+		/* its Disconnection Complete takes it off the list (1 s at most) */
+		u32 waited = 0;
+		while(ret == 0 && waited < 100 && linkActive(&addrs[i]))
+		{
+			usleep(10000);
+			waited++;
+		}
+		gprintf("Controller %02x:%02x:%02x:%02x:%02x:%02x turned off: %s (%u ms)\n", addrs[i].addr[5], addrs[i].addr[4],
+			addrs[i].addr[3], addrs[i].addr[2], addrs[i].addr[1], addrs[i].addr[0],
+			ret != 0 ? "HCI Disconnect failed" : (linkActive(&addrs[i]) ? "no reply" : "yes"), waited * 10);
+	}
+}
+
 void Close_Inputs(void)
 {
+	/* once: a later Close_Inputs (after an IOS reload) has no links left to end */
+	if(controllersOff && WPAD_GetStatus() == WPAD_STATE_ENABLED)
+		Sys_TurnOffControllers();
+	controllersOff = false;
+
 	WUPC_Shutdown();
 
 	/* Disconnect Wiimotes */

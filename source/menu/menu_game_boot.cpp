@@ -1,5 +1,6 @@
 
 #include <fcntl.h>
+#include <stdarg.h>
 #include <ogc/machine/processor.h>
 #include <ogc/lwp_watchdog.h>
 
@@ -21,6 +22,7 @@
 #include "loader/wbfs.h"
 #include "loader/wip.h"
 #include "loader/frag.h"
+#include "fatfile_frag.h"
 #include "loader/fst.h"
 #include "loader/cios.h"
 #include "loader/nk.h"
@@ -49,6 +51,21 @@ static int GetLanguage(const char *lang)
 	else if (strncmp(lang, "KO", 2) == 0) return CONF_LANG_KOREAN;
 	
 	return CONF_LANG_ENGLISH; // Default to EN
+}
+
+/* The drive a game is on, from its path ("usb1:/wbfs/..."). With [WII] or [GAMECUBE] partition=8 the list
+   holds the games of the SD and USB 1 together, and 8 itself is no drive (2026-12-17). */
+static u8 _partitionOfPath(const char *path, u8 partition)
+{
+	if(partition != 8)
+		return partition;
+	for(u8 i = SD; i <= USB8; i++)
+	{
+		size_t n = strlen(DeviceName[i]);
+		if(strncasecmp(path, DeviceName[i], n) == 0 && path[n] == ':')
+			return i;
+	}
+	return SD;
 }
 
 static u8 GetRequestedGameIOS(dir_discHdr *hdr)
@@ -94,6 +111,111 @@ void CMenu::directlaunch(const char *GameID)// from boot arg for wii game only
 	_error(wfmt(_fmt("errgame1", L"Cannot find the game with ID: %s"), GameID));
 }
 
+/* is the title on the real NAND with its boot content (not a wad2bin/SD menu stub)? */
+static bool _realNandTitleInstalled(u64 titleId)
+{
+	u32 size = 0;
+	if(ES_GetStoredTMDSize(titleId, &size) < 0 || size < 0x208)
+		return false;
+	signed_blob *stmd = (signed_blob *)MEM2_memalign(32, (size + 31) & ~31);
+	if(stmd == NULL)
+		return false;
+	bool installed = false;
+	if(ES_GetStoredTMD(titleId, stmd, size) >= 0)
+	{
+		tmd *t = (tmd *)SIGNATURE_PAYLOAD(stmd);
+		for(u32 i = 0; i < t->num_contents; ++i)
+		{
+			if(t->contents[i].index != t->boot_index)
+				continue;
+			char path[ISFS_MAXPATH] ATTRIBUTE_ALIGN(32);
+			snprintf(path, sizeof(path), "/title/%08x/%08x/content/%08x.app", TITLE_UPPER(titleId), TITLE_LOWER(titleId), t->contents[i].cid);
+			s32 fd = ISFS_Open(path, ISFS_OPEN_READ);
+			if(fd >= 0)
+			{
+				installed = true;
+				ISFS_Close(fd);
+			}
+			break;
+		}
+	}
+	MEM2_free(stmd);
+	return installed;
+}
+
+/* A channel started from the emu nand launched a title (Reset restarting it, or one channel opening
+   another): the booter's hook (PatchChannelRelaunch) went back here by the System Menu. Start the title
+   again from the emu nand, as the Wii would have, or from the real nand if only it has the title.
+   Returns only when neither has it. */
+void CMenu::relaunchTitle(u64 titleId)
+{
+	u32 hi = TITLE_UPPER(titleId), lo = TITLE_LOWER(titleId);
+	char id[5] = {0};
+	memcpy(id, &lo, 4);
+	gprintf("Relaunching %08x-%08x (%s)\n", hi, lo, id);
+
+	m_directLaunch = true;
+	u32 view = m_current_view;
+	m_current_view = COVERFLOW_CHANNEL;
+	u8 chantypes = m_cfg.getUInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_REAL);
+	m_cfg.setUInt(CHANNEL_DOMAIN, "channels_type", CHANNELS_EMU);
+	m_gameList.clear();
+	_loadChannelList();// also points the nand handler at the emu nand
+	m_cacheList.Clear();
+	m_cfg.setUInt(CHANNEL_DOMAIN, "channels_type", chantypes);
+
+	dir_discHdr hdr;
+	bool found = false;
+	for(u32 i = 0; i < m_gameList.size() && !found; ++i)
+	{
+		if(m_gameList[i].type == TYPE_EMUCHANNEL && m_gameList[i].settings[0] == hi && m_gameList[i].settings[1] == lo)
+		{
+			memcpy(&hdr, &m_gameList[i], sizeof(dir_discHdr));
+			found = true;
+		}
+	}
+	/* titles the channels list leaves out (hidden ones like WiiLink's Address Settings, VC listed with plugins) */
+	int emuPart = found ? -1 : _FindEmuPart(EMU_NAND, false);
+	if(emuPart >= 0)
+	{
+		const char *tmdPath = fmt("%s:%s/title/%08x/%08x/content/title.tmd", DeviceName[emuPart],
+			_nandPath(EMU_NAND, m_cfg.getString(CHANNEL_DOMAIN, "current_emunand")).c_str(), hi, lo);
+		if(fsop_FileExist(tmdPath))
+		{
+			memset(&hdr, 0, sizeof(dir_discHdr));
+			memcpy(hdr.id, id, 4);
+			hdr.settings[0] = hi;
+			hdr.settings[1] = lo;
+			hdr.type = TYPE_EMUCHANNEL;
+			found = true;
+		}
+	}
+	if(found)
+	{
+		m_relaunching = true;
+		_launch(&hdr);// returns only if it couldn't start
+		m_relaunching = false;
+	}
+	else if(_realNandTitleInstalled(titleId))
+	{
+		gprintf("Not on the emu nand: launching it from the real nand\n");
+		m_gcfg1.save(true);
+		m_gcfg2.save(true);
+		m_cfg.save(true);
+		cleanup();
+		ShutdownBeforeExit();
+		WII_Initialize();
+		WII_LaunchTitle(titleId);
+		Sys_Exit();
+	}
+	else
+		gprintf("Not installed on either nand\n");
+
+	m_gameList.clear();
+	m_current_view = view;
+	m_directLaunch = false;
+}
+
 void CMenu::_launchShutdown()
 {
 	CoverFlow.clear();
@@ -102,8 +224,223 @@ void CMenu::_launchShutdown()
 	exitHandler(PRIILOADER_DEF); //Making wiiflow ready to boot something
 }
 
+/* A Wii game's launch after "cIOS slot chosen", step by step, in /tmp/wftrace.txt through ISFS: once
+   NAND emulation is on that's the emuNAND's tmp folder (sd:/nands/<name>/tmp), which outlasts a crash
+   that loses the SD log (the SD is unmounted around enabling emulation). first: start the file anew. */
+static void _launchTrace(bool first, const char *fmt, ...)
+{
+	static char path[32] ATTRIBUTE_ALIGN(32) = "/tmp/wftrace.txt";
+	static char line[160] ATTRIBUTE_ALIGN(32);
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+	gprintf("Trace: %s", line);
+	if(first)
+		ISFS_Delete(path);
+	s32 fd = ISFS_Open(path, ISFS_OPEN_RW);
+	if(fd < 0 && ISFS_CreateFile(path, 0, 3, 3, 3) >= 0)
+		fd = ISFS_Open(path, ISFS_OPEN_RW);
+	if(fd < 0)
+		return;
+	ISFS_Seek(fd, 0, SEEK_END);
+	ISFS_Write(fd, line, strlen(line));
+	ISFS_Close(fd);
+}
+
+/* Virtual SD card (d2x FAT module, sdemu.c): the image in a folder on the saves emuNAND's USB partition, as
+   files sd.000, sd.001 ... (FAT32 holds under 4 GB per file), whose sectors the cIOS reads and writes in place
+   of the SD slot for a game set to use it ([<game ID>] virtual_sd=yes, optional per-game virtual_sd_dir in
+   gameconfig2, falling back to [WII] virtual_sd_dir, e.g. usb1:/VIRTUAL SD/_DLC).
+   Builds the header and the image's runs of USB sectors for NandHandle.Set_SdImage. Returns the number of runs,
+   or below 0: -1 no memory, -2 not 512 byte sectors, -3 no image or a bad file size, -4 fragments not read,
+   -5 too many runs, -6 a bad card size. */
+static u32 vsdHdr[3] ATTRIBUTE_ALIGN(32);// flags (1 = writable), card sectors, runs
+static char vsdLog[160] ATTRIBUTE_ALIGN(32);
+static int _prepareVirtualSd(const char *dir, bool writable)
+{
+	if(USBStorage2_GetSectorSize() != 512)
+		return -2;
+	int ret = -1;
+	u32 partCount = 0;
+	FragList *all = (FragList *)MEM2_lo_alloc(sizeof(FragList));
+	FragList *one = (FragList *)MEM2_lo_alloc(sizeof(FragList));
+	if(all == NULL || one == NULL)
+		goto out;
+	frag_init(all, MAX_FRAG);
+	ret = 0;
+	for(u32 i = 0; i < 100; i++)
+	{
+		char fname[256];
+		struct stat st;
+		snprintf(fname, sizeof(fname), "%s/sd.%03u", dir, i);
+		if(stat(fname, &st) != 0)
+			break;
+		partCount++;
+	}
+	if(partCount > 0)
+		m_vid.setWaitProgress(0.f);
+	for(u32 i = 0; i < partCount && ret == 0; i++)
+	{
+		char fname[256];
+		struct stat st;
+		snprintf(fname, sizeof(fname), "%s/sd.%03u", dir, i);
+		if(stat(fname, &st) != 0)
+			break;
+		/* whole 512 KB units, so every file ends on a cluster boundary */
+		if(st.st_size <= 0 || (st.st_size & 0x7FFFF) != 0)
+			ret = -3;
+		else
+		{
+			frag_init(one, MAX_FRAG);
+			if(_FAT_get_fragments(fname, &_frag_append, one) != 0 || one->size != (u32)(st.st_size >> 9))
+				ret = -4;
+			else if(frag_concat(all, one) != 0)
+				ret = -5;
+		}
+		if(ret == 0)
+			m_vid.setWaitProgress((float)(i + 1) / (float)partCount);
+	}
+	if(ret == 0)
+	{
+		if(all->num == 0)
+			ret = -3;
+		else if(all->num > 512)
+			ret = -5;
+		else if(all->size < 0x8000 || (all->size & 1023) != 0)// SDSC (<= 2 GB) or SDHC (> 2 GB), whole 512 KB units
+			ret = -6;
+	}
+	if(ret == 0)
+	{
+		/* the runs as the FAT module takes them: offset, sector, count (a Fragment) */
+		u32 len = all->num * sizeof(Fragment);
+		Fragment *runs = (Fragment *)MEM2_alloc((len + 31) & ~31);
+		if(runs == NULL)
+			ret = -1;
+		else
+		{
+			memcpy(runs, all->frag, len);
+			DCFlushRange(runs, (len + 31) & ~31);
+			vsdHdr[0] = writable ? 1 : 0;
+			vsdHdr[1] = all->size;
+			vsdHdr[2] = all->num;
+			/* the log, by the FAT module's name for the mounted USB partition ("1:") */
+			const char *rel = strchr(dir, ':');
+			snprintf(vsdLog, sizeof(vsdLog), "1:%s/sdemu.log", rel != NULL ? rel + 1 : "/");
+			NandHandle.Set_SdImage(vsdHdr, runs, len, vsdLog);
+			ret = all->num;
+		}
+	}
+out:
+	if(ret < 0)
+		m_vid.setWaitProgress(-1.f);
+	if(all != NULL)
+		MEM2_lo_free(all);
+	if(one != NULL)
+		MEM2_lo_free(one);
+	return ret;
+}
+
+/* SYSCONF's BT.DINF: the paired controllers (registered[10], left alone) and active[4], the
+   address each player slot last had. Games (the SDK, and libogc's WPAD too) give a controller that
+   connects the slot holding its address, and only fall back to the first free slot, so player 2
+   came back as player 2 with player 1's slot empty. Emptying active[] makes the slots go in
+   connection order; the game writes them again as controllers connect. Returns whether changed. */
+static bool _clearPlayerSlots(u8 *conf)
+{
+	static const char name[] = "BT.DINF";
+	const u32 nameLen = sizeof(name) - 1;
+	const u32 entry = 0x46;// bdaddr[6] + name[0x40]
+	if(memcmp(conf, "SCv0", 4) != 0 || memcmp(conf + 0x3FFC, "SCed", 4) != 0)
+		return false;
+	u16 count = *(u16 *)(conf + 4);
+	for(u32 i = 0; i < count && 6 + i * 2 + 2 <= 0x4000; ++i)
+	{
+		u16 off = *(u16 *)(conf + 6 + i * 2);
+		/* a big array: (type 1 << 5 | name length - 1), name, u16 size - 1, data */
+		if(off + 1 + nameLen + 2 + 0x461 > 0x3FFC || conf[off] != ((1 << 5) | (nameLen - 1))
+			|| memcmp(conf + off + 1, name, nameLen) != 0)
+			continue;
+		if(*(u16 *)(conf + off + 1 + nameLen) != 0x460)
+			return false;
+		u8 *active = conf + off + 1 + nameLen + 2 + 1 + 10 * entry;
+		bool used = false;
+		for(u32 b = 0; b < 4 * entry && !used; ++b)
+			used = active[b] != 0;
+		if(used)
+			memset(active, 0, 4 * entry);
+		return used;
+	}
+	return false;
+}
+
+/* before a game starts with the controllers turned off: the real NAND's SYSCONF, and the channels
+   and saves emuNANDs' (a game on one reads its own) */
+void CMenu::_freePlayerSlots(void)
+{
+	u8 *conf = (u8 *)memalign(32, 0x4000);
+	u8 *check = (u8 *)memalign(32, 0x4000);
+	if(conf == NULL || check == NULL)
+	{
+		free(conf);
+		free(check);
+		return;
+	}
+	if(!NandHandle.EmulationEnabled())
+	{
+		char path[32] ATTRIBUTE_ALIGN(32) = "/shared2/sys/SYSCONF";
+		s32 fd = ISFS_Open(path, ISFS_OPEN_READ);
+		s32 got = fd >= 0 ? ISFS_Read(fd, conf, 0x4000) : fd;
+		if(fd >= 0)
+			ISFS_Close(fd);
+		if(got == 0x4000 && _clearPlayerSlots(conf))
+		{
+			fd = ISFS_Open(path, ISFS_OPEN_WRITE);
+			s32 put = fd >= 0 ? ISFS_Write(fd, conf, 0x4000) : fd;
+			if(fd >= 0)
+				ISFS_Close(fd);
+			/* read back: a SYSCONF write that didn't land whole is put right at once */
+			fd = ISFS_Open(path, ISFS_OPEN_READ);
+			s32 back = fd >= 0 ? ISFS_Read(fd, check, 0x4000) : fd;
+			if(fd >= 0)
+				ISFS_Close(fd);
+			bool ok = put == 0x4000 && back == 0x4000 && memcmp(conf, check, 0x4000) == 0;
+			if(!ok && (fd = ISFS_Open(path, ISFS_OPEN_WRITE)) >= 0)
+			{
+				ISFS_Write(fd, conf, 0x4000);
+				ISFS_Close(fd);
+			}
+			gprintf("Player slots freed on the NAND: %s (write %d, read back %d)\n", ok ? "yes" : "retried", put, back);
+		}
+		else
+			gprintf("Player slots on the NAND: %s\n", got == 0x4000 ? "already free" : "SYSCONF not read");
+	}
+	string roots[2] = { _channelsNandRoot(), _savesNandRoot() };
+	for(int n = 0; n < 2; ++n)
+	{
+		if(roots[n].empty() || (n == 1 && strcasecmp(roots[0].c_str(), roots[1].c_str()) == 0))
+			continue;
+		string emuPath = roots[n] + "/shared2/sys/SYSCONF";
+		FILE *f = fopen(emuPath.c_str(), "rb");
+		bool got = f != NULL && fread(conf, 1, 0x4000, f) == 0x4000;
+		if(f != NULL)
+			fclose(f);
+		if(got && _clearPlayerSlots(conf))
+		{
+			f = fopen(emuPath.c_str(), "r+b");
+			bool ok = f != NULL && fwrite(conf, 1, 0x4000, f) == 0x4000;
+			if(f != NULL)
+				fclose(f);
+			gprintf("Player slots freed on %s: %s\n", roots[n].c_str(), ok ? "yes" : "write failed");
+		}
+	}
+	free(conf);
+	free(check);
+}
+
 void CMenu::_launch(const dir_discHdr *hdr)
 {
+	gprintf("Launch: %.6s pressed\n", hdr->id);
 	/* a Riivolution mod that can't start: say why while the menus are still there */
 	if(_riivMod(hdr) != NULL && !_riivModReady(hdr, NULL))
 		return;
@@ -115,6 +452,16 @@ void CMenu::_launch(const dir_discHdr *hdr)
 	/* the saves drive (USB) for what saves there, a channel's save from it (menu_saves.cpp) */
 	if(!_prepareUsbSaves(hdr))
 		return;
+
+	/* the controllers are turned off as a game starts (not reconnected by it), so any can be
+	   player 1; not for homebrew, nor when a channel's Reset restarts it (relaunchTitle), where
+	   they reconnect as before. [GENERAL] controllers_off_on_launch=no keeps them connected */
+	bool controllersOff = !m_relaunching && hdr->type != TYPE_HOMEBREW
+		&& m_cfg.getBool("GENERAL", "controllers_off_on_launch", true);
+	Sys_SetControllersOff(controllersOff);
+	/* and the player slots go in the order they reconnect (_freePlayerSlots) */
+	if(controllersOff && m_cfg.getBool("GENERAL", "player_slots_by_connection", true))
+		_freePlayerSlots();
 
 	dir_discHdr launchHdr;
 	memcpy(&launchHdr, hdr, sizeof(dir_discHdr));
@@ -134,10 +481,10 @@ void CMenu::_launch(const dir_discHdr *hdr)
 			currentPartition = m_cfg.getInt(HOMEBREW_DOMAIN, "partition", 1);
 			break;
 		case TYPE_GC_GAME:
-			currentPartition = m_cfg.getInt(GC_DOMAIN, "partition", 1);
+			currentPartition = _partitionOfPath(launchHdr.path, m_cfg.getInt(GC_DOMAIN, "partition", 1));
 			break;
 		case TYPE_WII_GAME:
-			currentPartition = m_cfg.getInt(WII_DOMAIN, "partition", 1);
+			currentPartition = _partitionOfPath(launchHdr.path, m_cfg.getInt(WII_DOMAIN, "partition", 1));
 			break;
 		default:
 			int romsPartition = m_plugin.GetRomPartition(m_plugin.GetPluginPosition(launchHdr.settings[0]));
@@ -203,6 +550,7 @@ void CMenu::_launch(const dir_discHdr *hdr)
 	}
 	// if we make it here it means the launch failed.
 	//Exit WiiFlow, no game booted...
+	Sys_SetControllersOff(false);
 	cleanup();// cleanup and clear memory
 	ShutdownBeforeExit();// unmount devices and close inputs. launch game failed.
 	Sys_Exit();
@@ -969,6 +1317,14 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 		//m_cfg.setBool(CHANNEL_DOMAIN, "real_nand_config", false);
 	}
 
+	bool wantRelaunchHook = m_cfg.testOptBool(CHANNEL_DOMAIN, "relaunch_hook", true);
+
+	string gameVsdDir = NANDemuView ? m_gcfg2.getString(id, "virtual_sd_dir", "") : "";
+	bool vsdWanted = NANDemuView && (m_gcfg2.getBool(id, "virtual_sd", false) || !gameVsdDir.empty());
+	string vsdDir = vsdWanted ? (!gameVsdDir.empty() ? gameVsdDir : m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "")) : "";
+	bool vsdWrites = vsdWanted && m_cfg.getBool(WII_DOMAIN, "virtual_sd_writes", true);
+	int chanEmuPart = NANDemuView ? _FindEmuPart(EMU_NAND, false) : -1;
+
 	/* configs no longer needed */
 	m_gcfg1.save(true);
 	m_gcfg2.save(true);
@@ -1018,12 +1374,45 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	}
 
 	/* if d2x cios patch returnto */
+	bool smLaunchSet = false;
 	if(CurrentIOS.Type == IOS_TYPE_D2X && returnTo != 0)
 	{
 		if(D2X_PatchReturnTo(returnTo) >= 0)
+		{
 			memset(&returnTo, 0, sizeof(u32));//Already patched - no need for giantpune patch in external booter
+			smLaunchSet = true;
+		}
 	}
 
+	/* An emu nand channel that launches a title itself (Reset restarting it, or one channel opening
+	   another) would leave NAND emulation: d2x keeps it across ES_LaunchTitle only for disc games, so
+	   the title would start from the real NAND. The booter hooks the channel's ES_LaunchTitle to launch
+	   the System Menu instead, which Priiloader turns back into WiiFlow, and relaunchTitle() starts the
+	   title again from here. The hook passes on the channel's own ticket view, so d2x has to launch the
+	   System Menu itself (or the return-to channel, which has to lead back to WiiFlow too).
+	   [CHANNELS] relaunch_hook=no turns it off. */
+	bool relaunchHook = false;
+	if(NANDemuView && CurrentIOS.Type == IOS_TYPE_D2X && wantRelaunchHook)
+	{
+		relaunchHook = smLaunchSet || D2X_SetSystemMenuLaunch(((u64)1 << 32) | 2) >= 0;
+		gprintf("Relaunch hook %s\n", relaunchHook ? "on" : "off (d2x refused the System Menu launch)");
+	}
+
+
+	/* virtual SD card for this channel: only with a d2x cIOS and emuNAND on USB, image on the same partition */
+	int vsdRuns = 0;
+	if(vsdWanted && !(NANDemuView && CurrentIOS.Type == IOS_TYPE_D2X))
+		vsdRuns = -8;
+	else if(vsdWanted)
+	{
+		bool samePart = chanEmuPart > SD && strncasecmp(vsdDir.c_str(), DeviceName[chanEmuPart], strlen(DeviceName[chanEmuPart])) == 0
+			&& vsdDir.c_str()[strlen(DeviceName[chanEmuPart])] == ':';
+		if(!samePart)
+			vsdRuns = -7;
+		else
+			vsdRuns = _prepareVirtualSd(vsdDir.c_str(), vsdWrites);
+		gprintf("Virtual SD card %s for %s: %d run(s)%s\n", vsdDir.c_str(), id.c_str(), vsdRuns, vsdRuns < 0 ? " (not used)" : "");
+	}
 
 	// nand emulation not available with hermes cios
 	// waninkoko cios rev14 started nand emulation (must be on root of device)
@@ -1043,7 +1432,10 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 			_error(_t("errgame5", L"Enabling emu failed!"));
 			return;
 		}
-		DeviceHandle.MountAll();
+		if(chanEmuPart == SD || vsdRuns > 0)
+			DeviceHandle.MountAllUSB(4);
+		else
+			DeviceHandle.MountAll();
 	}
 	
 	cleanup();//no more error messages we can now cleanup
@@ -1062,7 +1454,7 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	PatchIOS(true,  isWiiVC); /* Patch cIOS for everything */
 	Identify(gameTitle);// identify title with E-Ticket Service (ES) module
 
-	ExternalBooter_ChannelSetup(gameTitle, use_dol);
+	ExternalBooter_ChannelSetup(gameTitle, use_dol, relaunchHook);
 	WiiFlow_ExternalBooter(videoMode, vipatch, countryPatch, patchVidMode, aspectRatio, private_server, server_addr.c_str(), 
 							videoWidth, fix480p, deflicker, 0, TYPE_CHANNEL, use_led);
 
@@ -1111,7 +1503,7 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 				
 				/* prepare to launch GC disc */
 				MusicPlayer.Stop();
-				currentPartition = m_cfg.getInt(GC_DOMAIN, "partition", 1);
+				currentPartition = _partitionOfPath(hdr->path, m_cfg.getInt(GC_DOMAIN, "partition", 1));
 				_launchGC(hdr, dvd);
 				return;
 			}
@@ -1134,7 +1526,7 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 			
 			/* prepare to launch Wii disc */
 			MusicPlayer.Stop();
-			currentPartition = m_cfg.getInt(WII_DOMAIN, "partition", 1);
+			currentPartition = _partitionOfPath(hdr->path, m_cfg.getInt(WII_DOMAIN, "partition", 1));
 		}
 	}
 	
@@ -1221,6 +1613,11 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	
 	setLanguage(language);
 
+	string gameVsdDir = !dvd ? m_gcfg2.getString(id, "virtual_sd_dir", "") : "";
+	bool vsdWanted = !dvd && (m_gcfg2.getBool(id, "virtual_sd", false) || !gameVsdDir.empty());
+	string vsdDir = vsdWanted ? (!gameVsdDir.empty() ? gameVsdDir : m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "")) : "";
+	bool vsdWrites = vsdWanted && m_cfg.getBool(WII_DOMAIN, "virtual_sd_writes", true);
+
 	/* emunand gamesave setup if necessary */
 	u8 emulate_mode = min(m_gcfg2.getUInt(id, "emulate_save", 0), ARRAY_SIZE(CMenu::_SaveEmu) - 1u);
 	u8 gameEmuMode = emulate_mode;
@@ -1228,10 +1625,17 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 		emulate_mode = min(max(0, m_cfg.getInt(WII_DOMAIN, "save_emulation", 0)), (int)ARRAY_SIZE(CMenu::_GlobalSaveEmu) - 1);
 	else
 		emulate_mode--;
+	if(vsdWanted && emulate_mode == 0)
+	{
+		emulate_mode = 2;// virtual SD requires NAND emulation on USB (Full)
+		gameEmuMode = 3;
+	}
 		
+	int savesEmuPart = -1;// the saves emuNAND's partition, for the virtual SD card
 	if(emulate_mode && !dvd)
 	{
 		int emuPart = _FindEmuPart(SAVES_NAND, true);
+		savesEmuPart = emuPart;
 		if(emuPart < 0)//if savepartition is unusable
 		{
 			_hideWaitMessage();
@@ -1265,6 +1669,8 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 				NandHandle.CreatePath("%s/tmp", basepath);
 				NandHandle.CreateTitleTMD(hdr);//setup emunand for wii gamesave
 			}
+			else
+				NandHandle.CreateTitleTMD(hdr);// its title.tmd, if only the save was put there (menu_saves.cpp)
 			/* check if saves emulation is set to full per this game in case the global default is not full */
 			if(gameEmuMode == 3)// if is then we need to make sure the savesnand contains mii's and config files
 			{
@@ -1323,6 +1729,44 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 		}
 	}
 
+	/* handle frag_list for .wbfs files only. Before NAND emulation is enabled: on an SD emuNAND the cIOS
+	   then holds the SD, WiiFlow can't mount it again, and a game on the SD would have no fragment list */
+	bool wbfs_partition = false;
+	if(!dvd)
+	{
+		DeviceHandle.OpenWBFS(currentPartition);
+		wbfs_partition = (DeviceHandle.GetFSType(currentPartition) == PART_FS_WBFS);// if USB device formatted to WBFS
+		/* if not WBFS formatted get fragmented list. */
+		/* if SD card (currentPartition == 0) set sector size to 512 (0x200) */
+		if(emulate_mode)
+			_launchTrace(false, "fragment list next (partition %d, wbfs %d)\n", currentPartition, wbfs_partition);
+		if(!wbfs_partition && get_frag_list((u8 *)id.c_str(), (char*)path.c_str(), currentPartition == 0 ? 0x200 : USBStorage2_GetSectorSize()) < 0)
+		{
+			if(emulate_mode)
+				_launchTrace(false, "fragment list FAILED\n");
+			Sys_Exit();// failed to get frag list
+		}
+		WBFS_Close();
+		if(emulate_mode)
+			_launchTrace(false, "fragment list done\n");
+	}
+
+	/* virtual SD card for this game: only with a d2x cIOS and the saves emuNAND on USB, image on the same partition */
+	int vsdRuns = 0;// 0: not set for this game; -8: set, but no d2x cIOS or no NAND emulation
+	if(vsdWanted && !(emulate_mode && CurrentIOS.Type == IOS_TYPE_D2X))
+		vsdRuns = -8;
+	else if(vsdWanted)
+	{
+		bool samePart = savesEmuPart > SD && strncasecmp(vsdDir.c_str(), DeviceName[savesEmuPart], strlen(DeviceName[savesEmuPart])) == 0
+			&& vsdDir.c_str()[strlen(DeviceName[savesEmuPart])] == ':';
+		if(!samePart)
+			vsdRuns = -7;
+		else
+			vsdRuns = _prepareVirtualSd(vsdDir.c_str(), vsdWrites);
+		gprintf("Virtual SD card %s for %s: %d run(s)%s\n", vsdDir.c_str(), id.c_str(), vsdRuns, vsdRuns < 0 ? " (not used)" : "");
+		_launchTrace(false, "virtual SD card %s: %d run(s)\n", vsdDir.c_str(), vsdRuns);
+	}
+	
 	/* if d2x cios patch returnto and enable emu nand */
 	/* hermes cios can be used for wii games but does not have nand emulation support */
 	/* waninkoko cios have some nand emulation support */
@@ -1339,32 +1783,36 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 				NandHandle.Set_FullMode(true);
 			else
 				NandHandle.Set_FullMode(false);
-			if(NandHandle.Enable_Emu() < 0)
+			s32 emuRet = NandHandle.Enable_Emu();
+			_launchTrace(true, "%s: Enable_Emu(%s, full %d) = %d\n", id.c_str(), NandHandle.Get_NandPath(), emulate_mode == 2, emuRet);
+			/* in the emuNAND's trace too (the line before emulation went to the real NAND's tmp) */
+			if(vsdWanted)
+				_launchTrace(false, "virtual SD card %s: %d run(s), cIOS answer %d\n", vsdDir.c_str(),
+					vsdRuns, vsdRuns > 0 ? NandHandle.Get_SdImageResult() : 0);
+			if(emuRet < 0)
 			{
 				NandHandle.Disable_Emu();
+				/* the SD back, so this is in wiiflow.log (what was logged since UnMountAll too) */
+				DeviceHandle.MountAll();
+				gprintf("Saves emuNAND %s (full mode %d) couldn't be enabled: %d\n", NandHandle.Get_NandPath(), emulate_mode == 2, emuRet);
 				_error(_t("errgame6", L"Enabling emu after reload failed!"));
 				Sys_Exit();
 			}
-			DeviceHandle.MountAll();
+			/* an emuNAND on the SD, or a virtual SD card: the cIOS holds/redirects the SD slot now
+			   (mounting SD via /dev/sdio/sdhc deadlocks ehci-module <-> fat-module when virtual SD is active),
+			   so only the USB drives; nothing from here on needs the SD */
+			if(savesEmuPart == SD || vsdRuns > 0)
+				DeviceHandle.MountAllUSB(4);
+			else
+				DeviceHandle.MountAll();
+			_launchTrace(false, "devices remounted: sd %d usb1 %d\n", DeviceHandle.IsInserted(SD), DeviceHandle.IsInserted(USB1));
+			gprintf("Saves emuNAND %s enabled (full mode %d)\n", NandHandle.Get_NandPath(), emulate_mode == 2);
 		}
 	}
 	
 	/* no more error msgs - clear btns and snds  and stop wait animation */
 	cleanup();
 
-	/* handle frag_list for .wbfs files only */
-	bool wbfs_partition = false;
-	if(!dvd)
-	{
-		DeviceHandle.OpenWBFS(currentPartition);
-		wbfs_partition = (DeviceHandle.GetFSType(currentPartition) == PART_FS_WBFS);// if USB device formatted to WBFS
-		/* if not WBFS formatted get fragmented list. */
-		/* if SD card (currentPartition == 0) set sector size to 512 (0x200) */
-		if(!wbfs_partition && get_frag_list((u8 *)id.c_str(), (char*)path.c_str(), currentPartition == 0 ? 0x200 : USBStorage2_GetSectorSize()) < 0)
-			Sys_Exit();// failed to get frag list
-		WBFS_Close();
-	}
-	
 	/* move cheats for external booter */
 	if(cheatFile != NULL)
 	{
@@ -1387,6 +1835,11 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	}
 	
 	ExternalBooter_WiiGameSetup(wbfs_partition, dvd, patchregion, JustDanceGame, id.c_str());
+	if(emulate_mode)
+	{
+		ExternalBooter_SetTrace(true);
+		_launchTrace(false, "external booter next\n");
+	}
 	WiiFlow_ExternalBooter(videoMode, vipatch, countryPatch, patchVidMode, aspectRatio, private_server, server_addr.c_str(), 
 							videoWidth, fix480p, deflicker, returnTo, TYPE_WII_GAME, use_led);
 

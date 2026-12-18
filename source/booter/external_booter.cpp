@@ -16,6 +16,7 @@
  ****************************************************************************/
 #include <gccore.h>
 #include <string.h>
+#include <stdarg.h>
 #include <ogc/machine/processor.h>
 #include <ogc/lwp_threads.h>
 #include <ogc/cache.h>
@@ -60,6 +61,8 @@ extern u32 *gameconf;
 
 u8 *booter_ptr = NULL;
 u32 booter_size = 0;
+
+void shutdownTrace(const char *fmt, ...);
 
 void WiiFlow_ExternalBooter(u8 vidMode, bool vipatch, bool countryString, u8 patchVidMode, s8 aspectRatio, u8 private_server, const char *server_addr, 
 							u8 videoWidth, bool patchFix480p, u8 deflicker, u32 returnTo, u8 BootType, bool use_led)
@@ -106,6 +109,13 @@ void WiiFlow_ExternalBooter(u8 vidMode, bool vipatch, bool countryString, u8 pat
 	/* Loader just for the booter */
 	memcpy(LDR_ADDR, extldr_ptr, extldr_size);
 	DCFlushRange(LDR_ADDR, extldr_size);
+	if(normalCFG.launchTrace)
+	{
+		ISFS_Initialize();
+		shutdownTrace("shutdown: booter copied, jumping to it\n");
+		ISFS_Deinitialize();
+		write32(0xCD8000C0, read32(0xCD8000C0) & ~0x20);// disc slot light off: the booter turns it on as it starts
+	}
 	/* Boot it */
 	JumpToEntry(LDR_ENTRY);
 }
@@ -141,16 +151,44 @@ void ExternalBooter_WiiGameSetup(bool wbfs, bool dvd, bool patchregion, bool Jus
 	normalCFG.patchregion = patchregion;
 }
 
-void ExternalBooter_ChannelSetup(u64 title, bool dol)
+/* the handover's steps in ISFS /tmp/wftrace.txt, as menu_game_boot.cpp's launch trace, while ISFS is up */
+void shutdownTrace(const char *fmt, ...)
+{
+	static char path[32] ATTRIBUTE_ALIGN(32) = "/tmp/wftrace.txt";
+	static char line[96] ATTRIBUTE_ALIGN(32);
+	if(!normalCFG.launchTrace)
+		return;
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+	s32 fd = ISFS_Open(path, ISFS_OPEN_RW);
+	if(fd < 0)
+		return;
+	ISFS_Seek(fd, 0, SEEK_END);
+	ISFS_Write(fd, line, strlen(line));
+	ISFS_Close(fd);
+}
+
+/* after ExternalBooter_WiiGameSetup (which clears the config) */
+void ExternalBooter_SetTrace(bool trace)
+{
+	normalCFG.launchTrace = trace;
+}
+
+void ExternalBooter_ChannelSetup(u64 title, bool dol, bool relaunchHook)
 {
 	memset(&normalCFG, 0, sizeof(the_CFG));
 	memcpy(&normalCFG.title, &title, sizeof(u64));
 	normalCFG.use_dol = dol;
+	normalCFG.relaunchHook = relaunchHook;
 }
 
 void ShutdownBeforeExit(void)
 {
+	shutdownTrace("shutdown: inputs next\n");
 	Close_Inputs();
+	shutdownTrace("shutdown: inputs closed, network %d next\n", networkInit);
 	/* Deinit network */
 	if(networkInit == true)
 	{
@@ -164,6 +202,16 @@ void ShutdownBeforeExit(void)
 	}
 	/* Avoid issues on vWii by always calling this */
 	net_wc24cleanup();
+	shutdownTrace("shutdown: network done, devices next\n");
+	if(normalCFG.launchTrace)// the same steps, each traced (ISFS last)
+	{
+		DeviceHandle.UnMountAll();
+		shutdownTrace("shutdown: devices unmounted\n");
+		WDVD_Close();
+		shutdownTrace("shutdown: disc interface closed\n");
+		NandHandle.DeInit_ISFS();
+		return;
+	}
 	NandHandle.DeInit_ISFS();
 	DeviceHandle.UnMountAll();
 	WDVD_Close();

@@ -166,7 +166,7 @@ const char *Plugin::GetBannerSoundPath(u32 magic)
 	return pos < 255 ? Plugins[pos].BannerSound.c_str() : "";
 }
 
-/* [PLUGIN] previewdir: the folder the emulator saves to (e.g. usb1:/SNES/saves). A screenshot saved
+/* [PLUGIN] previewdir: the folder the emulator saves to (e.g. usb1:/WII SAVES/SNES/saves). A screenshot saved
    there with a game's save is that game's preview; previewboot (a picture in wiiflow/snapshots, or a
    full path) is shown for games with none. Both are read by the game sound thread. */
 const char *Plugin::GetPreviewDir(u32 magic)
