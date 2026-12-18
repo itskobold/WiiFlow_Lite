@@ -16,6 +16,8 @@
 
 #include "menu.hpp"
 #include "types.h"
+#include "channel/nand.hpp"
+#include "channel/fakemote_hint.hpp"
 
 #define GAME_APPS_DEFAULT	"project+:RSBE01:Project+"
 
@@ -141,5 +143,8 @@ void CMenu::_launchGameApp(dir_discHdr *hdr)
 		return;
 	vector<string> arguments = _getMetaXML(boot.c_str());
 	gprintf("Game app: %s for %.6s\n", boot.c_str(), hdr->id);
-	_launchHomebrew(boot.c_str(), arguments);
+	/* a DS4 starts the game the app boots the way it starts that game (fakemote's launch hint) */
+	NandHandle.Init_ISFS();
+	FakemoteHint_ForGame(hdr->id);
+	_launchHomebrew(boot.c_str(), arguments, true);
 }

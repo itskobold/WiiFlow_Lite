@@ -6,6 +6,7 @@
 #include "defines.h"
 #include "booter/external_booter.hpp"
 #include "channel/nand.hpp"
+#include "channel/fakemote_hint.hpp"
 #include "channel/nand_save.hpp"
 #include "devicemounter/DeviceHandler.hpp"
 #include "gecko/gecko.hpp"
@@ -133,6 +134,10 @@ int main(int argc, char **argv)
 	else
 	{
 		NandHandle.Init_ISFS();
+
+		/* fakemote's launch hint from the last launch goes before WiiFlow's cIOS starts, so that
+		   cIOS (and anything started without a hint) gets fakemote's own controller choice */
+		FakemoteHint_Clear();
 		
 		/* load and check wiiflow save for possible new IOS and Port settings */
 		if(InternalSave.CheckSave())

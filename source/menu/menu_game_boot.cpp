@@ -10,6 +10,7 @@
 #include "channel/channel_launcher.h"
 #include "channel/channels.h"
 #include "channel/nand.hpp"
+#include "channel/fakemote_hint.hpp"
 #include "channel/identify.h"
 #include "devicemounter/DeviceHandler.hpp"
 #include "devicemounter/sdhc.h"
@@ -635,12 +636,25 @@ void CMenu::_launchPlugin(dir_discHdr *hdr)
 	if(hdr->settings[0] == 1414875969) //wiituka
 		settime(637962048000000000);// Aug 16, 2022
 	
+	/* the emulators start a DS4 as a Classic Controller (fakemote's launch hint): they run on
+	   IOS58 under WiiFlow's own title; other plugins keep fakemote's own choice */
+	bool emulator = FakemoteHint_IsEmulator(plugin_file);
+	if(emulator)
+	{
+		u64 ownTitle = 0;
+		NandHandle.Init_ISFS();
+		if(ES_GetTitleID(&ownTitle) < 0 || !FakemoteHint_Set(FMHINT_START_CLASSIC, FMHINT_HOLD_UPRIGHT, 58, ownTitle))
+			FakemoteHint_Clear();
+	}
+
 	/* launch plugin with args */
 	gprintf("launching plugin app\n");
-	_launchHomebrew(plugin_file, arguments);
+	_launchHomebrew(plugin_file, arguments, emulator);
 }
 
-void CMenu::_launchHomebrew(const char *filepath, vector<string> arguments)
+/* keepFakemoteHint: the caller has set fakemote's launch hint for what this starts;
+   without it the hint goes, and the controllers do what fakemote does by itself */
+void CMenu::_launchHomebrew(const char *filepath, vector<string> arguments, bool keepFakemoteHint)
 {
 	/* clear coverflow, start wiiflow wait animation, set exit handler */	
 	_launchShutdown();
@@ -659,6 +673,12 @@ void CMenu::_launchHomebrew(const char *filepath, vector<string> arguments)
 	}
 	/* no more error msgs - remove btns and sounds */
 	cleanup(); 
+
+	if(!keepFakemoteHint)
+	{
+		NandHandle.Init_ISFS();
+		FakemoteHint_Clear();
+	}
 
 	AddBootArgument(filepath);
 	for(u32 i = 0; i < arguments.size(); ++i)
@@ -780,6 +800,10 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		_error(_t("errgame11", L"GameCube Loader not found! Can't launch game."));
 		return;
 	}
+
+	/* GameCube games keep fakemote's own choice */
+	NandHandle.Init_ISFS();
+	FakemoteHint_Clear();
 	
 	/* Set game path */
 	char path[256];
@@ -1111,7 +1135,9 @@ bool CMenu::_loadFile(u8 * &buffer, u32 &size, const char *path, const char *fil
 
 /* used by wii and channel games to load the cIOS to use for the game */
 /* plugins, apps, and gamecube games don't use cIOS */
-int CMenu::_loadGameIOS(u8 gameIOS, int userIOS, const char *id, bool RealNAND_Channels)
+/* forceReload: reload the cIOS even when WiiFlow already runs on it, so its fakemote reads the
+   launch hint just written (it reads it once, as the IOS starts) */
+int CMenu::_loadGameIOS(u8 gameIOS, int userIOS, const char *id, bool RealNAND_Channels, bool forceReload)
 {
 	gprintf("Game ID %s requested IOS %d.\n", id, gameIOS);
 	if(!userIOS)
@@ -1170,9 +1196,9 @@ int CMenu::_loadGameIOS(u8 gameIOS, int userIOS, const char *id, bool RealNAND_C
 	gprintf("cIOS slot %d chosen.\n", slot);
 
 	// now we reload to this cios slot if we need to
-	if(slot != CurrentIOS.Version)
+	if(slot != CurrentIOS.Version || forceReload)
 	{
-		bool ret = loadIOS(slot, true);//load cIOS requested and then remount sd and USB devices
+		bool ret = reloadIOS(slot, true);//load cIOS requested and then remount sd and USB devices
 		if(has_enabled_providers() || m_use_wifi_gecko)
 			_initAsyncNetwork();// always seem to do netinit after changing IOS
 		if(ret == false)
@@ -1366,8 +1392,13 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 		return;
 	}
 
+	/* how a DS4 starts this channel (fakemote's launch hint, on the real NAND: NAND emulation
+	   isn't on yet); the IOS it runs on reads it as it starts */
+	NandHandle.Init_ISFS();
+	bool fakemoteHint = FakemoteHint_ForGame(id.c_str());
+
 	/* load selected cIOS if necessary */
-	if(_loadGameIOS(gameIOS, userIOS, id.c_str(), !NANDemuView) == LOAD_IOS_FAILED)
+	if(_loadGameIOS(gameIOS, userIOS, id.c_str(), !NANDemuView, fakemoteHint) == LOAD_IOS_FAILED)
 	{
 		/* error message already shown */
 		return;
@@ -1719,15 +1750,22 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 		return;
 	}
 
+	/* how a DS4 starts this game (fakemote's launch hint, on the real NAND: NAND emulation isn't
+	   on yet); the cIOS reads it as it starts, so it is reloaded for a hint */
+	NandHandle.Init_ISFS();
+	bool fakemoteHint = FakemoteHint_ForGame(id.c_str());
+
 	/* load selected cIOS if necessary */
 	if(!dvd)
 	{
-		if(_loadGameIOS(gameIOS, userIOS, id.c_str()) == LOAD_IOS_FAILED)
+		if(_loadGameIOS(gameIOS, userIOS, id.c_str(), false, fakemoteHint) == LOAD_IOS_FAILED)
 		{
 			/* error message already shown */
 			return;
 		}
 	}
+	else if(fakemoteHint)
+		reloadIOS(CurrentIOS.Version, true);
 
 	/* handle frag_list for .wbfs files only. Before NAND emulation is enabled: on an SD emuNAND the cIOS
 	   then holds the SD, WiiFlow can't mount it again, and a game on the SD would have no fragment list */

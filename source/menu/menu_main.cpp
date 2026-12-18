@@ -386,7 +386,11 @@ int CMenu::main(void)
 		WDVD_GetCoverStatus(&disc_check);
 		/* Main Loop */
 		if(!m_source_on_start && !srcBtn)// source button: open the menu now, like the other buttons do
+		{
+			m_guitarStrumSideways = true;// strumming moves through the games, as in Guitar Hero's song list
 			_mainLoopCommon(true);
+			m_guitarStrumSideways = false;
+		}
 		// this makes the source menu display
 		if(m_source_on_start || srcBtn || (bheld && !BTN_B_HELD))//if button b was held and now released
 		{
@@ -578,8 +582,10 @@ int CMenu::main(void)
 		{
 			CoverFlow.right();
 		}
-		bool cfNextPressed = wBtn_Pressed(WPAD_BUTTON_UP, WPAD_EXP_NONE) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_Y, WPAD_EXP_CLASSIC) || GBTN_1_PRESSED;
-		bool cfPrevPressed = wBtn_Pressed(WPAD_BUTTON_DOWN, WPAD_EXP_NONE) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_X, WPAD_EXP_CLASSIC) || GBTN_2_PRESSED;
+		bool cfNextPressed = wBtn_Pressed(WPAD_BUTTON_UP, WPAD_EXP_NONE) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_Y, WPAD_EXP_CLASSIC) || GBTN_1_PRESSED
+			|| wBtn_Pressed(WPAD_GUITAR_HERO_3_BUTTON_YELLOW, WPAD_EXP_GUITARHERO3);
+		bool cfPrevPressed = wBtn_Pressed(WPAD_BUTTON_DOWN, WPAD_EXP_NONE) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_X, WPAD_EXP_CLASSIC) || GBTN_2_PRESSED
+			|| wBtn_Pressed(WPAD_GUITAR_HERO_3_BUTTON_BLUE, WPAD_EXP_GUITARHERO3);
 		if(!BTN_B_HELD)
 		{
 			/* move coverflow: left/right only */

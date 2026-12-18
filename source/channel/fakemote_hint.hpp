@@ -1,0 +1,46 @@
+/* Launch hint for fakemote, the DS4 driver module in the cIOS and in IOS58.
+ *
+ * fakemote reads /shared2/sys/ds4wiibt.hnt from the real NAND once, when its IOS boots, and
+ * uses it for one title: which Wii Remote extension a DS4 starts with, and whether it
+ * is held upright, sideways or turned by what the game asks for. Without the file, or
+ * for any other title, fakemote does what it always did. The layout is fakemote's
+ * include/input_device.h.
+ *
+ * WiiFlow writes the hint before it reloads the IOS a title runs on, and deletes it
+ * for everything else (homebrew, GameCube loaders, unlisted games, guitar games). */
+#ifndef FAKEMOTE_HINT_HPP
+#define FAKEMOTE_HINT_HPP
+
+#include <gctypes.h>
+
+enum {
+	FMHINT_START_STOCK,
+	FMHINT_START_WIIMOTE,
+	FMHINT_START_NUNCHUK,
+	FMHINT_START_CLASSIC,
+	FMHINT_START_CLASSIC_N64,
+};
+
+enum {
+	FMHINT_HOLD_AUTO,
+	FMHINT_HOLD_UPRIGHT,
+	FMHINT_HOLD_SIDEWAYS,
+};
+
+/* Writes the hint (if it isn't already there). ios: the IOS slot it is for, 0 for any.
+   title: the full title ID, or only its lower half (the game ID) with the upper half 0.
+   ISFS must be up and NAND emulation off. True if the hint is on the NAND now. */
+bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title);
+
+/* Deletes the hint, if there is one */
+void FakemoteHint_Clear(void);
+
+/* The default for a Wii disc game, WiiWare title, VC title or channel, by its game ID
+   (first 4 characters; any region): writes it and returns true, or deletes the hint
+   and returns false for a title that keeps fakemote's own choice */
+bool FakemoteHint_ForGame(const char *id);
+
+/* True if this plugin dol is one of the emulators that start with a Classic Controller */
+bool FakemoteHint_IsEmulator(const char *dolPath);
+
+#endif

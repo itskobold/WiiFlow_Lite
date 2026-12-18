@@ -49,12 +49,12 @@ void load_dip_249()
 	mload_close();
 }
 
-bool loadIOS(int ios, bool MountDevices)
+static bool loadIOS_(int ios, bool MountDevices, bool force)
 {
 	int CurIOS = IOS_GetVersion();
 	bool ret = true;
 
-	if(ios != CurIOS && IOS_GetType(ios) != IOS_TYPE_STUB)
+	if((ios != CurIOS || force) && IOS_GetType(ios) != IOS_TYPE_STUB)
 	{
 		gprintf("Reloading into IOS %i from %i...\n", ios, CurIOS);
 		ShutdownBeforeExit();// unmount all, close inputs and dvd drive, deinit ISFS, and close network
@@ -71,8 +71,18 @@ bool loadIOS(int ios, bool MountDevices)
 	else if(CurrentIOS.Type == IOS_TYPE_WANIN && CurrentIOS.Revision >= 18)
 		load_dip_249();
 	DeviceHandle.SetModes();
-	if(MountDevices && ios != CurIOS)// remount sd and USB if desired
+	if(MountDevices && (ios != CurIOS || force))// remount sd and USB if desired
 		DeviceHandle.MountAll();
 
 	return ret;
+}
+
+bool loadIOS(int ios, bool MountDevices)
+{
+	return loadIOS_(ios, MountDevices, false);
+}
+
+bool reloadIOS(int ios, bool MountDevices)
+{
+	return loadIOS_(ios, MountDevices, true);
 }

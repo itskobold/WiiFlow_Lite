@@ -17,6 +17,8 @@
 
 #include "menu.hpp"
 #include "types.h"
+#include "channel/nand.hpp"
+#include "channel/fakemote_hint.hpp"
 #include "loader/FriivConfig.h"
 
 #define RIIV_SETTINGS_DOMAIN	"RIIVOLUTION_MODS"
@@ -436,5 +438,8 @@ void CMenu::_launchRiivolutionMod(dir_discHdr *hdr)
 
 	vector<string> arguments;
 	arguments.push_back(string((const char *)&cfg, sizeof(cfg)));// argv[1], NUL bytes and all
-	_launchHomebrew(boot.c_str(), arguments);
+	/* a DS4 starts the mod the way it starts its game (fakemote's launch hint) */
+	NandHandle.Init_ISFS();
+	FakemoteHint_ForGame(hdr->id);
+	_launchHomebrew(boot.c_str(), arguments, true);
 }

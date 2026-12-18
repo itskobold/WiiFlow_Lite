@@ -469,6 +469,8 @@ private:
 
 	u32 wii_btnsPressed[WPAD_MAX_WIIMOTES];
 	u32 wii_btnsHeld[WPAD_MAX_WIIMOTES];
+	u32 m_guitarStick[WPAD_MAX_WIIMOTES];// a guitar's stick as d-pad buttons, last frame
+	bool m_guitarStrumSideways;// the strum bar moves the cover flow (main screen)
 	u32 wupc_btnsPressed[WPAD_MAX_WIIMOTES];
 	u32 wupc_btnsHeld[WPAD_MAX_WIIMOTES];
 	u32 gc_btnsPressed;
@@ -513,6 +515,7 @@ private:
 	void ButtonsPressed(void);
 	bool _anyBtnPressed(void);
 	void ButtonsHeld(void);
+	void GuitarButtons(void);
 
 	void LeftStick();
 	bool lStick_Up(void);
@@ -1088,12 +1091,12 @@ private:
 	void _launch(const dir_discHdr *hdr);
 	void _launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg = false);
 	void _launchChannel(dir_discHdr *hdr);
-	void _launchHomebrew(const char *filepath, vector<string> arguments);
+	void _launchHomebrew(const char *filepath, vector<string> arguments, bool keepFakemoteHint = false);
 	void _launchGC(dir_discHdr *hdr, bool disc);
 	void _launchPlugin(dir_discHdr *hdr);
 	void _launchShutdown();
 	vector<string> _getMetaXML(const char *bootpath);
-	int _loadGameIOS(u8 ios, int userIOS, const char *id, bool RealNAND_Channels = false);
+	int _loadGameIOS(u8 ios, int userIOS, const char *id, bool RealNAND_Channels = false, bool forceReload = false);
 	bool _loadFile(u8 * &buffer, u32 &size, const char *path, const char *file);// gameconfig.txt and cheats.gct
 
 //

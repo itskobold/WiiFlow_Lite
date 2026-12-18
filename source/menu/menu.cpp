@@ -59,6 +59,8 @@ CMenu::CMenu()
 	m_bnrSndVol = 0;
 	m_directLaunch = false;
 	m_relaunching = false;
+	m_guitarStrumSideways = false;
+	memset(m_guitarStick, 0, sizeof(m_guitarStick));
 	m_exit = false;
 	m_reload = false;
 	m_homeDepth = 0;

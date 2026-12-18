@@ -70,6 +70,7 @@ void CMenu::ScanInput()
 	
 	ButtonsPressed();
 	ButtonsHeld();
+	GuitarButtons();
 	LeftStick();
 
 	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
@@ -85,9 +86,7 @@ void CMenu::ScanInput()
 				right_stick_mag[chan] = wd[chan]->exp.nunchuk.js.mag;
 				right_stick_angle[chan] = wd[chan]->exp.nunchuk.js.ang;
 				break;
-			case WPAD_EXP_GUITARHERO3:
-				left_stick_mag[chan] = wd[chan]->exp.nunchuk.js.mag;
-				left_stick_angle[chan] = wd[chan]->exp.nunchuk.js.ang;
+			case WPAD_EXP_GUITARHERO3:// its stick is the d-pad (GuitarButtons), not the pointer
 				break;
 			case WPAD_EXP_CLASSIC:
 				left_stick_mag[chan] = wd[chan]->exp.classic.ljs.mag;
@@ -186,6 +185,67 @@ void CMenu::ButtonsHeld()
 		wii_btnsHeld[chan] = WPAD_ButtonsHeld(chan);
 		gc_btnsHeld |= PAD_ButtonsHeld(chan);
 		wupc_btnsHeld[chan] = WUPC_ButtonsHeld(chan);
+	}
+}
+
+/* A Guitar Hero guitar in the menus, the way the Guitar Hero games use it: Green = A,
+   Red = B, Yellow = 1, Blue = 2, Orange = Home, Plus and Minus as they are, the strum bar
+   moves through lists (through the cover flow on the main screen), the stick is the d-pad
+   (the Wii Remote sits in the guitar, so there is no pointer). They are added to the
+   guitar's Wii Remote's own buttons, so everything that reads those follows. */
+void CMenu::GuitarButtons()
+{
+	static const struct { u32 guitar, wiimote; } frets[] = {
+		{WPAD_GUITAR_HERO_3_BUTTON_GREEN, WPAD_BUTTON_A},
+		{WPAD_GUITAR_HERO_3_BUTTON_RED, WPAD_BUTTON_B},
+		{WPAD_GUITAR_HERO_3_BUTTON_YELLOW, WPAD_BUTTON_1},
+		{WPAD_GUITAR_HERO_3_BUTTON_BLUE, WPAD_BUTTON_2},
+		{WPAD_GUITAR_HERO_3_BUTTON_ORANGE, WPAD_BUTTON_HOME},
+		{WPAD_GUITAR_HERO_3_BUTTON_PLUS, WPAD_BUTTON_PLUS},
+		{WPAD_GUITAR_HERO_3_BUTTON_MINUS, WPAD_BUTTON_MINUS},
+		{WPAD_GUITAR_HERO_3_BUTTON_STRUM_DOWN, 0},// next
+		{WPAD_GUITAR_HERO_3_BUTTON_STRUM_UP, 0},// previous
+	};
+	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+	{
+		const WPADData *data = WPAD_Data(chan);
+		if(data == NULL || data->exp.type != WPAD_EXP_GUITARHERO3)
+		{
+			m_guitarStick[chan] = 0;
+			continue;
+		}
+		u32 held = 0, pressed = 0;
+		for(u32 i = 0; i < ARRAY_SIZE(frets); ++i)
+		{
+			u32 btn = frets[i].wiimote;
+			if(frets[i].guitar == WPAD_GUITAR_HERO_3_BUTTON_STRUM_DOWN)
+				btn = m_guitarStrumSideways ? WPAD_BUTTON_RIGHT : WPAD_BUTTON_DOWN;
+			else if(frets[i].guitar == WPAD_GUITAR_HERO_3_BUTTON_STRUM_UP)
+				btn = m_guitarStrumSideways ? WPAD_BUTTON_LEFT : WPAD_BUTTON_UP;
+			if(wii_btnsHeld[chan] & frets[i].guitar)
+				held |= btn;
+			if(wii_btnsPressed[chan] & frets[i].guitar)
+				pressed |= btn;
+		}
+		/* the stick: 4 ways, past half way (angle 0 = up, 90 = right) */
+		u32 stick = 0;
+		const joystick_t &js = data->exp.gh3.js;
+		if(js.mag > 0.5f)
+		{
+			if(js.ang >= -45.f && js.ang < 45.f)
+				stick = WPAD_BUTTON_UP;
+			else if(js.ang >= 45.f && js.ang < 135.f)
+				stick = WPAD_BUTTON_RIGHT;
+			else if(js.ang >= -135.f && js.ang < -45.f)
+				stick = WPAD_BUTTON_LEFT;
+			else
+				stick = WPAD_BUTTON_DOWN;
+		}
+		held |= stick;
+		pressed |= stick & ~m_guitarStick[chan];
+		m_guitarStick[chan] = stick;
+		wii_btnsHeld[chan] |= held;
+		wii_btnsPressed[chan] |= pressed;
 	}
 }
 
