@@ -19,6 +19,14 @@ static inline int loopNum(int i, int s)
 	return (i + s) % s;
 }
 
+/* The game the coverflow is on is where this list opens again (its favourites-only list keeps
+   its own): kept whenever the list is left, not only when a game is opened. */
+void CMenu::_keepCurrentItem(void)
+{
+	if(!CoverFlow.empty() && CoverFlow.getHdr() != NULL)
+		_setCurrentItem(CoverFlow.getHdr());
+}
+
 void CMenu::_hideMain(bool instant)
 {
 	m_btnMgr.hide(m_mainBtnNext, instant);
@@ -358,6 +366,25 @@ int CMenu::main(void)
 
 	gprintf("Bootup completed!\n");
 
+	/* WiiFlow needs its USB drive: found only now, WiiFlow starts again to load what's on it
+	   (themes, music, saves) */
+	bool usbAtStart = isWiiVC || _usbDrivePresent(false);
+	if(!usbAtStart && _requireUsb(false) && !m_exit)
+	{
+		vector<string> arguments = _getMetaXML(fmt("%s/boot.dol", m_appDir.c_str()));
+		_launchHomebrew(fmt("%s/boot.dol", m_appDir.c_str()), arguments);
+	}
+	if(m_exit)
+	{
+		cleanup();
+		m_gcfg1.save(true);
+		m_gcfg2.save(true);
+		m_cfg.save(true);
+		return 0;
+	}
+	/* and the welcome message, on the very first start */
+	_welcome();
+
 	if(!m_use_source || !m_source_on_start)
 	{
 		m_source_on_start = false;
@@ -406,6 +433,8 @@ int CMenu::main(void)
 				{
 					if(!fromSrcBtn && !m_source_on_start)
 						_shortcutClick();// B opened it (the source button clicks itself)
+					if(!m_source_on_start)
+						_keepCurrentItem();
 					_hideMain();
 					m_refreshGameList = _Source();
 					if(m_exit || m_reload)// exit or reboot chosen in the Home Menu
@@ -431,6 +460,7 @@ int CMenu::main(void)
 			if(BTN_HOME_PRESSED)
 				_shortcutClick();
 			// open Home Menu
+			_keepCurrentItem();
 			_hideMain();
 			if(_Home())
 				break;// if exit or shutdown option was selected then exit wiiflow
@@ -464,6 +494,7 @@ int CMenu::main(void)
 					|| m_btnMgr.selected(m_mainBtnPlugin) || m_btnMgr.selected(m_mainBtnHomebrew))
 			{
 				/* change source via view button on main menu (no source menu): Wii, GC, channels, plugins, homebrew */
+				_keepCurrentItem();
 				m_series.clear();
 				m_cfg.remove("GENERAL", "series");
 				if(m_current_view == COVERFLOW_WII)
@@ -490,6 +521,7 @@ int CMenu::main(void)
 			else if(m_btnMgr.selected(m_mainBtnConfig))
 			{
 				// main menu global settings
+				_keepCurrentItem();
 				_hideMain();
 				_configMain();
 				if(prevTheme != m_themeName)
@@ -509,14 +541,10 @@ int CMenu::main(void)
 			{
 				if(disc_check & 0x2)
 				{
-					/* Boot DVD in drive */
+					/* the disc in the drive: a game, a DVD-Video or neither (menu_startup.cpp) */
+					_keepCurrentItem();
 					_hideMain(true);
-					/* Create Fake Header */
-					dir_discHdr hdr;
-					memset(&hdr, 0, sizeof(dir_discHdr));
-					memcpy(&hdr.id, "dvddvd", 6);//this must be set for neek2o
-					/* Boot the Disc */
-					_launchWii(&hdr, true, BTN_B_HELD);
+					_launchDiscTray(BTN_B_HELD);
 					if(BTN_B_HELD)
 					{
 						bheld = true;

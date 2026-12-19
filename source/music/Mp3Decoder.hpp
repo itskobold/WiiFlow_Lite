@@ -35,8 +35,17 @@ public:
 	~Mp3Decoder();
 	int Rewind();
 	int Read(u8 * buffer, int buffer_size);
+	int Seek(int pos) { GaplessOff = true; return SoundDecoder::Seek(pos); };
 protected:
 	void OpenFile();
+	void ReadGaplessInfo();
+	/* Gapless looping: an encoder's LAME/Info tag says how many samples of silence it put
+	   before and after the sound. A looped mp3 skips them, so the loop has no gap. In samples
+	   per channel, counted from the first decoded sample (the tag frame's own silence too). */
+	u32 GaplessStart;
+	u32 GaplessLength;// 0: no tag, play everything
+	u32 DecodedPos;
+	bool GaplessOff;// after a Seek the count is unknown: play to the end
 	struct mad_stream Stream;
 	struct mad_frame Frame;
 	struct mad_synth Synth;

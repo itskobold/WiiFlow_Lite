@@ -115,6 +115,79 @@ static string dropLeadingThe(const string &folded)
 	return s;
 }
 
+/* a word of i, v and x only that is a Roman numeral from 1 to 39, else 0 */
+static int romanValue(const string &w)
+{
+	if(w.empty() || w.find_first_not_of("ivx") != string::npos)
+		return 0;
+	static const char *const ones[10] = {"", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix"};
+	for(int v = 1; v < 40; ++v)
+	{
+		string r(v / 10, 'x');
+		r += ones[v % 10];
+		if(r == w)
+			return v;
+	}
+	return 0;
+}
+
+/* Sorting order for a folded title: words only, so punctuation doesn't decide the order
+   ("Mario Kart: Double Dash!!" before "Mario Kart Wii"); every number padded, so 2 comes
+   before 10; and a Roman numeral after the first word counts as its number (Final Fantasy
+   VII = 7, after Final Fantasy VI and before Final Fantasy X). */
+static string naturalKey(const string &folded)
+{
+	string out, word;
+	bool firstWord = true;
+	for(size_t i = 0; i <= folded.size(); ++i)
+	{
+		unsigned char c = i < folded.size() ? folded[i] : ' ';
+		if(c == '\'' && !word.empty() && i + 1 < folded.size() && isalnum((unsigned char)folded[i + 1]))
+			continue;// "mario's" is one word
+		if((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c >= 0x80)
+		{
+			word += (char)c;
+			continue;
+		}
+		if(word.empty())
+			continue;
+		int roman = firstWord ? 0 : romanValue(word);
+		if(roman > 0)
+		{
+			char num[16];
+			snprintf(num, sizeof(num), "%08d", roman);
+			word = num;
+		}
+		else
+		{
+			/* every run of digits to 8 digits */
+			string padded;
+			for(size_t k = 0; k < word.size();)
+			{
+				if(isdigit((unsigned char)word[k]))
+				{
+					size_t e = k;
+					while(e < word.size() && isdigit((unsigned char)word[e]))
+						++e;
+					if(e - k < 8)
+						padded.append(8 - (e - k), '0');
+					padded.append(word, k, e - k);
+					k = e;
+				}
+				else
+					padded += word[k++];
+			}
+			word = padded;
+		}
+		if(!out.empty())
+			out += ' ';
+		out += word;
+		word.clear();
+		firstWord = false;
+	}
+	return out;
+}
+
 string TitleDB::foldKey(const string &utf8)
 {
 	std::vector<unsigned int> cps;
@@ -124,7 +197,7 @@ string TitleDB::foldKey(const string &utf8)
 
 string TitleDB::sortKey(const string &utf8Title)
 {
-	return dropLeadingThe(foldKey(utf8Title));
+	return naturalKey(dropLeadingThe(foldKey(utf8Title)));
 }
 
 string TitleDB::sortKey(const wchar_t *title)
@@ -132,7 +205,7 @@ string TitleDB::sortKey(const wchar_t *title)
 	std::vector<unsigned int> cps;
 	for(; title != NULL && *title != 0; ++title)
 		cps.push_back((unsigned int)*title);
-	return dropLeadingThe(foldCodePoints(cps));
+	return naturalKey(dropLeadingThe(foldCodePoints(cps)));
 }
 
 bool TitleDB::load(const char *path)

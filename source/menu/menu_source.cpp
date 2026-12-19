@@ -334,19 +334,7 @@ void CMenu::_selectSourceBtn(void)
 /* Read Disc: boot the disc in the drive, as the disc icon in the games menus does */
 void CMenu::_launchDisc(void)
 {
-	u32 disc_check = 0;
-	WDVD_GetCoverStatus(&disc_check);
-	if(disc_check & 0x2)
-	{
-		/* fake header */
-		dir_discHdr hdr;
-		memset(&hdr, 0, sizeof(dir_discHdr));
-		memcpy(&hdr.id, "dvddvd", 6);// this must be set for neek2o
-		_launchWii(&hdr, true, BTN_B_HELD);
-		_hideWaitMessage();// only back here if it didn't boot
-	}
-	else
-		_error(_t("main8", L"No disc in drive!"));
+	_launchDiscTray(BTN_B_HELD);// what's in the drive decides (menu_startup.cpp)
 }
 
 void CMenu::_updateSourceBtns(void)

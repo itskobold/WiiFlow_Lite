@@ -442,6 +442,10 @@ void CMenu::_freePlayerSlots(void)
 void CMenu::_launch(const dir_discHdr *hdr)
 {
 	gprintf("Launch: %.6s pressed\n", hdr->id);
+	/* a game needs the USB drive (its saves): it may have been pulled out since WiiFlow started.
+	   Homebrew apps don't; a channel's Reset restarting it (m_relaunching) doesn't ask again */
+	if(hdr->type != TYPE_HOMEBREW && !m_relaunching && !_requireUsb(true))
+		return;
 	/* a Riivolution mod that can't start: say why while the menus are still there */
 	if(_riivMod(hdr) != NULL && !_riivModReady(hdr, NULL))
 		return;

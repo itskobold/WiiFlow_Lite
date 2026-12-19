@@ -81,6 +81,8 @@ void CMenu::_setCurrentItem(const dir_discHdr *hdr)
 
 void CMenu::_hideGame(bool instant)
 {
+	m_previewShown = false;
+	m_previewAlpha = 0;
 	_cleanupVideo();
 	m_fa.unload();
 	CoverFlow.showCover();
@@ -502,6 +504,7 @@ void CMenu::_game(bool launch)
 			}
 		}
 		
+		bool showPreview = false;
 		if(!m_fa.isLoaded() && !coverFlipped && !m_video_playing)
 		{
 			if(m_banner_loaded && !m_soundThrdBusy && m_zoom_banner)
@@ -566,7 +569,7 @@ void CMenu::_game(bool launch)
 					m_btnMgr.hide(m_gameLblSnapFrame, true);
 					
 					m_btnMgr.show(m_gameBtnToggle);
-					m_btnMgr.show(m_gameLblBannerFrame);
+					m_btnMgr.hide(m_gameLblBannerFrame);// drawn as a preview, without the frame
 				}
 				if(m_snapshot_loaded && !m_soundThrdBusy)
 				{
@@ -576,10 +579,8 @@ void CMenu::_game(bool launch)
 					m_btnMgr.hide(m_gameBtnToggle);
 					m_btnMgr.hide(m_gameLblBannerFrame);
 					
-					m_btnMgr.show(m_gameLblSnapBg);
-					m_btnMgr.show(m_gameLblSnap);
-					m_btnMgr.show(m_gameLblOverlay);
-					m_btnMgr.show(m_gameLblSnapFrame);
+					/* drawn behind the box (_drawPreview), without the theme's frame and background */
+					showPreview = true;
 				}
 				if(!m_banner_loaded && !m_snapshot_loaded && !m_soundThrdBusy)
 				{
@@ -618,9 +619,16 @@ void CMenu::_game(bool launch)
 				if(m_gameLblUser[i] != -1)
 					m_btnMgr.hide(m_gameLblUser[i]);
 		}
+		/* the preview fades in */
+		m_previewShown = showPreview;
+		if(!showPreview)
+			m_previewAlpha = 0;
+		else if(m_previewAlpha < 0xFF)
+			m_previewAlpha = m_previewAlpha > 0xFF - 0x20 ? 0xFF : m_previewAlpha + 0x20;
 	}
 	if(coverFlipped)
 		CoverFlow.flip(true, false);
+	m_previewShown = false;
 	m_snapshot_loaded = false;
 	TexData emptyTex;
 	m_btnMgr.setTexture(m_gameLblSnap, emptyTex);
@@ -630,6 +638,91 @@ void CMenu::_game(bool launch)
 	m_gameSelected = false;
 	MEM2_free(hdr);
 	_hideGame();
+}
+
+/* The theme's panel behind the favourite, settings and delete buttons (a GAME/USERn label around
+   all three): made only as tall as the buttons plus the room the panel leaves at their sides, so
+   there is as much space above and below them as left and right. The theme's ini is unchanged. */
+void CMenu::_snugGameButtonPanel(void)
+{
+	const char *doms[3] = { "GAME/FAVORITE_ON", "GAME/SETTINGS_BTN", "GAME/DELETE_BTN" };
+	const int defs[3][4] = { { 460, 220, 48, 48 }, { 460, 280, 48, 48 }, { 532, 280, 48, 48 } };
+	int left = 640, right = 0, top = 480, bottom = 0;
+	for(int b = 0; b < 3; ++b)
+	{
+		int x = m_theme.getInt(doms[b], "x", defs[b][0]);
+		int y = m_theme.getInt(doms[b], "y", defs[b][1]);
+		left = min(left, x);
+		top = min(top, y);
+		right = max(right, x + m_theme.getInt(doms[b], "width", defs[b][2]));
+		bottom = max(bottom, y + m_theme.getInt(doms[b], "height", defs[b][3]));
+	}
+	for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
+	{
+		if(m_gameLblUser[i] == -1)
+			continue;
+		string dom = sfmt("GAME/USER%i", i + 1);
+		if(!m_theme.has(dom, "x") || !m_theme.has(dom, "y") || !m_theme.has(dom, "width") || !m_theme.has(dom, "height"))
+			continue;
+		int lx = m_theme.getInt(dom, "x", 0);
+		int ly = m_theme.getInt(dom, "y", 0);
+		int lw = m_theme.getInt(dom, "width", 0);
+		int lh = m_theme.getInt(dom, "height", 0);
+		if(lx > left || lx + lw < right || ly > top || ly + lh < bottom)
+			continue;// not the panel around the buttons
+		int pad = min(left - lx, lx + lw - right);
+		int h = (bottom - top) + 2 * pad;
+		if(h >= lh)
+			continue;
+		TexData none;
+		TexData tex = _texture(dom.c_str(), "background_texture", none, false);
+		m_btnMgr.setTexture(m_gameLblUser[i], tex, lx, top - pad, lw, h);
+	}
+}
+
+/* srcW x srcH fitted into the preview area, centred, keeping its shape */
+void CMenu::_fitPreview(int srcW, int srcH, int &x, int &y, int &w, int &h)
+{
+	w = m_previewW;
+	h = m_previewH;
+	if(srcW > 0 && srcH > 0)
+	{
+		float scale = std::min((float)m_previewW / (float)srcW, (float)m_previewH / (float)srcH);
+		w = (int)((float)srcW * scale + 0.5f);
+		h = (int)((float)srcH * scale + 0.5f);
+	}
+	x = m_previewX + (m_previewW - w) / 2;
+	y = m_previewY + (m_previewH - h) / 2;
+}
+
+/* The game menu's trailer or screenshot / boot screen, drawn after the coverflow (and its
+   effect) but behind its covers (depth test), so the selected box stays in front. */
+void CMenu::_drawPreview(void)
+{
+	if(!m_gameSelected || m_fa.isLoaded())
+		return;
+	if(m_video_playing)
+	{
+		if(movie.Frame != NULL)
+		{
+			int x, y, w, h;
+			_fitPreview(movie.Frame->width, movie.Frame->height, x, y, w, h);
+			DrawTextureRect(*movie.Frame, x, y, w, h, 0xFF, -998.f, true);
+		}
+		return;
+	}
+	if(m_bannerTexReady)
+	{
+		int x, y, w, h;
+		_fitPreview(m_bannerTex.width, m_bannerTex.height, x, y, w, h);
+		DrawTextureRect(m_bannerTex, x, y, w, h, 0xFF, -998.f, true);
+		return;
+	}
+	if(!m_previewShown || !m_snapshot_loaded || m_game_snap.data == NULL)
+		return;
+	DrawTextureRect(m_game_snap, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha, -998.f, true);
+	if(m_game_overlay.data != NULL)
+		DrawTextureRect(m_game_overlay, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha, -998.f, true);
 }
 
 void CMenu::_initGameMenu()
@@ -680,6 +773,7 @@ void CMenu::_initGameMenu()
 	m_gameBtnFavoriteOff = _addPicButton("GAME/FAVORITE_OFF", texGameFavOff, texGameFavOffSel, 460, 220, 48, 48);
 	m_gameBtnSettings = _addPicButton("GAME/SETTINGS_BTN", texSettings, texSettingsSel, 460, 280, 48, 48);
 	m_gameBtnDelete = _addPicButton("GAME/DELETE_BTN", texDelete, texDeleteSel, 532, 280, 48, 48);
+	_snugGameButtonPanel();
 	m_gameBtnBackFull = _addButton("GAME/BACK_FULL_BTN", theme.btnFont, L"", 100, 390, 200, 56, theme.btnFontColor);
 	m_gameBtnPlayFull = _addButton("GAME/PLAY_FULL_BTN", theme.btnFont, L"", 340, 390, 200, 56, theme.btnFontColor);
 	m_gameBtnToggle = _addPicButton("GAME/TOOGLE_BTN", texToggleBanner, texToggleBanner, 385, 31, 246, 135);
@@ -719,9 +813,29 @@ void CMenu::_initGameMenu()
 	snapbg_y = m_theme.getInt("GAME/SNAP_BG", "y", 31);
 	snapbg_w = m_theme.getInt("GAME/SNAP_BG", "width", 246);
 	snapbg_h = m_theme.getInt("GAME/SNAP_BG", "height", 170);
-	/* the banner's place when not zoomed: [GAME/BANNER_FRAME] banner_x, banner_y, banner_width, banner_height */
-	m_banner.SetSmallRect(m_theme.getInt("GAME/BANNER_FRAME", "banner_x", 0), m_theme.getInt("GAME/BANNER_FRAME", "banner_y", 0),
-		m_theme.getInt("GAME/BANNER_FRAME", "banner_width", 0), m_theme.getInt("GAME/BANNER_FRAME", "banner_height", 0));
+	/* the preview (screenshot, boot screen, trailer, or a Wii, channel or GameCube banner): the
+	   theme's snapshot area, without its frame; a theme can place it with [GAME/PREVIEW] x, y,
+	   width, height */
+	m_previewW = snapbg_w;
+	m_previewH = snapbg_h;
+	m_previewX = snapbg_x;
+	m_previewY = snapbg_y;
+	/* has() first: a get would add the keys to the theme, and saving the theme (1 in the Home
+	   menu) would write them to its ini */
+	if(m_theme.has("GAME/PREVIEW", "x")) m_previewX = m_theme.getInt("GAME/PREVIEW", "x", m_previewX);
+	if(m_theme.has("GAME/PREVIEW", "y")) m_previewY = m_theme.getInt("GAME/PREVIEW", "y", m_previewY);
+	if(m_theme.has("GAME/PREVIEW", "width")) m_previewW = m_theme.getInt("GAME/PREVIEW", "width", m_previewW);
+	if(m_theme.has("GAME/PREVIEW", "height")) m_previewH = m_theme.getInt("GAME/PREVIEW", "height", m_previewH);
+	m_previewShown = false;
+	m_previewAlpha = 0;
+	/* the banner when not zoomed is a preview like a screenshot (_drawPreview): the zoom animates
+	   from and to that place */
+	{
+		int bx, by, bw, bh;
+		_fitPreview(BANNER_PREVIEW_W, BANNER_PREVIEW_H, bx, by, bw, bh);
+		m_banner.SetSmallRect(bx, by, bw, bh);
+	}
+	m_bannerTexReady = false;
 	
 	/* gc disc prompt menu */
 	m_promptBg = _texture("PROMPT/BG", "texture", theme.bg, false);
@@ -939,19 +1053,13 @@ void * CMenu::_gameSoundThread(void *obj)
 			}
 			if(!snap_file.empty() && TexHandle.fromImageFile(m->m_game_snap, snap_file.c_str()) == TE_OK)
 			{
-				m->m_snapshot_loaded = true;
-				/* fit the snapshot to the snapshot background, scaled up or down, keeping its shape */
-				int snap_w = m->m_game_snap.width;
-				int snap_h = m->m_game_snap.height;
-				if(snap_w > 0 && snap_h > 0)
-				{
-					float scale = std::min((float)m->snapbg_w / (float)snap_w, (float)m->snapbg_h / (float)snap_h);
-					snap_w = (int)((float)snap_w * scale + 0.5f);
-					snap_h = (int)((float)snap_h * scale + 0.5f);
-				}
-
-				int x_pos = (m->snapbg_w - snap_w) / 2 + m->snapbg_x;
-				int y_pos = (m->snapbg_h - snap_h) / 2 + m->snapbg_y;
+				/* fit the snapshot to the preview area, scaled up or down, keeping its shape */
+				int x_pos, y_pos, snap_w, snap_h;
+				m->_fitPreview(m->m_game_snap.width, m->m_game_snap.height, x_pos, y_pos, snap_w, snap_h);
+				m->m_snapX = x_pos;
+				m->m_snapY = y_pos;
+				m->m_snapW = snap_w;
+				m->m_snapH = snap_h;
 				m_btnMgr.setTexture(m->m_gameLblSnap, m->m_game_snap, x_pos, y_pos, snap_w, snap_h);
 				
 				/* get possible overlay */
@@ -963,6 +1071,7 @@ void * CMenu::_gameSoundThread(void *obj)
 				}
 				else
 					TexHandle.Cleanup(m->m_game_overlay);
+				m->m_snapshot_loaded = true;// last: the preview is drawn from here on (_drawPreview)
 			}
 			if(!m->m_snapshot_loaded)
 			{

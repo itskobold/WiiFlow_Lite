@@ -806,6 +806,54 @@ void DrawTexturePos(const TexData *tex)
 	GX_End();
 }
 
+/* tex drawn into x, y, w, h (2D, 640x480) with alpha, at depth z of the 2D projection (0 near,
+   -999 the far plane). With depthTest it stays behind what was drawn nearer before it, as the
+   coverflow's covers are: the game menu's preview sits behind the selected box this way. */
+void DrawTextureRect(const TexData &tex, float x, float y, float w, float h, u8 alpha, float z, bool depthTest)
+{
+	if(tex.data == NULL || w <= 0.f || h <= 0.f)
+		return;
+	Mtx modelViewMtx;
+	GXTexObj texObj;
+
+	GX_SetNumTevStages(1);
+	GX_SetNumChans(1);
+	GX_ClearVtxDesc();
+	GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+	GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+	GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+	GX_SetNumTexGens(1);
+	GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+	GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+	GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+	GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+	GX_SetAlphaUpdate(GX_FALSE);
+	GX_SetCullMode(GX_CULL_NONE);
+	GX_SetZMode(depthTest ? GX_ENABLE : GX_DISABLE, GX_LEQUAL, GX_FALSE);
+	guMtxIdentity(modelViewMtx);
+	GX_LoadPosMtxImm(modelViewMtx, GX_PNMTX0);
+	GX_InitTexObj(&texObj, tex.data, tex.width, tex.height, tex.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+	GX_LoadTexObj(&texObj, GX_TEXMAP0);
+	GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+	GX_Position3f32(x, y, z);
+	GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+	GX_TexCoord2f32(0.f, 0.f);
+	GX_Position3f32(x + w, y, z);
+	GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+	GX_TexCoord2f32(1.f, 0.f);
+	GX_Position3f32(x + w, y + h, z);
+	GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+	GX_TexCoord2f32(1.f, 1.f);
+	GX_Position3f32(x, y + h, z);
+	GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+	GX_TexCoord2f32(0.f, 1.f);
+	GX_End();
+	GX_SetZMode(GX_DISABLE, GX_LEQUAL, GX_FALSE);
+}
+
 /* screen saver and full banner frame */
 void DrawRectangle(f32 x, f32 y, f32 width, f32 height, GXColor color)
 {

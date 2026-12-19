@@ -29,12 +29,18 @@ public:
 	void Init(Config &cfg, const string& musicDir, const string& themeMusicDir);
 	int InitPlaylist(Config &cfg, const char *playlist, u8 device);
 	void Tick(bool attenuate);
-	
+
 	void SetFadeRate(u8 faderate);
 	void SetVolume(u8 volume);
 	void SetMaxVolume(u8 volume);
-	u8 GetVolume() { return CurrentVolume; };
+	/* the louder of the music and the rain: 0 once both have faded out */
+	u8 GetVolume() { return CurrentVolume > RainCurrentVolume ? CurrentVolume : RainCurrentVolume; };
 	u8 GetMaxVolume() { return Volume; };
+
+	/* Rain: one sound looped under the music for as long as WiiFlow runs. It fades in and out
+	   with the music (Tick, Pause, Resume, Stop) at its own volume. */
+	void InitRain(const char *path, u8 volume);
+	void SetRainVolume(u8 volume) { RainVolume = volume; };
 	bool ResampleSetting;
 	void SetResampleSetting(bool resample);
 
@@ -44,7 +50,7 @@ public:
 	void Pause();
 	void Resume();
 
-	bool IsStopped() { return MusicStopped; };
+	bool IsStopped() { return MusicStopped && !RainFile.IsPlaying(); };
 
 	/* For our GUI */
 	wstringEx GetFileName();
@@ -57,10 +63,18 @@ public:
 	void ReLoadCurrentFile();
 protected:
 	bool PosFromPrevFile();
+	void CleanupMusic();
+	void TickRain(bool attenuate);
+	u8 StartupTarget(u8 volume);
 
 	u8 Volume;
 	u8 CurrentVolume;
 	u8 FadeRate;
+	u8 RainVolume = 0;
+	u8 RainCurrentVolume = 0;
+	bool RainLoaded = false;
+	u32 StartupTicks = 0;// Ticks since WiiFlow started: the first seconds fade in slowly
+	GuiSound RainFile;
 	int CurrentPosition;
 	bool MusicStopped;
 	bool Shuffle;// randomize_music: shuffled, and shuffled again each time the list has played through

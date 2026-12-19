@@ -293,11 +293,14 @@ void CMenu::_showConfigGame()
 	
 	if(m_configGamePage == 1)
 	{
-		m_btnMgr.setText(m_configLbl1, _t("cfgg58", L"Adult only"));
-		b = m_gcfg1.getBool(adultDomain, id, false);
-		if(!b)
-			m_gcfg1.remove(adultDomain, id);
-		m_btnMgr.setText(m_configBtn1, b ? _t("yes", L"Yes") : _t("no", L"No"));
+		/* the virtual SD card first (Wii games and channels are all this menu shows) */
+		string defaultVsd = m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "");
+		u32 vsdIdx = _getVirtualSdIndex(m_gcfg2, id, defaultVsd);
+		m_btnMgr.setText(m_configLbl1, _t("cfgg66", L"Virtual SD"));
+		if(vsdIdx == 0)
+			m_btnMgr.setText(m_configLbl1Val, _t("off", L"Off"));
+		else
+			m_btnMgr.setText(m_configLbl1Val, wstringEx(s_vsdLabels[vsdIdx]));
 		
 		m_btnMgr.setText(m_configLbl2, _t("cfgg10", L"IOS"));
 		i = m_gcfg2.getUInt(id, "ios", 0);
@@ -322,7 +325,9 @@ void CMenu::_showConfigGame()
 		m_btnMgr.setText(m_configLbl4, _t("cfgg2", L"Video mode"));
 
 		m_btnMgr.show(m_configLbl1);
-		m_btnMgr.show(m_configBtn1);
+		m_btnMgr.show(m_configLbl1Val);
+		m_btnMgr.show(m_configBtn1P);
+		m_btnMgr.show(m_configBtn1M);
 		
 		m_btnMgr.show(m_configLbl2);
 		m_btnMgr.show(m_configLbl2Val);
@@ -509,20 +514,14 @@ void CMenu::_showConfigGame()
 			m_btnMgr.show(m_configBtn2);
 		}
 
-		if(GameHdr->type == TYPE_WII_GAME || GameHdr->type == TYPE_CHANNEL || GameHdr->type == TYPE_EMUCHANNEL)
-		{
-			string defaultVsd = m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "");
-			u32 vsdIdx = _getVirtualSdIndex(m_gcfg2, id, defaultVsd);
-			m_btnMgr.setText(m_configLbl3, _t("cfgg66", L"Virtual SD"));
-			if(vsdIdx == 0)
-				m_btnMgr.setText(m_configLbl3Val, _t("off", L"Off"));
-			else
-				m_btnMgr.setText(m_configLbl3Val, wstringEx(s_vsdLabels[vsdIdx]));
-			m_btnMgr.show(m_configLbl3);
-			m_btnMgr.show(m_configLbl3Val);
-			m_btnMgr.show(m_configBtn3P);
-			m_btnMgr.show(m_configBtn3M);
-		}
+		/* adult only: here since the virtual SD card took its place on page 1 */
+		m_btnMgr.setText(m_configLbl3, _t("cfgg58", L"Adult only"));
+		b = m_gcfg1.getBool(adultDomain, id, false);
+		if(!b)
+			m_gcfg1.remove(adultDomain, id);
+		m_btnMgr.setText(m_configBtn3, b ? _t("yes", L"Yes") : _t("no", L"No"));
+		m_btnMgr.show(m_configLbl3);
+		m_btnMgr.show(m_configBtn3);
 	}
 }
 
@@ -601,20 +600,23 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 				break;
 			if(m_configGamePage == 1)
 			{
-				if(m_btnMgr.selected(m_configBtn1))
+				if((m_btnMgr.selected(m_configBtn1P) || m_btnMgr.selected(m_configBtn1M)) && s_vsdDirs.size() > 1)
 				{
-					if(disc)
+					s8 direction = m_btnMgr.selected(m_configBtn1P) ? 1 : -1;
+					string defaultVsd = m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "");
+					u32 curIdx = _getVirtualSdIndex(m_gcfg2, id, defaultVsd);
+					u32 nextIdx = loopNum((int)curIdx + direction, (int)s_vsdDirs.size());
+					if(nextIdx == 0)
 					{
-						_error(_t("cfgg57", L"Not allowed for disc!"));
-						_showConfigGame();
+						m_gcfg2.setBool(id, "virtual_sd", false);
+						m_gcfg2.remove(id, "virtual_sd_dir");
+						m_btnMgr.setText(m_configLbl1Val, _t("off", L"Off"));
 					}
 					else
 					{
-						m_gcfg1.setBool(adultDomain, id, !m_gcfg1.getBool(adultDomain, id, false));
-						bool b = m_gcfg1.getBool(adultDomain, id);
-						if(!b)
-							m_gcfg1.remove(adultDomain, id);
-						m_btnMgr.setText(m_configBtn1, b ? _t("yes", L"Yes") : _t("no", L"No"));
+						m_gcfg2.setBool(id, "virtual_sd", true);
+						m_gcfg2.setString(id, "virtual_sd_dir", s_vsdDirs[nextIdx]);
+						m_btnMgr.setText(m_configLbl1Val, wstringEx(s_vsdLabels[nextIdx]));
 					}
 				}
 				else if(m_btnMgr.selected(m_configBtn2))
@@ -890,23 +892,20 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 					m_gcfg2.setBool(id, "led", !m_gcfg2.getBool(id, "led", 0));
 					m_btnMgr.setText(m_configBtn2, _optBoolToString(m_gcfg2.getOptBool(id, "led", 0)));
 				}
-				else if((m_btnMgr.selected(m_configBtn3P) || m_btnMgr.selected(m_configBtn3M)) && s_vsdDirs.size() > 1)
+				else if(m_btnMgr.selected(m_configBtn3))// adult only
 				{
-					s8 direction = m_btnMgr.selected(m_configBtn3P) ? 1 : -1;
-					string defaultVsd = m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "");
-					u32 curIdx = _getVirtualSdIndex(m_gcfg2, id, defaultVsd);
-					u32 nextIdx = loopNum((int)curIdx + direction, (int)s_vsdDirs.size());
-					if(nextIdx == 0)
+					if(disc)
 					{
-						m_gcfg2.setBool(id, "virtual_sd", false);
-						m_gcfg2.remove(id, "virtual_sd_dir");
-						m_btnMgr.setText(m_configLbl3Val, _t("off", L"Off"));
+						_error(_t("cfgg57", L"Not allowed for disc!"));
+						_showConfigGame();
 					}
 					else
 					{
-						m_gcfg2.setBool(id, "virtual_sd", true);
-						m_gcfg2.setString(id, "virtual_sd_dir", s_vsdDirs[nextIdx]);
-						m_btnMgr.setText(m_configLbl3Val, wstringEx(s_vsdLabels[nextIdx]));
+						m_gcfg1.setBool(adultDomain, id, !m_gcfg1.getBool(adultDomain, id, false));
+						bool b = m_gcfg1.getBool(adultDomain, id);
+						if(!b)
+							m_gcfg1.remove(adultDomain, id);
+						m_btnMgr.setText(m_configBtn3, b ? _t("yes", L"Yes") : _t("no", L"No"));
 					}
 				}
 			}

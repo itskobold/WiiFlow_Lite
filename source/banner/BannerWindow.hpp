@@ -27,6 +27,10 @@
 
 #define FAVORITE_STARS  5
 
+/* the part of a banner shown (608 x 448, less the 104 at the bottom), as RenderTexture draws it */
+#define BANNER_PREVIEW_W	608
+#define BANNER_PREVIEW_H	344
+
 typedef struct _GC_OpeningBnr
 {
 	u32 magic;					  // BNR1 or BNR2
@@ -61,6 +65,11 @@ public:
 	/* where the banner is shown when not zoomed (theme coordinates); a width of 0 = the built-in place */
 	void SetSmallRect(float x, float y, float w, float h) { smallX = x; smallY = y; smallW = w; smallH = h; }
 	void ReSetup_GX(void);
+	/* the banner's next frame into tex (BANNER_PREVIEW_W x BANNER_PREVIEW_H, made when empty),
+	   through the top left of the screen, which it clears again: done before a frame is drawn */
+	bool RenderTexture(TexData &tex);
+	/* shrinking back from full screen, which Draw shows */
+	bool Animating(void) { return !AnimZoom && AnimStep > 20; }
 protected:
 	int MainLoop();
 	void Animate(void);

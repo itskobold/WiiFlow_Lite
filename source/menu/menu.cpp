@@ -7,6 +7,7 @@
 #include <wchar.h>
 #include <network.h>
 #include <errno.h>
+#include <math.h>
 
 #include "menu.hpp"
 #include "types.h"
@@ -518,6 +519,8 @@ bool CMenu::init(bool usb_mounted)
 	MusicPlayer.Init(m_cfg, m_musicDir, fmt("%s/music", m_themeDataDir.c_str()));
 	m_music_info = m_cfg.getBool("GENERAL", "display_music_info", false);
 	MusicPlayer.SetResampleSetting(m_cfg.getBool("general", "resample_to_48khz", false));
+	/* rain under the music: <wiiflow folder>/rain.mp3, looped, at its own volume */
+	MusicPlayer.InitRain(fmt("%s/rain.mp3", m_dataDir.c_str()), min(max(0, m_cfg.getInt("GENERAL", "sound_volume_rain", 64)), 255));
 
 	/* set sound volumes */
 	CoverFlow.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_gui", 255));// the coverflow's click is a GUI sound
@@ -765,6 +768,15 @@ float CMenu::_getCFFloat(const string &domain, const string &key, float def, boo
 	return m_coverflow.getFloat(domain, key169, m_coverflow.getFloat(domain, key43, def));
 }
 
+/* A layout's cover scale with its shape kept: the themes' layouts stretch the covers (x 1.04,
+   y 0.62...), so switching layouts squashed the boxes. One factor for all three sides instead,
+   the same area as the layout's x and y give. */
+static Vector3D keepShape(const Vector3D &v)
+{
+	float s = sqrtf(fabsf(v.x * v.y));
+	return Vector3D(s, s, s);
+}
+
 void CMenu::_loadCFLayout(int version, bool forceAA, bool otherScrnFmt)
 {
 	string domain = fmt("%s_%i", cf_domain, version);
@@ -963,23 +975,34 @@ void CMenu::_loadCFLayout(int version, bool forceAA, bool otherScrnFmt)
 
 	Vector3D def_cvr_scale = smallflow ? Vector3D(0.66f, 0.25f, 1.f) : Vector3D(1.f, 1.f, 1.f);
 
-	CoverFlow.setCoverScale(false,
+	/* boxes and covers keep their own shape in every layout (keepShape); the small homebrew icons
+	   (smallflow) are flat strips the layout's scale shapes, so theirs stays as it is */
+	Vector3D (*shape)(const Vector3D &) = smallflow ? NULL : keepShape;
+	Vector3D sc[8] = {
 		m_coverflow.getVector3D(domain, "left_scale", def_cvr_scale),
 		m_coverflow.getVector3D(domain, "right_scale", def_cvr_scale),
 		m_coverflow.getVector3D(domain, "center_scale", def_cvr_scale),
-		m_coverflow.getVector3D(domain, "row_center_scale", def_cvr_scale));
-
-	CoverFlow.setCoverScale(true,
+		m_coverflow.getVector3D(domain, "row_center_scale", def_cvr_scale),
 		m_coverflow.getVector3D(domainSel, "left_scale", def_cvr_scale),
 		m_coverflow.getVector3D(domainSel, "right_scale", def_cvr_scale),
 		m_coverflow.getVector3D(domainSel, "center_scale", def_cvr_scale),
-		m_coverflow.getVector3D(domainSel, "row_center_scale", def_cvr_scale));
+		m_coverflow.getVector3D(domainSel, "row_center_scale", def_cvr_scale) };
+	Vector3D flipScale = _getCFV3D(domainSel, "flip_scale", Vector3D(1.f, 1.f, 1.f), sf);
+	if(shape != NULL)
+	{
+		for(int i = 0; i < 8; ++i)
+			sc[i] = shape(sc[i]);
+		flipScale = shape(flipScale);
+	}
+
+	CoverFlow.setCoverScale(false, sc[0], sc[1], sc[2], sc[3]);
+	CoverFlow.setCoverScale(true, sc[4], sc[5], sc[6], sc[7]);
 
 	float flipX = smallflow ? 360.f : 180.f;
 	CoverFlow.setCoverFlipping(
 		_getCFV3D(domainSel, "flip_pos", Vector3D(), sf),
 		_getCFV3D(domainSel, "flip_angle", Vector3D(0.f, flipX, 0.f), sf),
-		_getCFV3D(domainSel, "flip_scale", Vector3D(1.f, 1.f, 1.f), sf));
+		flipScale);
 
 	CoverFlow.setBlur(
 		m_coverflow.getInt(domain, "blur_resolution", 1),
@@ -1784,6 +1807,18 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 	m_vid.prepare();
 	m_vid.setup2DProjection(false, true);
 	
+	/* a banner not zoomed is drawn as a preview, behind the box like a screenshot (_drawPreview):
+	   rendered into a texture first, before anything else uses the screen this frame */
+	m_bannerTexReady = false;
+	if(withCF && m_gameSelected && !m_fa.isLoaded() && !m_video_playing && !m_soundThrdBusy
+		&& m_banner.GetSelectedGame() && !m_banner.GetInGameSettings() && !m_banner.GetZoomSetting()
+		&& !m_banner.Animating())
+	{
+		m_bannerTexReady = m_banner.RenderTexture(m_bannerTex);
+		m_vid.prepare();
+		m_vid.setup2DProjection(false, true);
+	}
+
 	/* background and coverflow drawing */
 	_updateBg();
 	if(CoverFlow.getRenderTex())
@@ -1803,6 +1838,7 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			CoverFlow.drawEffect();
 			/* drawEffect may draw the covers again in 3D: titles in the theme's title area are 2D */
 			m_vid.setup2DProjection(false, true);
+			_drawPreview();
 			if(!m_soundThrdBusy && !m_banner.GetSelectedGame() && !m_snapshot_loaded)
 				CoverFlow.drawText(adjusting);
 			m_vid.renderAAPass(i);
@@ -1821,6 +1857,7 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			CoverFlow.drawEffect();
 			/* drawEffect may draw the covers again in 3D: titles in the theme's title area are 2D */
 			m_vid.setup2DProjection();
+			_drawPreview();
 			if(!m_soundThrdBusy && !m_banner.GetSelectedGame() && !m_snapshot_loaded)
 				CoverFlow.drawText(adjusting);
 		}
@@ -1833,12 +1870,12 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			m_fa.draw();
 		else if(m_video_playing)
 		{
+			/* drawn behind the box by _drawPreview: this frame is done with */
 			if(movie.Frame != NULL)
-			{
-				DrawTexturePos(movie.Frame);
 				movie.Frame->thread = false;
-			}
 		}
+		else if(m_bannerTexReady)
+			;// drawn behind the box by _drawPreview
 		else if(m_banner.GetSelectedGame() && (!m_banner.GetInGameSettings() || (m_banner.GetInGameSettings() && m_bnr_settings)))
 		{
 			if(!m_soundThrdBusy)// banner loaded
@@ -2304,7 +2341,9 @@ void CMenu::_initCF(void)
 	}
 
 	/*********************** sort coverflow list ***********************/
-	CoverFlow.setSorting((Sorting)m_cfg.getInt(_domainFromView(), "sort", 0));
+	/* always alphabetical (by the titles' sort keys), favourites-only lists too: an ini's other
+	   sort (play count, last played...) is ignored */
+	CoverFlow.setSorting(SORT_ALPHA);
 	
 	/*********************** set box mode and small box mode **************************/
 	if(m_current_view == COVERFLOW_HOMEBREW)

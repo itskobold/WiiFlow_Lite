@@ -368,6 +368,17 @@ private:
 	s16 m_gameBtnBack;
 	s16 m_gameLblUser[5];
 	int snapbg_x, snapbg_y, snapbg_w, snapbg_h;
+	/* the game menu's preview (screenshot, boot screen, trailer): twice the theme's snapshot
+	   area, no frame, drawn behind the selected box (_drawPreview) */
+	int m_previewX, m_previewY, m_previewW, m_previewH;
+	int m_snapX, m_snapY, m_snapW, m_snapH;// the screenshot fitted into it
+	bool m_previewShown;
+	u8 m_previewAlpha;
+	void _drawPreview(void);
+	TexData m_bannerTex;// the banner, drawn into it each frame when not zoomed
+	bool m_bannerTexReady;
+	void _snugGameButtonPanel(void);
+	void _fitPreview(int srcW, int srcH, int &x, int &y, int &w, int &h);
 // disc 2 prompt menu
 	s16 m_promptLblQuestion;
 	s16 m_promptBtnChoice1;
@@ -743,6 +754,7 @@ private:
 // menu hides
 	void _shortcutClick(void) { m_btnMgr.playClick(); }// a shortcut (B, Home, d-pad...) changed the screen
 	void _hideMain(bool instant = false);
+	void _keepCurrentItem(void);
 	void _hideError(bool instant = false);
 	void _hideConfigMain(bool instant = true);
 	void _hideConfigButtons(bool instant = true);
@@ -822,6 +834,11 @@ private:
 	bool _homeFromMenu(void);
 	void _homeTheme(int direction);
 	void _launchDisc(void);
+	/* menu_startup.cpp */
+	bool _usbDrivePresent(bool remount);
+	bool _requireUsb(bool backAllowed);
+	void _welcome(void);
+	void _launchDiscTray(bool configHeld);
 	bool _ExitTo();
 	void _Shutdown();
 	void _about(bool help = false);

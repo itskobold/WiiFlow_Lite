@@ -239,6 +239,48 @@ void BannerWindow::Draw(void)
 		DrawRectangle(0.0f, 0.0f, m_vid.width(), m_vid.height(), (GXColor) {0, 0, 0, Brightness});
 }
 
+bool BannerWindow::RenderTexture(TexData &tex)
+{
+	if(!ShowBanner || changing || gameBanner.getBanner() == NULL)
+		return false;
+	if(tex.data == NULL)
+	{
+		tex.width = BANNER_PREVIEW_W;
+		tex.height = BANNER_PREVIEW_H;
+		tex.format = GX_TF_RGB565;
+		tex.maxLOD = 0;
+		tex.dataSize = GX_GetTexBufferSize(tex.width, tex.height, tex.format, GX_FALSE, 0);
+		tex.data = (u8 *)MEM2_alloc(tex.dataSize);
+		if(tex.data == NULL)
+			return false;
+		memset(tex.data, 0, tex.dataSize);
+		DCFlushRange(tex.data, tex.dataSize);// no dirty cache lines left over the copies
+	}
+	/* the shown part of the banner (as Draw's scissor box) onto the texture's rectangle */
+	const float left = 0.5f * (ScreenProps.x - fBannerWidth);
+	const float right = left + fBannerWidth;
+	const float top = 0.5f * (ScreenProps.y - fBannerHeight);
+	const float bottom = 0.5f * (ScreenProps.y + fBannerHeight) - 104.f;
+
+	GX_SetViewport(0.f, 0.f, (f32)tex.width, (f32)tex.height, 0.f, 1.f);
+	GX_SetScissor(0, 0, tex.width, tex.height);
+	GX_SetZMode(GX_DISABLE, GX_ALWAYS, GX_FALSE);
+	m_vid.setup2DProjection(false, true);
+	DrawRectangle(0.f, 0.f, 640.f, 480.f, (GXColor) {0, 0, 0, 0xFF});// a black screen behind it
+
+	Mtx44 proj;
+	guOrtho(proj, top, bottom, left, right, -100, 10000);
+	GX_LoadProjectionMtx(proj, GX_ORTHOGRAPHIC);
+	GX_SetZMode(GX_DISABLE, GX_ALWAYS, GX_FALSE);
+	/* 4:3, as screenshots are drawn */
+	gameBanner.getBanner()->Render(modelview, ScreenProps, false, 255.f);
+	gameBanner.getBanner()->AdvanceFrame();
+	ReSetup_GX();
+
+	m_vid.renderToTexture(tex, true);// and clears that part of the screen
+	return true;
+}
+
 void BannerWindow::ToggleGameSettings()
 {
 	//ToggleZoom();

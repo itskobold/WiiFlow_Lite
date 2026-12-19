@@ -90,6 +90,7 @@ sound_volume_bnr=255
 sound_volume_coverflow=255
 sound_volume_gui=255
 sound_volume_music=255
+sound_volume_rain=64
 source_on_start=no
 sources=4
 tempregionrn=no
