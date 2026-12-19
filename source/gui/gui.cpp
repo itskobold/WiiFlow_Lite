@@ -216,6 +216,27 @@ void CButtonsMgr::setPointerOnly(s16 id, bool pointerOnly)
 		((SButton*)m_elts[id])->pointerOnly = pointerOnly;
 }
 
+void CButtonsMgr::setDisabled(s16 id, bool disabled)
+{
+	if(id < 0 || id >= (s32)m_elts.size() || m_elts[id]->t != GUIELT_BUTTON)
+		return;
+	((SButton*)m_elts[id])->disabled = disabled;
+	if(!disabled)
+		return;
+	/* it can't stay selected */
+	for(int chan = WPAD_MAX_WIIMOTES - 1; chan >= 0; chan--)
+		if(m_selected[chan] == id)
+			m_selected[chan] = -1;
+	m_elts[id]->targetScaleX = 1.f;
+	m_elts[id]->targetScaleY = 1.f;
+}
+
+void CButtonsMgr::setHighlight(s16 id, bool highlight)
+{
+	if(id >= 0 && id < (s32)m_elts.size() && m_elts[id]->t == GUIELT_BUTTON)
+		((SButton*)m_elts[id])->highlighted = highlight;
+}
+
 void CButtonsMgr::setFixedSize(s16 id, bool fixedSize)
 {
 	if(id >= 0 && id < (s32)m_elts.size() && m_elts[id]->t == GUIELT_BUTTON)
@@ -601,6 +622,8 @@ void CButtonsMgr::mouse(int chan, int x, int y)
 			h = (float)(but.h / 2);
 			if(but.visible && (float)x >= but.pos.x - w && (float)x < but.pos.x + w && (float)y >= but.pos.y - h && (float)y < but.pos.y + h)
 			{
+				if(but.disabled)// under the pointer, but nothing is selected
+					break;
 				m_selected[chan] = i;
 				but.targetScaleX = _selScale(but, 1.05f);
 				but.targetScaleY = _selScale(but, 1.05f);
@@ -685,7 +708,7 @@ void CButtonsMgr::_stepSelection(bool forward)
 	for(u32 i = 0; i < m_elts.size(); ++i)
 	{
 		SElement &e = *m_elts[i];
-		if(e.t == GUIELT_BUTTON && e.visible && !((SButton*)&e)->pointerOnly)
+		if(e.t == GUIELT_BUTTON && e.visible && !((SButton*)&e)->pointerOnly && !((SButton*)&e)->disabled)
 		{
 			SNavEntry n = { i, e.x, e.y, 0 };
 			order.push_back(n);
@@ -746,7 +769,7 @@ int CButtonsMgr::stepDir(int dx, int dy)
 	for(u32 i = 0; i < m_elts.size(); ++i)
 	{
 		SElement &e = *m_elts[i];
-		if((s32)i == current || e.t != GUIELT_BUTTON || !e.visible || ((SButton*)&e)->pointerOnly)
+		if((s32)i == current || e.t != GUIELT_BUTTON || !e.visible || ((SButton*)&e)->pointerOnly || ((SButton*)&e)->disabled)
 			continue;
 		int rx = e.x - cur.x, ry = e.y - cur.y;
 		if(dx != 0)// same row, that side, nearest
@@ -1169,7 +1192,7 @@ void CButtonsMgr::draw(void)
 			case GUIELT_BUTTON:
 			{
 				btn = (SButton*)m_elts[i];
-				bool drawSelected = false;
+				bool drawSelected = btn->highlighted;
 				for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 				{
 					if (i == m_selected[chan])

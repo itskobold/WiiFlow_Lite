@@ -38,6 +38,8 @@ using std::string;
 using std::vector;
 using std::min;
 
+namespace ctl { struct Scheme; }
+
 class CMenu
 {
 public: // functions called from outside CMenu
@@ -362,7 +364,9 @@ private:
 	};
 	s16 m_gameBtnFavoriteOn;
 	s16 m_gameBtnFavoriteOff;
-	s16 m_gameBtnDelete;
+	s16 m_gameBtnControls;// the game's controller mappings, in the theme's delete button's place
+	TexData m_gameCtrlTex[3];// its controller icon in the theme's colours: normal, selected, disabled
+	int m_gameCtrlState;// which of those the button shows (-1 = none yet)
 	s16 m_gameBtnSettings;
 	s16 m_gameBtnPlay;
 	s16 m_gameBtnBack;
@@ -377,7 +381,9 @@ private:
 	void _drawPreview(void);
 	TexData m_bannerTex;// the banner, drawn into it each frame when not zoomed
 	bool m_bannerTexReady;
-	void _snugGameButtonPanel(void);
+	void _layoutGameButtons(int slots[3][4]);
+	void _makeControlsIcon(TexData &defNormal, TexData &defSelected);
+	void _updateControlsBtn(const dir_discHdr *hdr);
 	void _fitPreview(int srcW, int srcH, int &x, int &y, int &w, int &h);
 // disc 2 prompt menu
 	s16 m_promptLblQuestion;
@@ -767,7 +773,8 @@ private:
 	void _hideDownload(bool instant = true);
 	void _hideCode(bool instant = false);
 	void _hideCFTheme(bool instant = false);
-	void _hideGame(bool instant = false);
+	void _hideGame(bool instant = false, bool keepVideo = false);
+	void _drawFullPreview(const TexData &tex);
 	void _hideConfigGame(bool instant = true);
 	void _hideConfigGCGame(bool instant = true);
 	void _hideCheatSettings(bool instant = false);
@@ -827,6 +834,19 @@ private:
 	void _game(bool launch = false);
 	void _configGame(const dir_discHdr *GameHdr, bool disc = false);
 	void _configGCGame(const dir_discHdr *GameHdr, bool disc = false);
+	/* per-game controller mappings (menu_config_controls.cpp): a page per scheme (controller,
+	   or the controller a Wii game reads) that can be remapped for the title */
+	int _controlSchemes(const dir_discHdr *hdr, const ctl::Scheme **out);// 0: nothing to remap (button greyed out)
+	void _initConfigControlsMenu(void);
+	void _configControls(const dir_discHdr *hdr);
+	void _showConfigControls(void);
+	void _hideConfigControls(bool instant = false);
+	void _showControlField(int i);
+	void _loadControlPage(void);
+	u8 _captureControl(u8 kind);
+	s16 m_ctrlLbl[16];// the page's inputs, in two columns
+	s16 m_ctrlBtn[16];// and the button each is on
+	Config m_ctrlCfg;// settings/controls.ini
 	void _CheatSettings();
 	void _CoverBanner(void);
 	bool _wbfsOp(WBFS_OP op);

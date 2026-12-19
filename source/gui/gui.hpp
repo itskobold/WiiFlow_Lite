@@ -44,6 +44,8 @@ public:
 	void setBtnTexture(s16 id, TexData &texNormal, TexData &texSelected, bool cleanup = true);
 	void freeBtnTexture(s16 id);
 	void setPointerOnly(s16 id, bool pointerOnly = true);// skipped by d-pad up/down
+	void setDisabled(s16 id, bool disabled = true);// shown, but the pointer and the d-pad pass over it
+	void setHighlight(s16 id, bool highlight = true);// drawn as selected, whatever is selected
 	void setFixedSize(s16 id, bool fixedSize = true);// not enlarged when selected or clicked
 	void setSelTextColor(s16 id, const CColor &color);// a button's text colour while selected
 	void setTexture(s16 id ,TexData &bg);
@@ -128,10 +130,12 @@ private:
 		GuiSound *hoverSound;
 		bool pointerOnly;
 	public:
+		bool disabled;// can't be selected or pressed
+		bool highlighted;// drawn as selected
 		bool fixedSize;
 		bool hasTextColorSel;
 		CColor textColorSel;// the text's colour while selected, when hasTextColorSel
-		SButton(void) { t = GUIELT_BUTTON; pointerOnly = false; fixedSize = false; hasTextColorSel = false; }
+		SButton(void) { t = GUIELT_BUTTON; pointerOnly = false; disabled = false; highlighted = false; fixedSize = false; hasTextColorSel = false; }
 		virtual void tick(void);
 	};
 	struct SLabel : public SElement

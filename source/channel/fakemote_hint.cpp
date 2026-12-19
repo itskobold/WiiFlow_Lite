@@ -186,11 +186,12 @@ bool FakemoteHint_ForGame(const char *id)
 	return false;
 }
 
-bool FakemoteHint_IsEmulator(const char *dolPath)
+int FakemoteHint_Emulator(const char *dolPath)
 {
+	/* in the order of the FMEMU_ values */
 	static const char *const names[] = { "fceu", "snes9x", "vbagx", "genplus", "wiisx", "not64" };
 	if(dolPath == NULL)
-		return false;
+		return FMEMU_NONE;
 	const char *name = strrchr(dolPath, '/');
 	/* apps/<emulator>/boot.dol: the folder names it */
 	if(name && strcasecmp(name + 1, "boot.dol") == 0)
@@ -204,6 +205,11 @@ bool FakemoteHint_IsEmulator(const char *dolPath)
 		name = name ? name + 1 : dolPath;
 	for(u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
 		if(strncasecmp(name, names[i], strlen(names[i])) == 0)
-			return true;
-	return false;
+			return (int)i;
+	return FMEMU_NONE;
+}
+
+bool FakemoteHint_IsEmulator(const char *dolPath)
+{
+	return FakemoteHint_Emulator(dolPath) != FMEMU_NONE;
 }

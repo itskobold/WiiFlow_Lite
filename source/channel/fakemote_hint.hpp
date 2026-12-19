@@ -40,6 +40,20 @@ void FakemoteHint_Clear(void);
    and returns false for a title that keeps fakemote's own choice */
 bool FakemoteHint_ForGame(const char *id);
 
+/* The emulators WiiFlow knows, by their plugin dol */
+enum {
+	FMEMU_NONE = -1,
+	FMEMU_FCEU,// NES
+	FMEMU_SNES9X,
+	FMEMU_VBA,// Game Boy, Color and Advance
+	FMEMU_GENPLUS,
+	FMEMU_WIISX,// PlayStation
+	FMEMU_NOT64,
+};
+
+/* Which emulator a plugin dol is ("apps/<emulator>/boot.dol" goes by its folder), or FMEMU_NONE */
+int FakemoteHint_Emulator(const char *dolPath);
+
 /* True if this plugin dol is one of the emulators that start with a Classic Controller */
 bool FakemoteHint_IsEmulator(const char *dolPath);
 

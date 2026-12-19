@@ -79,11 +79,13 @@ void CMenu::_setCurrentItem(const dir_discHdr *hdr)
 	}
 }
 
-void CMenu::_hideGame(bool instant)
+/* keepVideo: a trailer playing goes on, behind the game's settings or controller menu */
+void CMenu::_hideGame(bool instant, bool keepVideo)
 {
 	m_previewShown = false;
 	m_previewAlpha = 0;
-	_cleanupVideo();
+	if(!keepVideo)
+		_cleanupVideo();
 	m_fa.unload();
 	CoverFlow.showCover();
 
@@ -91,7 +93,7 @@ void CMenu::_hideGame(bool instant)
 	m_btnMgr.hide(m_gameBtnBack, instant);
 	m_btnMgr.hide(m_gameBtnPlayFull, instant);
 	m_btnMgr.hide(m_gameBtnBackFull, instant);
-	m_btnMgr.hide(m_gameBtnDelete, instant);
+	m_btnMgr.hide(m_gameBtnControls, instant);
 	m_btnMgr.hide(m_gameBtnSettings, instant);
 	m_btnMgr.hide(m_gameBtnToggle, instant);
 	m_btnMgr.hide(m_gameBtnToggleFull, instant);
@@ -215,6 +217,7 @@ void CMenu::_game(bool launch)
 	dir_discHdr *hdr = (dir_discHdr*)MEM2_alloc(sizeof(dir_discHdr));
 	memcpy(hdr, CoverFlow.getHdr(), sizeof(dir_discHdr));
 	_setCurrentItem(hdr);
+	_updateControlsBtn(hdr);
 	
 	if(hdr->type == TYPE_PLUGIN)
 		strncpy(m_plugin.PluginMagicWord, fmt("%08x", hdr->settings[0]), 8);
@@ -337,51 +340,10 @@ void CMenu::_game(bool launch)
 					_setBg(m_gameBg, m_gameBgLQ);
 				continue;
 			}
-			/* delete button */
-			else if(m_btnMgr.selected(m_gameBtnDelete))
+			/* the game's controller mappings (greyed out, and never selected, for titles that have none) */
+			else if(m_btnMgr.selected(m_gameBtnControls))
 			{
-				_hideGame();
-				m_banner.SetShowBanner(false);
-				if(m_locked)
-					_error(_t("errgame15", L"WiiFlow locked! Unlock WiiFlow to use this feature."));
-				else if(hdr->type == TYPE_CHANNEL)
-					_error(_t("errgame17", L"Can not delete real NAND Channels!"));
-				else if(_riivMod(hdr) != NULL)// the entry shares the game's file
-					_error(_t("errriiv5", L"This is a Riivolution mod of a game. Delete its XML to remove it."));
-				else if(_gameApp(hdr) != NULL)
-					_error(_t("errgapp3", L"This starts a homebrew app. Remove it from game_apps in wiiflow_lite.ini."));
-				else if(hdr->type == TYPE_HOMEBREW)
-				{
-					bool smallBox = m_cfg.getBool(HOMEBREW_DOMAIN, "smallbox", false);
-					const char *gameNameOrID = CoverFlow.getFilenameId(hdr);
-					if(smallBox)
-						fsop_deleteFile(fmt("%s/homebrew/%s_small.wfc", m_cacheDir.c_str(), gameNameOrID));
-					else
-						fsop_deleteFile(fmt("%s/homebrew/%s.wfc", m_cacheDir.c_str(), gameNameOrID));
-					_initCF();
-					CoverFlow.select();
-					CoverFlow.applySettings();
-				}
-				else /* delete wii, gamecube, emunand game or plugin rom */
-				{
-					if(_wbfsOp(WO_REMOVE_GAME))
-					{
-						m_refreshGameList = false;
-						_setCurrentItem(CoverFlow.getNextHdr());
-						_cleanupBanner();
-						_loadList();
-						_initCF();
-						CoverFlow.select();
-						CoverFlow.applySettings();
-						startGameSound = -10;
-					}
-				}
-				_showGame();
-				m_banner.SetShowBanner(true);
-			}
-			else if(m_btnMgr.selected(m_gameBtnSettings))
-			{
-				_hideGame();
+				_hideGame(false, true);
 				if(m_locked)
 				{
 					m_banner.SetShowBanner(false);
@@ -390,7 +352,27 @@ void CMenu::_game(bool launch)
 				}
 				else
 				{
-					// the mainloop handles drawing banner while in settings
+					// the mainloop draws the banner, trailer or picture behind it, as in the game's settings
+					m_banner.ToggleZoom();
+					m_banner.ToggleGameSettings();
+					_configControls(hdr);
+					m_banner.ToggleGameSettings();
+					m_banner.ToggleZoom();
+				}
+				_showGame();
+			}
+			else if(m_btnMgr.selected(m_gameBtnSettings))
+			{
+				_hideGame(false, true);
+				if(m_locked)
+				{
+					m_banner.SetShowBanner(false);
+					_error(_t("errgame15", L"WiiFlow locked! Unlock WiiFlow to use this feature."));
+					m_banner.SetShowBanner(true);
+				}
+				else
+				{
+					// the mainloop draws the banner, trailer or picture behind the settings
 					m_banner.ToggleZoom();//zoom to full
 					m_banner.ToggleGameSettings();// dim brightness
 					if(hdr->type == TYPE_GC_GAME)
@@ -491,6 +473,7 @@ void CMenu::_game(bool launch)
 			{
 				memcpy(hdr, CoverFlow.getHdr(), sizeof(dir_discHdr));// get new game header
 				_setCurrentItem(hdr);
+				_updateControlsBtn(hdr);
 				
 				if(hdr->type == TYPE_PLUGIN)
 					strncpy(m_plugin.PluginMagicWord, fmt("%08x", hdr->settings[0]), 8);
@@ -523,7 +506,7 @@ void CMenu::_game(bool launch)
 				m_btnMgr.hide(m_gameBtnFavoriteOn);
 				m_btnMgr.hide(m_gameBtnFavoriteOff);
 				m_btnMgr.hide(m_gameBtnSettings);
-				m_btnMgr.hide(m_gameBtnDelete);
+				m_btnMgr.hide(m_gameBtnControls);
 				m_btnMgr.hide(m_gameBtnPlay);
 				m_btnMgr.hide(m_gameBtnBack);
 				for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
@@ -537,7 +520,7 @@ void CMenu::_game(bool launch)
 					m_btnMgr.show(m_gameBtnPlay);
 					m_btnMgr.show(m_gameBtnBack);
 					m_btnMgr.show(m_gameBtnSettings);
-					m_btnMgr.show(m_gameBtnDelete);
+					m_btnMgr.show(m_gameBtnControls);
 					bool b = _isFavorite(hdr);
 					m_btnMgr.show(b ? m_gameBtnFavoriteOn : m_gameBtnFavoriteOff);
 					m_btnMgr.hide(b ? m_gameBtnFavoriteOff : m_gameBtnFavoriteOn);
@@ -550,7 +533,7 @@ void CMenu::_game(bool launch)
 					m_btnMgr.hide(m_gameBtnFavoriteOn);
 					m_btnMgr.hide(m_gameBtnFavoriteOff);
 					m_btnMgr.hide(m_gameBtnSettings);
-					m_btnMgr.hide(m_gameBtnDelete);
+					m_btnMgr.hide(m_gameBtnControls);
 					m_btnMgr.hide(m_gameBtnPlay);
 					m_btnMgr.hide(m_gameBtnBack);
 					for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
@@ -610,7 +593,7 @@ void CMenu::_game(bool launch)
 			m_btnMgr.hide(m_gameBtnToggleFull);
 			m_btnMgr.hide(m_gameBtnPlay);
 			m_btnMgr.hide(m_gameBtnBack);
-			m_btnMgr.hide(m_gameBtnDelete);
+			m_btnMgr.hide(m_gameBtnControls);
 			m_btnMgr.hide(m_gameBtnSettings);
 			m_btnMgr.hide(m_gameBtnFavoriteOn);
 			m_btnMgr.hide(m_gameBtnFavoriteOff);
@@ -640,22 +623,28 @@ void CMenu::_game(bool launch)
 	_hideGame();
 }
 
-/* The theme's panel behind the favourite, settings and delete buttons (a GAME/USERn label around
-   all three): made only as tall as the buttons plus the room the panel leaves at their sides, so
-   there is as much space above and below them as left and right. The theme's ini is unchanged. */
-void CMenu::_snugGameButtonPanel(void)
+/* The favourite, controller and settings buttons' places (x, y, width, height), left to right:
+   the theme's favourite, settings and delete buttons' places, so settings is rightmost, where
+   delete was. When the theme has a panel around them (a GAME/USERn label) and they're in a row,
+   they're spread evenly across it, with as much room between them as at its sides, and the panel
+   is made as tall as that leaves room above and below them. The theme's ini is unchanged. */
+void CMenu::_layoutGameButtons(int slots[3][4])
 {
 	const char *doms[3] = { "GAME/FAVORITE_ON", "GAME/SETTINGS_BTN", "GAME/DELETE_BTN" };
 	const int defs[3][4] = { { 460, 220, 48, 48 }, { 460, 280, 48, 48 }, { 532, 280, 48, 48 } };
+	const char *keys[4] = { "x", "y", "width", "height" };
 	int left = 640, right = 0, top = 480, bottom = 0;
+	bool row = true;
 	for(int b = 0; b < 3; ++b)
 	{
-		int x = m_theme.getInt(doms[b], "x", defs[b][0]);
-		int y = m_theme.getInt(doms[b], "y", defs[b][1]);
-		left = min(left, x);
-		top = min(top, y);
-		right = max(right, x + m_theme.getInt(doms[b], "width", defs[b][2]));
-		bottom = max(bottom, y + m_theme.getInt(doms[b], "height", defs[b][3]));
+		for(int k = 0; k < 4; ++k)
+			slots[b][k] = m_theme.getInt(doms[b], keys[k], defs[b][k]);
+		left = min(left, slots[b][0]);
+		top = min(top, slots[b][1]);
+		right = max(right, slots[b][0] + slots[b][2]);
+		bottom = max(bottom, slots[b][1] + slots[b][3]);
+		if(abs(slots[b][1] - slots[0][1]) > 4)
+			row = false;
 	}
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
 	{
@@ -671,12 +660,35 @@ void CMenu::_snugGameButtonPanel(void)
 		if(lx > left || lx + lw < right || ly > top || ly + lh < bottom)
 			continue;// not the panel around the buttons
 		int pad = min(left - lx, lx + lw - right);
+		if(row)
+		{
+			int pad2 = (lw - (slots[0][2] + slots[1][2] + slots[2][2])) / 4;
+			if(pad2 > 0)
+			{
+				pad = pad2;
+				int x = lx + pad;
+				for(int b = 0; b < 3; ++b)
+				{
+					slots[b][0] = x;
+					x += slots[b][2] + pad;
+				}
+			}
+		}
 		int h = (bottom - top) + 2 * pad;
-		if(h >= lh)
-			continue;
-		TexData none;
-		TexData tex = _texture(dom.c_str(), "background_texture", none, false);
-		m_btnMgr.setTexture(m_gameLblUser[i], tex, lx, top - pad, lw, h);
+		if(h < lh)
+		{
+			TexData none;
+			TexData tex = _texture(dom.c_str(), "background_texture", none, false);
+			m_btnMgr.setTexture(m_gameLblUser[i], tex, lx, top - pad, lw, h);
+		}
+		break;
+	}
+	/* settings rightmost, the controller button in the middle */
+	for(int k = 0; k < 4; ++k)
+	{
+		int t = slots[1][k];
+		slots[1][k] = slots[2][k];
+		slots[2][k] = t;
 	}
 }
 
@@ -695,8 +707,9 @@ void CMenu::_fitPreview(int srcW, int srcH, int &x, int &y, int &w, int &h)
 	y = m_previewY + (m_previewH - h) / 2;
 }
 
-/* The game menu's trailer or screenshot / boot screen, drawn after the coverflow (and its
-   effect) but behind its covers (depth test), so the selected box stays in front. */
+/* The game menu's trailer, banner or screenshot / boot screen, drawn over the background (and the
+   coverflow's shadows) before the covers, so the boxes are drawn over it and blend with it
+   where they're see-through. */
 void CMenu::_drawPreview(void)
 {
 	if(!m_gameSelected || m_fa.isLoaded())
@@ -707,7 +720,7 @@ void CMenu::_drawPreview(void)
 		{
 			int x, y, w, h;
 			_fitPreview(movie.Frame->width, movie.Frame->height, x, y, w, h);
-			DrawTextureRect(*movie.Frame, x, y, w, h, 0xFF, -998.f, true);
+			DrawTextureRect(*movie.Frame, x, y, w, h);
 		}
 		return;
 	}
@@ -715,14 +728,29 @@ void CMenu::_drawPreview(void)
 	{
 		int x, y, w, h;
 		_fitPreview(m_bannerTex.width, m_bannerTex.height, x, y, w, h);
-		DrawTextureRect(m_bannerTex, x, y, w, h, 0xFF, -998.f, true);
+		DrawTextureRect(m_bannerTex, x, y, w, h);
 		return;
 	}
 	if(!m_previewShown || !m_snapshot_loaded || m_game_snap.data == NULL)
 		return;
-	DrawTextureRect(m_game_snap, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha, -998.f, true);
+	DrawTextureRect(m_game_snap, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha);
 	if(m_game_overlay.data != NULL)
-		DrawTextureRect(m_game_overlay, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha, -998.f, true);
+		DrawTextureRect(m_game_overlay, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha);
+}
+
+/* Behind the game's settings and controller menus: a trailer, screenshot or boot screen fills the
+   screen (all of it shown, black around it) and is dimmed, as a Wii game's banner is */
+void CMenu::_drawFullPreview(const TexData &tex)
+{
+	float sw = m_vid.width(), sh = m_vid.height();
+	DrawRectangle(0.0f, 0.0f, sw, sh, (GXColor) {0, 0, 0, 0xFF});
+	if(tex.data != NULL && tex.width > 0 && tex.height > 0)
+	{
+		float scale = std::min(sw / (float)tex.width, sh / (float)tex.height);
+		float w = (float)tex.width * scale, h = (float)tex.height * scale;
+		DrawTextureRect(tex, (sw - w) / 2.f, (sh - h) / 2.f, w, h);
+	}
+	DrawRectangle(0.0f, 0.0f, sw, sh, (GXColor) {0, 0, 0, 200});// BannerWindow's dimming
 }
 
 void CMenu::_initGameMenu()
@@ -732,8 +760,6 @@ void CMenu::_initGameMenu()
 	TexData texGameFavOnSel;
 	TexData texGameFavOff;
 	TexData texGameFavOffSel;
-	TexData texDelete;
-	TexData texDeleteSel;
 	TexData texSettings;
 	TexData texSettingsSel;
 	TexData texToggleBanner;
@@ -746,14 +772,14 @@ void CMenu::_initGameMenu()
 	TexHandle.fromImageFile(texGameFavOnSel, fmt("%s/gamefavons.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texGameFavOff, fmt("%s/gamefavoff.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texGameFavOffSel, fmt("%s/gamefavoffs.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texDelete, fmt("%s/delete.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texDeleteSel, fmt("%s/deletes.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texSettings, fmt("%s/btnconfig.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texSettingsSel, fmt("%s/btnconfigs.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texToggleBanner, fmt("%s/blank.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texSnapShotBg, fmt("%s/blank.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texSnapShotFrame, fmt("%s/blank.png", m_imgsDir.c_str()));
 	TexHandle.fromImageFile(texBannerFrame, fmt("%s/blank.png", m_imgsDir.c_str()));
+
+	_makeControlsIcon(texSettings, texSettingsSel);
 
 	_addUserLabels(m_gameLblUser, ARRAY_SIZE(m_gameLblUser), "GAME");
 	/* the game info screen is gone, so its hint ("+ : Game info", game_user_info.png) isn't shown */
@@ -769,11 +795,22 @@ void CMenu::_initGameMenu()
 
 	m_gameBtnPlay = _addButton("GAME/PLAY_BTN", theme.btnFont, L"", 420, 344, 200, 48, theme.btnFontColor);
 	m_gameBtnBack = _addButton("GAME/BACK_BTN", theme.btnFont, L"", 420, 400, 200, 48, theme.btnFontColor);
-	m_gameBtnFavoriteOn = _addPicButton("GAME/FAVORITE_ON", texGameFavOn, texGameFavOnSel, 460, 220, 48, 48);
-	m_gameBtnFavoriteOff = _addPicButton("GAME/FAVORITE_OFF", texGameFavOff, texGameFavOffSel, 460, 220, 48, 48);
-	m_gameBtnSettings = _addPicButton("GAME/SETTINGS_BTN", texSettings, texSettingsSel, 460, 280, 48, 48);
-	m_gameBtnDelete = _addPicButton("GAME/DELETE_BTN", texDelete, texDeleteSel, 532, 280, 48, 48);
-	_snugGameButtonPanel();
+	/* favourite, controller and settings, left to right (_layoutGameButtons). The controller
+	   button replaces the delete button (games aren't deleted from WiiFlow); its icon is drawn in
+	   the colours of the theme's settings button, so the theme is unchanged. */
+	int slots[3][4];
+	_layoutGameButtons(slots);
+	TexData favOn = _texture("GAME/FAVORITE_ON", "texture_normal", texGameFavOn, false);
+	TexData favOnSel = _texture("GAME/FAVORITE_ON", "texture_selected", texGameFavOnSel, false);
+	TexData favOff = _texture("GAME/FAVORITE_OFF", "texture_normal", texGameFavOff, false);
+	TexData favOffSel = _texture("GAME/FAVORITE_OFF", "texture_selected", texGameFavOffSel, false);
+	TexData settings = _texture("GAME/SETTINGS_BTN", "texture_normal", texSettings, false);
+	TexData settingsSel = _texture("GAME/SETTINGS_BTN", "texture_selected", texSettingsSel, false);
+	m_gameBtnFavoriteOn = m_btnMgr.addPicButton(favOn, favOnSel, slots[0][0], slots[0][1], slots[0][2], slots[0][3], theme.clickSound, NULL);
+	m_gameBtnFavoriteOff = m_btnMgr.addPicButton(favOff, favOffSel, slots[0][0], slots[0][1], slots[0][2], slots[0][3], theme.clickSound, NULL);
+	m_gameBtnControls = m_btnMgr.addPicButton(m_gameCtrlTex[0], m_gameCtrlTex[1], slots[1][0], slots[1][1], slots[1][2], slots[1][3], theme.clickSound, NULL);
+	m_gameBtnSettings = m_btnMgr.addPicButton(settings, settingsSel, slots[2][0], slots[2][1], slots[2][2], slots[2][3], theme.clickSound, NULL);
+	m_gameCtrlState = -1;
 	m_gameBtnBackFull = _addButton("GAME/BACK_FULL_BTN", theme.btnFont, L"", 100, 390, 200, 56, theme.btnFontColor);
 	m_gameBtnPlayFull = _addButton("GAME/PLAY_FULL_BTN", theme.btnFont, L"", 340, 390, 200, 56, theme.btnFontColor);
 	m_gameBtnToggle = _addPicButton("GAME/TOOGLE_BTN", texToggleBanner, texToggleBanner, 385, 31, 246, 135);
@@ -796,7 +833,7 @@ void CMenu::_initGameMenu()
 	_setHideAnim(m_gameBtnFavoriteOn, "GAME/FAVORITE_ON", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_gameBtnFavoriteOff, "GAME/FAVORITE_OFF", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_gameBtnSettings, "GAME/SETTINGS_BTN", 0, 0, 1.f, -1.f);
-	_setHideAnim(m_gameBtnDelete, "GAME/DELETE_BTN", 0, 0, 1.f, -1.f);
+	_setHideAnim(m_gameBtnControls, "GAME/DELETE_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_gameBtnPlayFull, "GAME/PLAY_FULL_BTN", 0, 0, 1.f, 0.f);
 	_setHideAnim(m_gameBtnBackFull, "GAME/BACK_FULL_BTN", 0, 0, 1.f, 0.f);
 	_setHideAnim(m_gameBtnToggle, "GAME/TOOGLE_BTN", 200, 0, 1.f, 0.f);

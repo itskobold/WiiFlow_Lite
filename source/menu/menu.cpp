@@ -1343,6 +1343,7 @@ void CMenu::_buildMenus(void)
 	_initCFThemeMenu();
 	_initGameMenu();
 	_initConfigGameMenu();
+	_initConfigControlsMenu();
 	_initCheatSettingsMenu(); 
 	_initCoverBanner();
 	_initWBFSMenu();
@@ -1833,12 +1834,12 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			m_vid.prepareAAPass(i);
 			m_vid.setup2DProjection(false, true);
 			_drawBg();
-			CoverFlow.draw();
-			m_vid.setup2DProjection(false, true);
 			CoverFlow.drawEffect();
-			/* drawEffect may draw the covers again in 3D: titles in the theme's title area are 2D */
-			m_vid.setup2DProjection(false, true);
 			_drawPreview();
+			CoverFlow.draw();
+			CoverFlow.drawMirror();
+			/* titles in the theme's title area are 2D */
+			m_vid.setup2DProjection(false, true);
 			if(!m_soundThrdBusy && !m_banner.GetSelectedGame() && !m_snapshot_loaded)
 				CoverFlow.drawText(adjusting);
 			m_vid.renderAAPass(i);
@@ -1852,12 +1853,14 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 		_drawBg();
 		if(withCF)
 		{
-			CoverFlow.draw();
-			m_vid.setup2DProjection();
+			/* the background, the shadows and blurred reflections, the game menu's preview, then
+			   the covers, blended over all of it (a see-through box shows the preview behind it) */
 			CoverFlow.drawEffect();
-			/* drawEffect may draw the covers again in 3D: titles in the theme's title area are 2D */
-			m_vid.setup2DProjection();
 			_drawPreview();
+			CoverFlow.draw();
+			CoverFlow.drawMirror();
+			/* titles in the theme's title area are 2D */
+			m_vid.setup2DProjection();
 			if(!m_soundThrdBusy && !m_banner.GetSelectedGame() && !m_snapshot_loaded)
 				CoverFlow.drawText(adjusting);
 		}
@@ -1870,12 +1873,21 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			m_fa.draw();
 		else if(m_video_playing)
 		{
-			/* drawn behind the box by _drawPreview: this frame is done with */
+			/* drawn behind the box by _drawPreview, or behind the game's settings or controller menu */
 			if(movie.Frame != NULL)
-				movie.Frame->thread = false;
+			{
+				if(m_banner.GetInGameSettings() && m_bnr_settings)
+					_drawFullPreview(*movie.Frame);
+				movie.Frame->thread = false;// this frame is done with
+			}
 		}
 		else if(m_bannerTexReady)
 			;// drawn behind the box by _drawPreview
+		/* a plugin game's screenshot or boot screen behind its settings or controller menu, as a
+		   banner is (only plugin games have no banner but a picture) */
+		else if(m_banner.GetInGameSettings() && m_bnr_settings && !m_banner.GetSelectedGame()
+			&& m_snapshot_loaded && m_game_snap.data != NULL)
+			_drawFullPreview(m_game_snap);
 		else if(m_banner.GetSelectedGame() && (!m_banner.GetInGameSettings() || (m_banner.GetInGameSettings() && m_bnr_settings)))
 		{
 			if(!m_soundThrdBusy)// banner loaded

@@ -1,0 +1,404 @@
+#include <string.h>
+#include <strings.h>
+#include "controls_maps.hpp"
+
+namespace ctl {
+
+#define ONE(x)    {{ x, NONE }, false}
+#define OR(x, y)  {{ x, y }, false}
+#define AND(x, y) {{ x, y }, true}
+#define NO        {{ NONE, NONE }, false}
+
+static const struct { const char *key; const wchar_t *name; } btns[BTN_COUNT] = {
+	{ "none", L"None" },
+	{ "W_A", L"A" }, { "W_B", L"B" }, { "W_1", L"1" }, { "W_2", L"2" },
+	{ "W_PLUS", L"Plus" }, { "W_MINUS", L"Minus" }, { "W_HOME", L"Home" },
+	{ "W_UP", L"D-pad Up" }, { "W_DOWN", L"D-pad Down" }, { "W_LEFT", L"D-pad Left" }, { "W_RIGHT", L"D-pad Right" },
+	{ "N_C", L"C" }, { "N_Z", L"Z" },
+	{ "C_A", L"a" }, { "C_B", L"b" }, { "C_X", L"x" }, { "C_Y", L"y" },
+	{ "C_L", L"L" }, { "C_R", L"R" }, { "C_ZL", L"ZL" }, { "C_ZR", L"ZR" },
+	{ "C_PLUS", L"Plus" }, { "C_MINUS", L"Minus" }, { "C_HOME", L"Home" },
+	{ "C_UP", L"D-pad Up" }, { "C_DOWN", L"D-pad Down" }, { "C_LEFT", L"D-pad Left" }, { "C_RIGHT", L"D-pad Right" },
+	{ "C_RS_UP", L"R-stick Up" }, { "C_RS_DOWN", L"R-stick Down" }, { "C_RS_LEFT", L"R-stick Left" }, { "C_RS_RIGHT", L"R-stick Right" },
+	{ "G_A", L"A" }, { "G_B", L"B" }, { "G_X", L"X" }, { "G_Y", L"Y" },
+	{ "G_Z", L"Z" }, { "G_L", L"L" }, { "G_R", L"R" }, { "G_START", L"Start" },
+	{ "G_UP", L"D-pad Up" }, { "G_DOWN", L"D-pad Down" }, { "G_LEFT", L"D-pad Left" }, { "G_RIGHT", L"D-pad Right" },
+	{ "G_C_UP", L"C-stick Up" }, { "G_C_DOWN", L"C-stick Down" }, { "G_C_LEFT", L"C-stick Left" }, { "G_C_RIGHT", L"C-stick Right" },
+	{ "D_CROSS", L"Cross" }, { "D_CIRCLE", L"Circle" }, { "D_SQUARE", L"Square" }, { "D_TRIANGLE", L"Triangle" },
+	{ "D_L1", L"L1" }, { "D_R1", L"R1" }, { "D_L2", L"L2" }, { "D_R2", L"R2" }, { "D_L3", L"L3" }, { "D_R3", L"R3" },
+	{ "D_OPTIONS", L"Options" }, { "D_SHARE", L"Share" }, { "D_PS", L"PS" },
+	{ "D_UP", L"D-pad Up" }, { "D_DOWN", L"D-pad Down" }, { "D_LEFT", L"D-pad Left" }, { "D_RIGHT", L"D-pad Right" },
+	{ "D_RS_UP", L"R-stick Up" }, { "D_RS_DOWN", L"R-stick Down" }, { "D_RS_LEFT", L"R-stick Left" }, { "D_RS_RIGHT", L"R-stick Right" },
+	{ "D_TOUCHPAD", L"Touchpad" },
+};
+
+#define WII_DPAD  { "up", L"D-pad Up", ONE(W_UP) }, { "down", L"D-pad Down", ONE(W_DOWN) }, \
+	{ "left", L"D-pad Left", ONE(W_LEFT) }, { "right", L"D-pad Right", ONE(W_RIGHT) }
+#define CC_DPAD   { "up", L"D-pad Up", ONE(C_UP) }, { "down", L"D-pad Down", ONE(C_DOWN) }, \
+	{ "left", L"D-pad Left", ONE(C_LEFT) }, { "right", L"D-pad Right", ONE(C_RIGHT) }
+#define GC_DPAD   { "up", L"D-pad Up", ONE(G_UP) }, { "down", L"D-pad Down", ONE(G_DOWN) }, \
+	{ "left", L"D-pad Left", ONE(G_LEFT) }, { "right", L"D-pad Right", ONE(G_RIGHT) }
+#define DS4_DPAD  { "up", L"D-pad Up", ONE(D_UP) }, { "down", L"D-pad Down", ONE(D_DOWN) }, \
+	{ "left", L"D-pad Left", ONE(D_LEFT) }, { "right", L"D-pad Right", ONE(D_RIGHT) }
+#define NO_DPAD   { "up", L"D-pad Up", NO }, { "down", L"D-pad Down", NO }, \
+	{ "left", L"D-pad Left", NO }, { "right", L"D-pad Right", NO }
+
+#define SCHEMES(name, sw, nc, cc, gc, n) \
+	static const Scheme name[] = { \
+		{ "ds4", L"DualShock 4", K_DS4, cc, n, true }, \
+		{ "sideways", L"Wii Remote (sideways)", K_SIDEWAYS, sw, n, false }, \
+		{ "nunchuk", L"Wii Remote + Nunchuk", K_NUNCHUK, nc, n, false }, \
+		{ "classic", L"Classic Controller", K_CLASSIC, cc, n, false }, \
+		{ "gamecube", L"GameCube Controller", K_GAMECUBE, gc, n, false }, \
+	}
+
+/* NES (fceugx) */
+static const Input nesSideways[] = {
+	{ "b", L"B", ONE(W_1) }, { "a", L"A", ONE(W_2) }, { "turbo_b", L"Turbo B", NO }, { "turbo_a", L"Turbo A", NO },
+	{ "select", L"Select", ONE(W_MINUS) }, { "start", L"Start", ONE(W_PLUS) }, WII_DPAD, { "coin", L"Coin / Disk", ONE(W_A) },
+};
+static const Input nesNunchuk[] = {
+	{ "b", L"B", ONE(W_B) }, { "a", L"A", ONE(W_A) }, { "turbo_b", L"Turbo B", ONE(N_Z) }, { "turbo_a", L"Turbo A", ONE(N_C) },
+	{ "select", L"Select", ONE(W_MINUS) }, { "start", L"Start", ONE(W_PLUS) }, WII_DPAD, { "coin", L"Coin / Disk", ONE(W_1) },
+};
+static const Input nesClassic[] = {
+	{ "b", L"B", ONE(C_B) }, { "a", L"A", ONE(C_A) }, { "turbo_b", L"Turbo B", ONE(C_Y) }, { "turbo_a", L"Turbo A", ONE(C_X) },
+	{ "select", L"Select", ONE(C_MINUS) }, { "start", L"Start", ONE(C_PLUS) }, CC_DPAD, { "coin", L"Coin / Disk", ONE(C_L) },
+};
+static const Input nesGameCube[] = {
+	{ "b", L"B", ONE(G_B) }, { "a", L"A", ONE(G_A) }, { "turbo_b", L"Turbo B", ONE(G_Y) }, { "turbo_a", L"Turbo A", ONE(G_X) },
+	{ "select", L"Select", ONE(G_Z) }, { "start", L"Start", ONE(G_START) }, GC_DPAD, { "coin", L"Coin / Disk", ONE(G_L) },
+};
+SCHEMES(nesSchemes, nesSideways, nesNunchuk, nesClassic, nesGameCube, 11);
+
+/* Game Boy, Color and Advance (vbagx): L and R last, for the Advance only */
+static const Input gbSideways[] = {
+	{ "b", L"B", ONE(W_1) }, { "a", L"A", ONE(W_2) }, { "select", L"Select", ONE(W_MINUS) }, { "start", L"Start", ONE(W_PLUS) },
+	WII_DPAD, { "l", L"L", ONE(W_B) }, { "r", L"R", ONE(W_A) },
+};
+static const Input gbNunchuk[] = {
+	{ "b", L"B", ONE(W_B) }, { "a", L"A", ONE(W_A) }, { "select", L"Select", ONE(W_MINUS) }, { "start", L"Start", ONE(W_PLUS) },
+	WII_DPAD, { "l", L"L", ONE(N_Z) }, { "r", L"R", ONE(N_C) },
+};
+static const Input gbClassic[] = {
+	{ "b", L"B", ONE(C_B) }, { "a", L"A", ONE(C_A) }, { "select", L"Select", ONE(C_MINUS) }, { "start", L"Start", ONE(C_PLUS) },
+	CC_DPAD, { "l", L"L", ONE(C_L) }, { "r", L"R", ONE(C_R) },
+};
+static const Input gbGameCube[] = {
+	{ "b", L"B", ONE(G_B) }, { "a", L"A", ONE(G_A) }, { "select", L"Select", ONE(G_Z) }, { "start", L"Start", ONE(G_START) },
+	GC_DPAD, { "l", L"L", ONE(G_L) }, { "r", L"R", ONE(G_R) },
+};
+SCHEMES(gbSchemes, gbSideways, gbNunchuk, gbClassic, gbGameCube, 8);
+SCHEMES(gbaSchemes, gbSideways, gbNunchuk, gbClassic, gbGameCube, 10);
+
+/* SNES (snes9xgx), Genesis (Genesis Plus GX), PlayStation (WiiSXRX), N64 (not64): no sideways scheme */
+#define SCHEMES4(name, nc, cc, gc, n) \
+	static const Scheme name[] = { \
+		{ "ds4", L"DualShock 4", K_DS4, cc, n, true }, \
+		{ "nunchuk", L"Wii Remote + Nunchuk", K_NUNCHUK, nc, n, false }, \
+		{ "classic", L"Classic Controller", K_CLASSIC, cc, n, false }, \
+		{ "gamecube", L"GameCube Controller", K_GAMECUBE, gc, n, false }, \
+	}
+
+static const Input snesNunchuk[] = {
+	{ "a", L"A", ONE(N_Z) }, { "b", L"B", ONE(W_A) }, { "x", L"X", ONE(N_C) }, { "y", L"Y", ONE(W_B) },
+	{ "l", L"L", ONE(W_1) }, { "r", L"R", ONE(W_2) }, { "start", L"Start", ONE(W_PLUS) }, { "select", L"Select", ONE(W_MINUS) }, WII_DPAD,
+};
+static const Input snesClassic[] = {
+	{ "a", L"A", ONE(C_A) }, { "b", L"B", ONE(C_B) }, { "x", L"X", ONE(C_X) }, { "y", L"Y", ONE(C_Y) },
+	{ "l", L"L", ONE(C_L) }, { "r", L"R", ONE(C_R) }, { "start", L"Start", ONE(C_PLUS) }, { "select", L"Select", ONE(C_MINUS) }, CC_DPAD,
+};
+static const Input snesGameCube[] = {
+	{ "a", L"A", ONE(G_X) }, { "b", L"B", ONE(G_A) }, { "x", L"X", ONE(G_Y) }, { "y", L"Y", ONE(G_B) },
+	{ "l", L"L", ONE(G_L) }, { "r", L"R", ONE(G_R) }, { "start", L"Start", ONE(G_START) }, { "select", L"Select", ONE(G_Z) }, GC_DPAD,
+};
+SCHEMES4(snesSchemes, snesNunchuk, snesClassic, snesGameCube, 12);
+
+static const Input mdNunchuk[] = {
+	{ "a", L"A", ONE(N_Z) }, { "b", L"B", ONE(W_B) }, { "c", L"C", ONE(W_A) }, { "x", L"X", ONE(N_C) }, { "y", L"Y", ONE(W_1) },
+	{ "z", L"Z", ONE(W_2) }, { "start", L"Start", ONE(W_PLUS) }, { "mode", L"Mode", ONE(W_MINUS) }, WII_DPAD,
+};
+static const Input mdClassic[] = {
+	{ "a", L"A", ONE(C_Y) }, { "b", L"B", ONE(C_B) }, { "c", L"C", ONE(C_A) }, { "x", L"X", ONE(C_L) }, { "y", L"Y", ONE(C_X) },
+	{ "z", L"Z", ONE(C_R) }, { "start", L"Start", ONE(C_PLUS) }, { "mode", L"Mode", ONE(C_MINUS) }, CC_DPAD,
+};
+static const Input mdGameCube[] = {
+	{ "a", L"A", ONE(G_B) }, { "b", L"B", ONE(G_A) }, { "c", L"C", ONE(G_X) }, { "x", L"X", ONE(G_L) }, { "y", L"Y", ONE(G_Y) },
+	{ "z", L"Z", ONE(G_R) }, { "start", L"Start", ONE(G_START) }, { "mode", L"Mode", ONE(G_Z) }, GC_DPAD,
+};
+SCHEMES4(mdSchemes, mdNunchuk, mdClassic, mdGameCube, 12);
+
+/* the Nunchuk scheme has the face buttons on the Remote's d-pad, so the PlayStation's d-pad has none */
+static const Input psxNunchuk[] = {
+	{ "cross", L"Cross", ONE(W_DOWN) }, { "circle", L"Circle", ONE(W_RIGHT) }, { "square", L"Square", ONE(W_LEFT) },
+	{ "triangle", L"Triangle", ONE(W_UP) }, { "l1", L"L1", ONE(N_Z) }, { "r1", L"R1", ONE(W_A) }, { "l2", L"L2", ONE(N_C) },
+	{ "r2", L"R2", ONE(W_B) }, { "start", L"Start", ONE(W_PLUS) }, { "select", L"Select", ONE(W_MINUS) }, NO_DPAD,
+};
+static const Input psxClassic[] = {
+	{ "cross", L"Cross", ONE(C_B) }, { "circle", L"Circle", ONE(C_A) }, { "square", L"Square", ONE(C_Y) },
+	{ "triangle", L"Triangle", ONE(C_X) }, { "l1", L"L1", ONE(C_L) }, { "r1", L"R1", ONE(C_R) }, { "l2", L"L2", ONE(C_ZL) },
+	{ "r2", L"R2", ONE(C_ZR) }, { "start", L"Start", ONE(C_PLUS) }, { "select", L"Select", ONE(C_MINUS) }, CC_DPAD,
+};
+static const Input psxGameCube[] = {
+	{ "cross", L"Cross", ONE(G_A) }, { "circle", L"Circle", ONE(G_X) }, { "square", L"Square", ONE(G_B) },
+	{ "triangle", L"Triangle", ONE(G_Y) }, { "l1", L"L1", ONE(G_L) }, { "r1", L"R1", ONE(G_R) }, { "l2", L"L2", AND(G_Z, G_L) },
+	{ "r2", L"R2", AND(G_Z, G_R) }, { "start", L"Start", ONE(G_START) }, { "select", L"Select", ONE(G_Z) }, GC_DPAD,
+};
+SCHEMES4(psxSchemes, psxNunchuk, psxClassic, psxGameCube, 14);
+
+static const Input n64Nunchuk[] = {
+	{ "a", L"A", ONE(W_A) }, { "b", L"B", ONE(W_B) }, { "z", L"Z", ONE(N_Z) }, { "l", L"L", ONE(W_1) }, { "r", L"R", ONE(N_C) },
+	{ "start", L"Start", ONE(W_PLUS) }, { "c_up", L"C-Up", ONE(W_UP) }, { "c_down", L"C-Down", ONE(W_DOWN) },
+	{ "c_left", L"C-Left", ONE(W_LEFT) }, { "c_right", L"C-Right", ONE(W_RIGHT) }, NO_DPAD,
+};
+static const Input n64Classic[] = {
+	{ "a", L"A", ONE(C_B) }, { "b", L"B", ONE(C_Y) }, { "z", L"Z", ONE(C_ZL) }, { "l", L"L", ONE(C_L) }, { "r", L"R", OR(C_R, C_ZR) },
+	{ "start", L"Start", ONE(C_PLUS) }, { "c_up", L"C-Up", ONE(C_RS_UP) }, { "c_down", L"C-Down", ONE(C_RS_DOWN) },
+	{ "c_left", L"C-Left", ONE(C_RS_LEFT) }, { "c_right", L"C-Right", ONE(C_RS_RIGHT) }, CC_DPAD,
+};
+static const Input n64GameCube[] = {
+	{ "a", L"A", ONE(G_A) }, { "b", L"B", ONE(G_B) }, { "z", L"Z", ONE(G_L) }, { "l", L"L", ONE(G_Z) }, { "r", L"R", ONE(G_R) },
+	{ "start", L"Start", ONE(G_START) }, { "c_up", L"C-Up", ONE(G_C_UP) }, { "c_down", L"C-Down", ONE(G_C_DOWN) },
+	{ "c_left", L"C-Left", ONE(G_C_LEFT) }, { "c_right", L"C-Right", ONE(G_C_RIGHT) }, GC_DPAD,
+};
+SCHEMES4(n64Schemes, n64Nunchuk, n64Classic, n64GameCube, 14);
+
+int emulatorSchemes(int emu, bool gba, const Scheme **out)
+{
+	const Scheme *s = NULL;
+	int n = 4;
+	switch(emu)
+	{
+		case EMU_FCEU: s = nesSchemes; n = 5; break;
+		case EMU_VBA: s = gba ? gbaSchemes : gbSchemes; n = 5; break;
+		case EMU_SNES9X: s = snesSchemes; break;
+		case EMU_GENPLUS: s = mdSchemes; break;
+		case EMU_WIISX: s = psxSchemes; break;
+		case EMU_NOT64: s = n64Schemes; break;
+		default: return 0;
+	}
+	for(int i = 0; i < n; ++i)
+		out[i] = &s[i];
+	return n;
+}
+
+/* Wii games: the DS4 as each controller the game reads, with fakemote's maps */
+static const Input ds4Upright[] = {
+	{ "a", L"A", ONE(D_CROSS) }, { "b", L"B", ONE(D_CIRCLE) }, { "1", L"1", ONE(D_TRIANGLE) }, { "2", L"2", ONE(D_SQUARE) },
+	{ "plus", L"Plus", ONE(D_OPTIONS) }, { "minus", L"Minus", ONE(D_SHARE) }, { "home", L"Home", ONE(D_PS) }, DS4_DPAD,
+};
+static const Input ds4Nunchuk[] = {
+	{ "a", L"A", ONE(D_CROSS) }, { "b", L"B", ONE(D_CIRCLE) }, { "1", L"1", ONE(D_TRIANGLE) }, { "2", L"2", ONE(D_SQUARE) },
+	{ "plus", L"Plus", ONE(D_OPTIONS) }, { "minus", L"Minus", ONE(D_SHARE) }, { "home", L"Home", ONE(D_PS) }, DS4_DPAD,
+	{ "c", L"C", ONE(D_L1) }, { "z", L"Z", ONE(D_R1) },
+};
+/* the d-pad as the Remote is held: fakemote turns the DS4's d-pad a quarter */
+static const Input ds4Sideways[] = {
+	{ "1", L"1", ONE(D_SQUARE) }, { "2", L"2", ONE(D_CROSS) }, { "a", L"A", ONE(D_CIRCLE) }, { "b", L"B", ONE(D_TRIANGLE) },
+	{ "plus", L"Plus", ONE(D_OPTIONS) }, { "minus", L"Minus", ONE(D_SHARE) }, { "home", L"Home", ONE(D_PS) }, DS4_DPAD,
+};
+static const Input ds4Classic[] = {
+	{ "a", L"a", ONE(D_CIRCLE) }, { "b", L"b", ONE(D_CROSS) }, { "x", L"x", ONE(D_TRIANGLE) }, { "y", L"y", ONE(D_SQUARE) },
+	{ "l", L"L", ONE(D_L1) }, { "r", L"R", ONE(D_R1) }, { "zl", L"ZL", ONE(D_L2) }, { "zr", L"ZR", ONE(D_R2) },
+	{ "plus", L"Plus", ONE(D_OPTIONS) }, { "minus", L"Minus", ONE(D_SHARE) }, { "home", L"Home", ONE(D_PS) }, DS4_DPAD,
+};
+/* an N64 VC title: the Classic Controller buttons it reads, by their N64 names (a = A, b = B, ZL = Z, + = Start) */
+static const Input ds4N64[] = {
+	{ "a", L"A", ONE(D_CROSS) }, { "b", L"B", ONE(D_SQUARE) }, { "zl", L"Z", ONE(D_L2) }, { "l", L"L", ONE(D_L1) },
+	{ "r", L"R", OR(D_R1, D_R2) }, { "plus", L"Start", ONE(D_OPTIONS) }, { "home", L"Home", ONE(D_PS) }, DS4_DPAD,
+};
+
+static const Scheme wiiSchemeList[] = {
+	{ "ds4_upright", L"DS4 as Wii Remote", K_DS4, ds4Upright, 11, false },
+	{ "ds4_nunchuk", L"DS4 as Wii Remote + Nunchuk", K_DS4, ds4Nunchuk, 13, false },
+	{ "ds4_sideways", L"DS4 as sideways Wii Remote", K_DS4, ds4Sideways, 11, false },
+	{ "ds4_classic", L"DS4 as Classic Controller", K_DS4, ds4Classic, 15, false },
+	{ "ds4_n64", L"DS4 as N64 Controller", K_DS4, ds4N64, 11, false },
+};
+enum { WU = 1, WN = 2, WS = 4, WC = 8, W64 = 16 };
+
+/* How each game is played (the plan's Wii & channel games sheet), by the first 3 characters of
+   its ID. Games not listed get every scheme but the N64's. */
+static const struct { char code[4]; uint8_t schemes; } wiiGames[] = {
+	{ "RUU", WU | WN },		// Animal Crossing: City Folk
+	{ "RCC", WU | WN },		// Cooking Mama: Cook Off
+	{ "SF8", WS | WN },		// Donkey Kong Country Returns
+	{ "RFB", WU | WN },		// Endless Ocean
+	{ "RFE", WS | WN | WC },	// Fire Emblem: Radiant Dawn
+	{ "RK5", WS },			// Kirby's Epic Yarn
+	{ "SUK", WS },			// Kirby's Return to Dream Land
+	{ "RMC", WS | WN | WC },	// Mario Kart Wii
+	{ "RM8", WU | WS | WN },	// Mario Party 8
+	{ "SSQ", WU | WS },		// Mario Party 9
+	{ "RM3", WN },			// Metroid Prime 3
+	{ "R3O", WU | WS },		// Metroid: Other M
+	{ "SMN", WS | WN },		// New Super Mario Bros. Wii
+	{ "RPB", WU | WS | WN },	// Pokemon Battle Revolution
+	{ "RB4", WN | WC },		// Resident Evil 4
+	{ "SOM", WU },			// Rhythm Heaven Fever
+	{ "R5W", WN },			// Silent Hill: Shattered Memories
+	{ "SNC", WN | WC },		// Sonic Colors
+	{ "RMG", WN },			// Super Mario Galaxy
+	{ "SB4", WN },			// Super Mario Galaxy 2
+	{ "R8P", WU | WS },		// Super Paper Mario
+	{ "RSB", WS | WN | WC },	// Super Smash Bros. Brawl
+	{ "RZD", WN },			// Twilight Princess
+	{ "ROD", WU | WS | WN },	// WarioWare: Smooth Moves
+	{ "R64", WU | WS | WN },	// Wii Music
+	{ "RHA", WU | WS | WN },	// Wii Play
+	{ "RSP", WU | WN },		// Wii Sports
+	{ "SX4", WN | WC },		// Xenoblade Chronicles
+	{ "WRU", WS },			// BIT.TRIP RUNNER
+	{ "WM8", WS },			// Bomberman Blast
+	{ "WD9", WS | WN | WC },	// Castlevania: The Adventure ReBirth
+	{ "WCV", WS | WC },		// Cave Story
+	{ "WKT", WS | WC },		// Contra ReBirth
+	{ "WFL", WS },			// Fluidity
+	{ "WGD", WS | WN | WC },	// Gradius ReBirth
+	{ "WR9", WS | WC },		// Mega Man 9
+	{ "WRX", WS | WC },		// Mega Man 10
+	{ "WBM", WU | WN },		// My Pokemon Ranch
+	{ "WGS", WU },			// Phoenix Wright: Ace Attorney
+	{ "WPS", WS | WC },		// Pokemon Rumble
+	{ "WHP", WU | WN },		// Sexy Poker
+	{ "WSN", WS },			// Sonic the Hedgehog 4: Episode I
+	{ "WUN", WU },			// UNO
+	{ "WGO", WU },			// World of Goo
+};
+
+int wiiSchemes(const char *id, bool vc, const Scheme **out)
+{
+	uint8_t mask = WU | WN | WS | WC;
+	if(vc)
+		mask = id[0] == 'N' ? W64 : WS | WC;// N64: the Classic Controller; NES, TurboGrafx and the rest: sideways or Classic
+	else if(id[0] == 'H')// the system's channels: pointer and buttons
+		mask = WU;
+	else
+	{
+		for(unsigned i = 0; i < sizeof(wiiGames) / sizeof(wiiGames[0]); ++i)
+			if(strncmp(id, wiiGames[i].code, 3) == 0)
+			{
+				mask = wiiGames[i].schemes;
+				break;
+			}
+	}
+	int n = 0;
+	for(int i = 0; i < 5; ++i)
+		if(mask & (1 << i))
+			out[n++] = &wiiSchemeList[i];
+	return n;
+}
+
+/* fakemote's DS4 -> Classic Controller map (input_device.c), the other way round */
+uint8_t ds4FromClassic(uint8_t b)
+{
+	static const uint8_t pairs[][2] = {
+		{ C_A, D_CIRCLE }, { C_B, D_CROSS }, { C_X, D_TRIANGLE }, { C_Y, D_SQUARE },
+		{ C_L, D_L1 }, { C_R, D_R1 }, { C_ZL, D_L2 }, { C_ZR, D_R2 },
+		{ C_PLUS, D_OPTIONS }, { C_MINUS, D_SHARE }, { C_HOME, D_PS },
+		{ C_UP, D_UP }, { C_DOWN, D_DOWN }, { C_LEFT, D_LEFT }, { C_RIGHT, D_RIGHT },
+		{ C_RS_UP, D_RS_UP }, { C_RS_DOWN, D_RS_DOWN }, { C_RS_LEFT, D_RS_LEFT }, { C_RS_RIGHT, D_RS_RIGHT },
+	};
+	for(unsigned i = 0; i < sizeof(pairs) / sizeof(pairs[0]); ++i)
+		if(pairs[i][0] == b)
+			return pairs[i][1];
+	return NONE;
+}
+
+Assign defaultAssign(const Scheme &s, int input)
+{
+	Assign a = s.inputs[input].def;
+	if(s.fromClassic)
+	{
+		a.b[0] = ds4FromClassic(a.b[0]);
+		a.b[1] = ds4FromClassic(a.b[1]);
+	}
+	return a;
+}
+
+const char *btnKey(uint8_t b)
+{
+	return b < BTN_COUNT ? btns[b].key : btns[NONE].key;
+}
+
+const wchar_t *btnName(uint8_t b)
+{
+	return b < BTN_COUNT ? btns[b].name : btns[NONE].name;
+}
+
+uint8_t btnFromKey(const std::string &key)
+{
+	for(int i = 0; i < BTN_COUNT; ++i)
+		if(strcasecmp(key.c_str(), btns[i].key) == 0)
+			return (uint8_t)i;
+	return NONE;
+}
+
+std::string assignToString(const Assign &a)
+{
+	if(a.b[0] == NONE)
+		return btnKey(NONE);
+	std::string s = btnKey(a.b[0]);
+	if(a.b[1] != NONE)
+	{
+		s += a.combo ? "+" : "/";
+		s += btnKey(a.b[1]);
+	}
+	return s;
+}
+
+bool assignFromString(const std::string &s, Assign &a)
+{
+	a.b[0] = a.b[1] = NONE;
+	a.combo = false;
+	if(s.empty())
+		return false;
+	if(strcasecmp(s.c_str(), btnKey(NONE)) == 0)
+		return true;
+	size_t sep = s.find_first_of("+/");
+	a.b[0] = btnFromKey(s.substr(0, sep));
+	if(a.b[0] == NONE)
+		return false;
+	if(sep != std::string::npos)
+	{
+		a.b[1] = btnFromKey(s.substr(sep + 1));
+		a.combo = s[sep] == '+' && a.b[1] != NONE;
+	}
+	return true;
+}
+
+std::wstring assignText(const Assign &a)
+{
+	if(a.b[0] == NONE)
+		return btnName(NONE);
+	std::wstring s = btnName(a.b[0]);
+	if(a.b[1] != NONE)
+	{
+		s += a.combo ? L" + " : L" / ";
+		s += btnName(a.b[1]);
+	}
+	return s;
+}
+
+void assignButton(Assign *vals, int count, int idx, uint8_t b)
+{
+	for(int i = 0; i < count; ++i)
+	{
+		if(i == idx)
+			continue;
+		Assign &v = vals[i];
+		if(v.b[0] != b && v.b[1] != b)
+			continue;
+		if(v.combo)
+			v.b[0] = v.b[1] = NONE;
+		else if(v.b[0] == b)
+			v.b[0] = v.b[1];
+		v.b[1] = NONE;
+		v.combo = false;
+	}
+	vals[idx].b[0] = b;
+	vals[idx].b[1] = NONE;
+	vals[idx].combo = false;
+}
+
+}

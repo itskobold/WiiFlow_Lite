@@ -1019,7 +1019,11 @@ void CCoverFlow::drawEffect(void)
 		GX_TexCoord2f32(0.f, 1.f);
 		GX_End();
 	}
-	if (!m_mirrorBlur)
+}
+
+void CCoverFlow::drawMirror(void)
+{
+	if (m_covers != NULL && !m_mirrorBlur)
 		_draw(CCoverFlow::CFDR_NORMAL, true, true);
 }
 

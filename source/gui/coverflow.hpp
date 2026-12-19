@@ -86,7 +86,8 @@ public:
 	void makeEffectTexture(const TexData * &bg);
 	void drawText(bool withRectangle = false);
 	void draw(void);
-	void drawEffect(void);
+	void drawEffect(void);// before draw: the shadows and blurred reflections, over the background
+	void drawMirror(void);// after draw: the covers' reflections, when not blurred
 	void hideCover(void);
 	void showCover(void);
 	void mouse(int chan, int x, int y);
