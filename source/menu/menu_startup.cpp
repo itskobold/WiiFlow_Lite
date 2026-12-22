@@ -1,9 +1,10 @@
 /* What runs around starting WiiFlow and starting a game: the USB drive it needs, the welcome
    message of the very first start, and the disc in the drive (a Wii or GameCube game, a
-   DVD-Video for MPlayer CE, or neither). */
+   DVD-Video for the DVD player, or neither). */
 
 #include <malloc.h>
 #include <string.h>
+#include <ogc/lwp_watchdog.h>
 #include "menu.hpp"
 #include "devicemounter/usbstorage.h"
 #include "loader/disc.h"
@@ -256,30 +257,20 @@ static bool discIsDvdVideo(void)
 	return video;
 }
 
-/* MPlayer CE's boot.dol, on any drive (apps/mplayer-ce or apps/mplayer_ce), or "" */
-static string mplayerPath(void)
+/* A preferred language for the DVD's sound or subtitles, as the player's argument */
+static string dvdLanguage(Config &cfg, const char *key, const char *arg)
 {
-	static const char *const dirs[2] = { "mplayer-ce", "mplayer_ce" };
-	for(int dev = SD; dev <= USB8; ++dev)
-	{
-		if(!DeviceHandle.IsInserted(dev))
-			continue;
-		for(int d = 0; d < 2; ++d)
-		{
-			const char *path = fmt("%s:/apps/%s/boot.dol", DeviceName[dev], dirs[d]);
-			if(fsop_FileExist(path))
-				return path;
-		}
-	}
-	return string();
+	string lang = cfg.getString("DVD", key, "en");
+	return string(arg) + (lang.empty() ? "en" : lang);
 }
 
 /* Whatever starts the disc in the drive (the main menu's disc button, the source menu's Read
    Disc) comes here: a Wii or GameCube disc starts as it always has (the USB drive needed, as
-   for any game), a DVD-Video plays in MPlayer CE, and any other disc is refused. configHeld: B
-   held, the game's settings first. */
+   for any game), a DVD-Video plays in WiiFlow's DVD player, and any other disc is refused.
+   configHeld: B held, the game's settings first. */
 void CMenu::_launchDiscTray(bool configHeld)
 {
+	u64 pressed = gettime();
 	u32 cover = 0;
 	WDVD_GetCoverStatus(&cover);
 	if(!(cover & 0x2))
@@ -305,16 +296,27 @@ void CMenu::_launchDiscTray(bool configHeld)
 	}
 	if(discIsDvdVideo())
 	{
-		string player = mplayerPath();
+		/* WiiFlow's own DVD player (resources/dvd_player), a program of its own beside the
+		   booters: it is too big to be part of WiiFlow's. It returns to WiiFlow when done. */
+		string player = fmt("%s/dvd_player.dol", m_binsDir.c_str());
 		_hideWaitMessage();
-		if(player.empty())
+		if(!fsop_FileExist(player.c_str()))
 		{
-			_error(_t("discdvd2", L"This is a DVD, but MPlayer CE isn't installed (apps/mplayer-ce/boot.dol)."));
+			_error(_t("discdvd3", L"This is a DVD, but WiiFlow's DVD player is missing (bins/dvd_player.dol)."));
 			return;
 		}
-		gprintf("DVD-Video: starting %s\n", player.c_str());
-		/* MPlayer CE plays the disc in the drive when started with no file to play */
-		_launchHomebrew(player.c_str(), vector<string>());
+		vector<string> args;
+		args.push_back("warm=1");// the disc has just been read: the player takes it over as it spins
+		string data = fmt("%s/dvd", m_cacheDir.c_str());// the discs' keys and the player's log
+		fsop_MakeFolder(data.c_str());
+		args.push_back("data=" + data);
+		args.push_back(dvdLanguage(m_cfg, "audio_language", "alang="));
+		args.push_back(dvdLanguage(m_cfg, "subtitle_language", "slang="));
+		if(m_cfg.getBool("DEBUG", "dvd_log_sync", false))// line by line: finds a hang, slows the start
+			args.push_back("logsync=1");
+		gprintf("DVD-Video: starting %s, %u ms after the button\n", player.c_str(),
+			(u32)ticks_to_millisecs(gettime() - pressed));
+		_launchHomebrew(player.c_str(), args);
 		return;// only back here if it didn't start
 	}
 	_hideWaitMessage();

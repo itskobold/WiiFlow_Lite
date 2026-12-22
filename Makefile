@@ -1,4 +1,4 @@
-﻿.PHONY = all clean run
+﻿.PHONY = all clean run dvd_player
 CURDIR_TMP := $(CURDIR)
 
 all:
@@ -22,6 +22,15 @@ all:
 
 	@echo Make WiiFlow Main
 	@$(MAKE) --no-print-directory -C $(CURDIR_TMP) -f $(CURDIR_TMP)/Makefile.main
+
+# WiiFlow's DVD player: its own toolchain (see resources/dvd_player/README.txt), so it isn't
+# part of "all", which uses the built one in out/bins.
+DVD_DEVKITPRO ?= /opt/devkitpro
+dvd_player:
+	@echo Make DVD Player
+	@DEVKITPRO=$(DVD_DEVKITPRO) DEVKITPPC=$(DVD_DEVKITPRO)/devkitPPC \
+		$(MAKE) --no-print-directory -C resources/dvd_player
+	@cp resources/dvd_player/dvd_player.dol out/bins/dvd_player.dol
 
 clean:
 	@echo Cleanup App Booter

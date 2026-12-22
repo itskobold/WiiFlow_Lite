@@ -1,1 +1,1 @@
-Folder needed for app_booter.bin, ext_booter.bin, and ext_loader.bin
+Folder needed for app_booter.bin, ext_booter.bin, ext_loader.bin, and dvd_player.dol
