@@ -195,15 +195,14 @@ static inline void __bte_close_ctrl_queue(struct bte_pcb *pcb)
 
 	while(pcb->ctrl_req_head!=NULL) {
 		req = pcb->ctrl_req_head;
+		pcb->ctrl_req_head = req->next; /* WiiFlow fix: before it is freed */
 		req->err = ERR_CLSD;
-		req->state = STATE_DISCONNECTED;
+		req->state = STATE_FAILED; /* WiiFlow fix: STATE_DISCONNECTED left bte_sendmessage waiting for ever */
 		if(req->sent!=NULL) {
 			req->sent(pcb->cbarg,pcb,ERR_CLSD);
 			btmemb_free(&bte_ctrl_reqs,req);
 		} else
 			LWP_ThreadSignal(pcb->cmdq);
-	
-		pcb->ctrl_req_head = req->next;
 	}
 	pcb->ctrl_req_tail = NULL;
 }
@@ -287,6 +286,7 @@ static void bte_process_handshake(struct bte_pcb *pcb,u8_t param,void *buf,u16_t
 	switch(param) {
 		case HIDP_HSHK_SUCCESSFULL:
 			req = pcb->ctrl_req_head;
+			if(req==NULL) break; /* WiiFlow fix: nothing waits for one */
 			pcb->ctrl_req_head = req->next;
 
 			req->err = ERR_OK;
@@ -337,11 +337,22 @@ static err_t bte_process_input(void *arg,struct l2cap_pcb *pcb,struct pbuf *p,er
 
 	LOG("bte_process_input(%p,%p)\n",bte,p);
 
+	if(bte==NULL || p->tot_len==0) return ERR_VAL;
 	if(bte->state==STATE_DISCONNECTING
 		|| bte->state==STATE_DISCONNECTED) return ERR_CLSD;
 
 	buf = p->payload;
 	len = p->tot_len;
+	if(p->next!=NULL) {
+		/* WiiFlow fix: a packet that came in pieces is in several buffers */
+		static u8 whole[128];
+		for(len=0;p!=NULL && len<sizeof(whole);p=p->next) {
+			u16 part = p->len<sizeof(whole)-len?p->len:sizeof(whole)-len;
+			memcpy(whole+len,p->payload,part);
+			len += part;
+		}
+		buf = whole;
+	}
 
 	len--;
 	hdr = *buf++;
@@ -944,6 +955,7 @@ s32 bte_senddata(struct bte_pcb *pcb,void *message,u16 len)
 
 	if(pcb==NULL || message==NULL || len==0) return ERR_VAL;
 	if(pcb->state==STATE_DISCONNECTING || pcb->state==STATE_DISCONNECTED) return ERR_CLSD;
+	if(pcb->data_pcb==NULL) return ERR_CLSD; /* WiiFlow fix: not open yet */
 
 	if((p=btpbuf_alloc(PBUF_RAW,(1 + len),PBUF_RAM))==NULL) {
 		ERROR("bte_senddata: Could not allocate memory for pbuf\n");

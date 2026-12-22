@@ -8,6 +8,10 @@ the red SYNC buttons did nothing. libogc's licence is at the top of `source/wiiu
 What WiiFlow changed is marked "WiiFlow":
 
 - `l2cap.c`: three NULL pointer crashes fixed (a paired DualShock 4 caused one).
+- `l2cap.c`, `physbusif.c`: a packet that comes in several pieces is put together (its first piece was freed
+  too early), and signals are checked against their length before they are read.
+- `bte.c`, `io_wii.c`: a report longer than a Wii Remote's (a DualShock 4 that fakemote doesn't know) and a
+  handshake nobody waits for are ignored. Both crashed.
 - `bte.c`: the search for a controller ends after about 30 seconds; `bte_registerdeviceasync` for libwupc;
   a connection is freed once, when it has closed (freed twice, they ran out after 14).
 - `io_wii.c`: `wiiuse_register`, which libwupc wraps for the Wii U Pro Controller; a connection that

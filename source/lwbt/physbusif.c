@@ -74,8 +74,8 @@ static s32 __readbulkdataCB(s32 result,void *usrdata)
 				len -= q->len;
 			}
 
+			/* WiiFlow fix: it frees p itself, or keeps it until the rest of a split packet has come */
 			hci_acldata_handler(p);
-			btpbuf_free(p);
 		} else
 			ERROR("__readbulkdataCB: Could not allocate memory for pbuf.\n");
 	}

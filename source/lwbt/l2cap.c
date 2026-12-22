@@ -222,7 +222,7 @@ err_t l2cap_write(struct bd_addr *bdaddr, struct pbuf *p, u16_t len)
  * Parses the received message handles it.
  */
 /*-----------------------------------------------------------------------------------*/
-void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_addr *bdaddr)
+static void l2cap_process_sigs(struct pbuf *p, u16_t len, struct l2cap_hdr *l2caphdr, struct bd_addr *bdaddr)
 {
 	struct l2cap_sig_hdr *sighdr;
 	struct l2cap_sig *sig = NULL;
@@ -230,36 +230,17 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 	struct l2cap_pcb_listen *lpcb;
 	struct l2cap_cfgopt_hdr *opthdr;
 	u16_t result, status, flags, psm, dcid;
-	u16_t len; 
 	u16_t siglen;
-	struct pbuf *p, *r = NULL, *s = NULL, *data;
+	struct pbuf *s = NULL, *data;
 	err_t ret;
-	u8_t i;
 	u16_t rspstate = L2CAP_CFG_SUCCESS;
 
 	(void)ret;
 
-	if(q->len != q->tot_len) {
-		LOG("l2cap_process_sig: Fragmented packet received. Reassemble into one buffer\n");
-		if((p = btpbuf_alloc(PBUF_RAW, q->tot_len, PBUF_RAM)) != NULL) {
-			i = 0;
-			for(r = q; r != NULL; r = r->next) {
-				memcpy(((u8_t *)p->payload) + i, r->payload, r->len);
-				i += r->len;
-			}
-		} else {
-			ERROR("l2cap_process_sig: Could not allocate buffer for fragmented packet\n");
-			return; 
-		}
-	} else {
-		p = q;
-	}
-
-	len = l2caphdr->len;
-  
-	while(len > 0) {
+	while(len >= L2CAP_SIGHDR_LEN) {
 		/* Set up signal header */
 		sighdr = p->payload;
+		if(le16toh(sighdr->len) > len - L2CAP_SIGHDR_LEN) break; /* WiiFlow fix: longer than what came */
 		btpbuf_header(p, -L2CAP_SIGHDR_LEN);
     
 	    /* Check if this is a response/reject signal, and if so, find the matching request */
@@ -419,7 +400,7 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 				siglen = le16toh(sighdr->len);
 				dcid = le16toh(((u16_t *)p->payload)[0]);
 				flags = le16toh(((u16_t *)p->payload)[1]);
-				siglen -= 4;
+				siglen = siglen > 4 ? siglen - 4 : 0;
 				btpbuf_header(p, -4);
 
 
@@ -452,6 +433,7 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 					while(siglen > 0) {
 						LOG("l2cap_process_sig: Siglen = %d\n", siglen);
 						opthdr = p->payload;
+						if(siglen < L2CAP_CFGOPTHDR_LEN + opthdr->len) break; /* WiiFlow fix: cut short */
 						/* Check if type of action bit indicates a non-hint. Hints are ignored */
 						LOG("l2cap_process_sig: Type of action bit = %d\n", L2CAP_OPTH_TOA(opthdr));
 						if(L2CAP_OPTH_TOA(opthdr) == 0) {
@@ -478,6 +460,7 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 											}
 										}*/
 										s = btpbuf_alloc(PBUF_RAW, L2CAP_CFGOPTHDR_LEN + opthdr->len, PBUF_RAM);
+										if(s == NULL) break; /* WiiFlow fix */
 										memcpy((u8_t *)s->payload, (u8_t *)p->payload, L2CAP_CFGOPTHDR_LEN + opthdr->len);
 										if(pcb->cfg.opt == NULL) {
 											pcb->cfg.opt = s;
@@ -498,6 +481,7 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 											}
 										}
 										s = btpbuf_alloc(PBUF_RAW, L2CAP_CFGOPTHDR_LEN + opthdr->len, PBUF_RAM);
+										if(s == NULL) break; /* WiiFlow fix */
 										memcpy((u8_t *)s->payload, (u8_t *)p->payload, L2CAP_CFGOPTHDR_LEN + opthdr->len);
 										if(pcb->cfg.opt == NULL) {
 											pcb->cfg.opt = s;
@@ -579,7 +563,7 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 				//scid = le16toh(((u16_t *)p->payload)[0]);
 				flags = le16toh(((u16_t *)p->payload)[1]);
 				result = le16toh(((u16_t *)p->payload)[2]);
-				siglen -= 6;
+				siglen = siglen > 6 ? siglen - 6 : 0;
 				btpbuf_header(p, -6);
 
 				LOG("l2cap_process_sig: Outgoing configuration result == %d continuation flag == %d\n", result, flags);
@@ -610,6 +594,7 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 						/* Parse and add options to pcb */
 						while(siglen > 0) {
 							opthdr = p->payload;
+							if(siglen < L2CAP_CFGOPTHDR_LEN + opthdr->len) break; /* WiiFlow fix: cut short */
 							/* Check if type of action bit indicates a non-hint. Hints are ignored */
 							if(L2CAP_OPTH_TOA(opthdr) == 0) {
 								switch(L2CAP_OPTH_TYPE(opthdr)) {
@@ -757,6 +742,27 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 	} /* while */
 }
 
+/* WiiFlow fix: the signals are read from a copy, in one piece and with zeros after them. A packet in
+   several pieces was copied wrong and its copy never freed, and a short one was read past its end */
+void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_addr *bdaddr)
+{
+	struct pbuf *p, *r;
+	u16_t len = l2caphdr->len, i = 0;
+
+	if(len > q->tot_len) len = q->tot_len;
+	if((p = btpbuf_alloc(PBUF_RAW, q->tot_len + 16, PBUF_RAM)) == NULL) {
+		ERROR("l2cap_process_sig: Could not allocate buffer for the signals\n");
+		return;
+	}
+	memset(p->payload, 0, q->tot_len + 16);
+	for(r = q; r != NULL && i + r->len <= q->tot_len; r = r->next) {
+		memcpy(((u8_t *)p->payload) + i, r->payload, r->len);
+		i += r->len;
+	}
+	l2cap_process_sigs(p, len, l2caphdr, bdaddr);
+	btpbuf_free(p);
+}
+
 /*-----------------------------------------------------------------------------------*/
 /* 
  * l2cap_input():
@@ -778,7 +784,7 @@ void l2cap_input(struct pbuf *p, struct bd_addr *bdaddr)
 	aclhdr = p->payload;
 	btpbuf_header(p, -HCI_ACL_HDR_LEN);
 
-	btpbuf_realloc(p, aclhdr->len);
+	btpbuf_realloc(p, le16toh(aclhdr->len)); /* WiiFlow fix: byte order */
 
 	for(inseg = l2cap_insegs; inseg != NULL; inseg = inseg->next) {
 		if(bd_addr_cmp(bdaddr, &(inseg->bdaddr))) {
@@ -813,6 +819,10 @@ void l2cap_input(struct pbuf *p, struct bd_addr *bdaddr)
 		btpbuf_free(p);
 
 	} else if(((aclhdr->connhdl_pb_bc >> 12) & 0x03) == L2CAP_ACL_START) { /* Start of L2CAP packet */
+		if(p->len < L2CAP_HDR_LEN) { /* WiiFlow fix: without a whole header */
+			btpbuf_free(p);
+			return;
+		}
 		//LOG("l2cap_input: Start of L2CAP packet p->len = %d, p->tot_len = %d\n", p->len, p->tot_len);
 		if(inseg != NULL) { /* Check if there are segments missing in a previous packet */
 			/* Discard previous packet */
@@ -820,6 +830,10 @@ void l2cap_input(struct pbuf *p, struct bd_addr *bdaddr)
 			btpbuf_free(inseg->p);
 		} else {
 			inseg = btmemb_alloc(&l2cap_segs);
+			if(inseg == NULL) { /* WiiFlow fix */
+				btpbuf_free(p);
+				return;
+			}
 			bd_addr_set(&(inseg->bdaddr), bdaddr);
 			L2CAP_SEG_REG(&(l2cap_insegs), inseg);
 		}
@@ -829,17 +843,14 @@ void l2cap_input(struct pbuf *p, struct bd_addr *bdaddr)
 		inseg->l2caphdr->len = le16toh(inseg->l2caphdr->len);
 		
 		inseg->len = inseg->l2caphdr->len + L2CAP_HDR_LEN;
-		for(inseg->pcb = l2cap_active_pcbs; inseg->pcb != NULL; inseg->pcb = inseg->pcb->next) {
-			if(inseg->pcb->scid == inseg->l2caphdr->cid) {
-				break; /* found */
-			}
-		}
 	} else {
 		/* Discard packet */
 		LOG("l2cap_input: Discard packet\n");
-		btpbuf_free(inseg->p);
-		L2CAP_SEG_RMV(&(l2cap_insegs), inseg);
-		btmemb_free(&l2cap_segs, inseg);
+		if(inseg != NULL) { /* WiiFlow fix */
+			btpbuf_free(inseg->p);
+			L2CAP_SEG_RMV(&(l2cap_insegs), inseg);
+			btmemb_free(&l2cap_segs, inseg);
+		}
 
 		btpbuf_free(p);
 		return;
@@ -847,6 +858,13 @@ void l2cap_input(struct pbuf *p, struct bd_addr *bdaddr)
 	if(inseg->p->tot_len < inseg->len) {
 		LOG("l2cap_input: Get continuing segments\n");
 		return; /* Get continuing segments */
+	}
+
+	/* WiiFlow fix: its channel is looked up here, not at its first piece: it may be closed by now */
+	for(inseg->pcb = l2cap_active_pcbs; inseg->pcb != NULL; inseg->pcb = inseg->pcb->next) {
+		if(inseg->pcb->scid == inseg->l2caphdr->cid) {
+			break; /* found */
+		}
 	}
 
 	/* Handle packet */
@@ -893,7 +911,9 @@ void l2cap_input(struct pbuf *p, struct bd_addr *bdaddr)
 							   inseg->pcb->remote_bdaddr.addr[1],
 							   inseg->pcb->remote_bdaddr.addr[0]));
 			*/
-			L2CA_ACTION_RECV(inseg->pcb,inseg->p,ERR_OK,ret);
+			if(inseg->pcb->l2ca_recv != NULL)
+				ret = inseg->pcb->l2ca_recv(inseg->pcb->callback_arg, inseg->pcb, inseg->p, ERR_OK);
+			btpbuf_free(inseg->p); /* WiiFlow fix: here, not by physbusif.c after every piece */
 			break;
 	}
 
@@ -987,6 +1007,7 @@ err_t l2cap_close(struct l2cap_pcb *pcb)
 		while(pcb->unrsp_sigs != NULL) {
 			tmpsig = pcb->unrsp_sigs;
 			pcb->unrsp_sigs = pcb->unrsp_sigs->next;
+			btpbuf_free(tmpsig->p); /* WiiFlow fix: was never freed */
 			btmemb_free(&l2cap_sigs, tmpsig);
 		}
 
@@ -1052,12 +1073,15 @@ err_t l2cap_signal(struct l2cap_pcb *pcb, u8_t code, u16_t ursp_id, struct bd_ad
 	LOG("l2cap_signal: Allocate memory for l2cap_sig. Code = 0x%x\n", code);
 	if((sig = btmemb_alloc(&l2cap_sigs)) == NULL) {
 		ERROR("l2cap_signal: could not allocate memory for l2cap_sig\n");
+		btpbuf_free(data); /* WiiFlow fix */
 		return ERR_MEM;
 	}
 
 	/* Alloc a pbuf for signal */
 	if((sig->p = btpbuf_alloc(PBUF_RAW, L2CAP_HDR_LEN+L2CAP_SIGHDR_LEN, PBUF_RAM)) == NULL) {
 		ERROR("l2cap_signal: could not allocate memory for pbuf\n");
+		btmemb_free(&l2cap_sigs, sig); /* WiiFlow fix */
+		btpbuf_free(data);
 		return ERR_MEM;
 	}
 

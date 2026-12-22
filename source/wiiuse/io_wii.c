@@ -73,6 +73,9 @@ static s32 __wiiuse_receive(void *arg,void *buffer,u16 len)
 	WIIUSE_DEBUG("__wiiuse_receive[%02x]",*(char*)buffer);
 	wm->event = WIIUSE_NONE;
 
+	/* WiiFlow fix: longer than any Wii Remote's, it overwrote the memory after it (a DualShock 4 that
+	   fakemote doesn't know sends 78 bytes). It isn't a Wii Remote's report, so it is left out */
+	if(len>MAX_PAYLOAD) return ERR_OK;
 	memcpy(wm->event_buf,buffer,len);
 	memset(&(wm->event_buf[len]),0,(MAX_PAYLOAD - len));
 	parse_event(wm);

@@ -55,7 +55,7 @@ int main(int argc, char **argv)
 	CrashLog_Init();// reads MEM2 before MEM_init clears it
 	MEM_init(); //Inits both mem1lo and mem2
 	mainIOS = DOL_MAIN_IOS;// 249
-	__exception_setreload(10);
+	__exception_setreload(30);// seconds: time to photograph it
 	Gecko_Init(); //USB Gecko and SD/WiFi buffer
 	#ifdef COMMITHASH
 		gprintf(" \nWelcome to %s %s %s!\nThis is the debug output.\n", APP_NAME, APP_VERSION, COMMITHASH);
