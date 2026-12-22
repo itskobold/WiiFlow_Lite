@@ -275,6 +275,7 @@ void GuiSound::Play(int vol, bool restart)
 	if(!decoder)
 		return;
 
+	SoundLock lock;// the sound thread may be reading from it
 	ASND_StopVoice(this->voice);
 	if(decoder->IsEOF())
 	{
@@ -308,6 +309,7 @@ void GuiSound::Stop()
 	if(!decoder)
 		return;
 
+	SoundLock lock;// the sound thread may be reading from it
 	decoder->ClearBuffer();
 	Rewind();
 
@@ -371,6 +373,7 @@ void GuiSound::Rewind()
 	if(!decoder)
 		return;
 
+	SoundLock lock;
 	decoder->Rewind();
 }
 

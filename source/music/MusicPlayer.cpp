@@ -272,7 +272,12 @@ bool Musicplayer::PosFromPrevFile()
 		return false;
 
 	MusicFile.Load((*CurrentFileName).c_str());
-	SoundHandle.Decoder(MusicFile.GetVoice())->Seek(CurrentPosition);
+	SoundDecoder *decoder = SoundHandle.Decoder(MusicFile.GetVoice());
+	if(decoder != NULL)// NULL: the song can't be read any more
+	{
+		SoundLock lock;
+		decoder->Seek(CurrentPosition);
+	}
 	SetVolume(CurrentVolume);
 	MusicFile.Play();
 	CurrentPosition = 0;

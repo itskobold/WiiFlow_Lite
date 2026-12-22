@@ -17,7 +17,6 @@ bool geckoinit = false;
 bool sd_inited = false;
 bool bufferMessages = true;
 
-char gprintfBuffer[GPRINTF_SIZE];
 char sdwritebuffer[SDWRITE_SIZE];
 static volatile u32 sdwriteLength = 0;
 static volatile bool sdwriteHeld = false;
@@ -144,7 +143,6 @@ static void WriteToFile(const char* tmp, size_t len)
 void Gecko_Init(void)
 {
 	USBGeckoOutput();
-	memset(gprintfBuffer, 0, GPRINTF_SIZE);
 
 	u32 geckoattached = usb_isgeckoalive(EXI_CHANNEL_1);
 	if(geckoattached)
@@ -169,6 +167,7 @@ extern "C"
 
 void gprintf(const char *format, ...)
 {
+	char gprintfBuffer[GPRINTF_SIZE];// its own: several threads log at once
 	va_list va;
 	va_start(va, format);
 	int length = vsnprintf(gprintfBuffer, GPRINTF_SIZE - 1, format, va);

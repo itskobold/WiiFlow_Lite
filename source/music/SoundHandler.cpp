@@ -46,6 +46,9 @@ void SoundHandler::Init()
 	for(u32 i = 0; i < MAX_DECODERS; ++i)
 		DecoderList[i] = NULL;
 
+	LockWaiters = 0;
+	LockReady = LWP_MutexInit(&DecoderLock, true) == 0;
+	LWP_InitQueue(&ThreadQueue);// before the thread runs: ThreadSignal can come first
 	LWP_CreateThread(&SoundThread, UpdateThread, this, SoundStack, SoundStackSize, 64);
 	gprintf("Running sound thread\n");
 }
@@ -60,7 +63,31 @@ void SoundHandler::Cleanup()
 	SoundThread = LWP_THREAD_NULL;
 
 	ClearDecoderList();
+	if(LockReady)
+	{
+		LockReady = false;
+		LWP_MutexDestroy(DecoderLock);
+	}
 	gprintf("Stopped sound thread\n");
+}
+
+void SoundHandler::Lock()
+{
+	if(!LockReady)
+		return;
+	u32 level = IRQ_Disable();
+	LockWaiters = LockWaiters + 1;
+	IRQ_Restore(level);
+	LWP_MutexLock(DecoderLock);
+	level = IRQ_Disable();
+	LockWaiters = LockWaiters - 1;
+	IRQ_Restore(level);
+}
+
+void SoundHandler::Unlock()
+{
+	if(LockReady)
+		LWP_MutexUnlock(DecoderLock);
 }
 
 void SoundHandler::AddDecoder(int voice, const char * filepath)
@@ -99,23 +126,13 @@ void SoundHandler::RemoveDecoder(int voice)
 	if(voice < 0 || voice >= MAX_DECODERS)
 		return;
 
-	if(DecoderList[voice] != NULL)
-	{
-		(*DecoderList[voice]).ClearBuffer();
-		if(DecoderList[voice]->GetSoundType() == SOUND_OGG)
-			delete((OggDecoder *)DecoderList[voice]);
-		else if(DecoderList[voice]->GetSoundType() == SOUND_MP3)
-			delete((Mp3Decoder *)DecoderList[voice]);
-		else if(DecoderList[voice]->GetSoundType() == SOUND_WAV)
-			delete((WavDecoder *)DecoderList[voice]);
-		else if(DecoderList[voice]->GetSoundType() == SOUND_AIF)
-			delete((AifDecoder *)DecoderList[voice]);
-		else if(DecoderList[voice]->GetSoundType() == SOUND_BNS)
-			delete((BNSDecoder *)DecoderList[voice]);
-		else
-			delete DecoderList[voice];
-		DecoderList[voice] = NULL;
-	}
+	/* off the list first, once the sound thread is done with it: nothing uses it any more then */
+	Lock();
+	SoundDecoder *decoder = DecoderList[voice];
+	DecoderList[voice] = NULL;
+	Unlock();
+
+	delete decoder;// the destructor is virtual
 }
 
 void SoundHandler::ClearDecoderList()
@@ -234,18 +251,19 @@ void * SoundHandler::UpdateThread(void *arg)
 void SoundHandler::InternalSoundUpdates()
 {
 	u16 i = 0;
-	LWP_InitQueue(&ThreadQueue);
 	while(!ExitRequested)
 	{
 		LWP_ThreadSleep(ThreadQueue);
 
 		for(i = 0; i < MAX_DECODERS; ++i)
 		{
-			if(DecoderList[i] == NULL)
-				continue;
-
-			Decoding = true;
-			DecoderList[i]->Decode();
+			Lock();
+			if(DecoderList[i] != NULL)
+			{
+				Decoding = true;
+				DecoderList[i]->Decode();
+			}
+			Unlock();
 		}
 		Decoding = false;
 	}
