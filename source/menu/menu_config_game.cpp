@@ -525,6 +525,16 @@ void CMenu::_showConfigGame()
 	}
 }
 
+/* Does this title have settings of its own? Homebrew and plugin games don't (their menu only had
+   the adult only flag and the cover reload), nor does a game app, nor a mod with one option. */
+bool CMenu::_hasGameSettings(const dir_discHdr *hdr)
+{
+	if(hdr == NULL || hdr->type == TYPE_HOMEBREW || hdr->type == TYPE_PLUGIN || _gameApp(hdr) != NULL)
+		return false;
+	const RiivModEntry *mod = _riivMod(hdr);
+	return mod == NULL || mod->mod.options.size() > 1;
+}
+
 void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 {
 	vector<string> custom_servers = stringToVector(m_cfg.getString("custom_servers", "servers"), '|');
