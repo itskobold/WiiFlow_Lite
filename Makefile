@@ -14,6 +14,12 @@ all:
 	@mv -u $(CURDIR_TMP)/resources/wiiflow_game_booter/booter.bin \
 		$(CURDIR_TMP)/out/bins/ext_booter.bin
 
+	@echo Make WiiFlow Loader
+	@mkdir -p $(CURDIR_TMP)/out/loader
+	@$(MAKE) --no-print-directory -C $(CURDIR_TMP)/resources/sd_loader \
+		-f $(CURDIR_TMP)/resources/sd_loader/Makefile
+	@mv $(CURDIR_TMP)/resources/sd_loader/boot.dol $(CURDIR_TMP)/out/loader/boot.dol
+
 	@echo Make WiiFlow Main
 	@$(MAKE) --no-print-directory -C $(CURDIR_TMP) -f $(CURDIR_TMP)/Makefile.main
 
@@ -25,6 +31,10 @@ clean:
 	@echo Cleanup WiiFlow Booter
 	@$(MAKE) --no-print-directory -C $(CURDIR_TMP)/resources/wiiflow_game_booter \
 			-f $(CURDIR_TMP)/resources/wiiflow_game_booter/Makefile clean
+
+	@echo Cleanup WiiFlow Loader
+	@$(MAKE) --no-print-directory -C $(CURDIR_TMP)/resources/sd_loader \
+		-f $(CURDIR_TMP)/resources/sd_loader/Makefile clean
 
 	@echo Cleanup WiiFlow Main
 	@$(MAKE) --no-print-directory -C $(CURDIR_TMP) -f $(CURDIR_TMP)/Makefile.main clean

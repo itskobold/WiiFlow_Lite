@@ -48,6 +48,7 @@ jobs:
           cp -r out/bins apps/wiiflow/bins
           cp -r out/imgs apps/wiiflow/imgs
           cp out/boot.dol apps/wiiflow/
+          cp out/loader/boot.dol apps/wiiflow_loader/
           mkdir -p wiiflow
           cp -r wii/wiiflow/Languages wiiflow/languages
           cp -r wii/wiiflow/themes_lite wiiflow/themes_lite

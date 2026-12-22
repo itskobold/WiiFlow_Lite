@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+	<name>WiiFlow Loader</name>
+	<coder>WiiFlow Lite</coder>
+	<version>1.0</version>
+	<release_date>20261222000000</release_date>
+	<short_description>Starts WiiFlow from the SD card</short_description>
+	<long_description>Install this in Priiloader instead of WiiFlow. It starts sd:/apps/wiiflow/boot.dol, so WiiFlow is updated by replacing that file, without installing it in Priiloader again.</long_description>
+	<ahb_access/>
+	<no_ios_reload/>
+</app>
