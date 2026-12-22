@@ -21,6 +21,7 @@
 #include <ogc/lwp_threads.h>
 #include <ogc/cache.h>
 #include "external_booter.hpp"
+#include "stream/StreamPlayer.hpp"
 #include "Config.h"
 #include "channel/nand.hpp"
 #include "devicemounter/DeviceHandler.hpp"
@@ -189,6 +190,7 @@ void ShutdownBeforeExit(void)
 	shutdownTrace("shutdown: inputs next\n");
 	Close_Inputs();
 	shutdownTrace("shutdown: inputs closed, network %d next\n", networkInit);
+	StreamPlayer.Shutdown();// uses the network
 	/* Deinit network */
 	if(networkInit == true)
 	{

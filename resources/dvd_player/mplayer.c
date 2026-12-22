@@ -4923,17 +4923,6 @@ if(mpctx->eof == PT_NEXT_SRC || mpctx->eof == PT_STOP /*|| mpctx->eof == PT_NEXT
 #endif
 load_next_file:
 
-#ifdef HW_RVL
-/* a stream has one entry, played again: another stream chosen, or reconnecting */
-if (stream_mode && mpctx->playtree_iter) {
-    if (!plat_stream_again())
-        exit_player_with_rc(EXIT_EOF, 0);
-    mpctx->eof = 0;
-    mpctx->play_tree_step = 1;
-    goto play_next_file;
-}
-#endif
-
 if(mpctx->eof == PT_NEXT_ENTRY || mpctx->eof == PT_PREV_ENTRY) {
     mpctx->eof = mpctx->eof == PT_NEXT_ENTRY ? 1 : -1;
     if(play_tree_iter_step(mpctx->playtree_iter,mpctx->play_tree_step,0) == PLAY_TREE_ITER_ENTRY) {

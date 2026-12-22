@@ -865,8 +865,12 @@ private:
 	void _welcome(void);
 	void _launchDiscTray(bool configHeld);
 	bool _streamsSet(void);
-	void _launchStream(void);
-	bool _streamHomeWanted(void);
+	void _startStreams(void);
+	void _prepareStream(void);
+	bool _playStream(void);
+	bool _waitForStream(void);
+	void _streamError(void);
+	static bool _streamNetwork(void *obj);
 	bool _ExitTo();
 	void _Shutdown();
 	void _about(bool help = false);

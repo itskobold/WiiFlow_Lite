@@ -2,11 +2,12 @@
 """Streams for WiiFlow's Stream button.
 
 Takes the live streams in channels.txt (YouTube links, through yt-dlp) and sends
-them to the Wii as MPEG-2, 640x480, without sound: what its DVD player can play.
+them to the Wii as MPEG-2 video, 640x480: what WiiFlow can decode.
 
     /             the list
     /stream/<n>   entry n, from 0 (past the end it starts over); ?wide=1 for a
                   Wii set to 16:9. Only entries of the list can be played.
+    /ready        WiiFlow is on: look the streams up, so that they start fast
 
 For the home network: other addresses are refused. See README.txt.
 """
@@ -39,6 +40,8 @@ FORMATS = "231/94/bv*[height<=480][vcodec^=avc1]/b[height<=480]/bv*[height<=480]
 slots = threading.BoundedSemaphore(MAX_STREAMS)
 addresses = {}              # link: (stream address, when it was looked up)
 addresses_lock = threading.Lock()
+ADDRESS_AGE = 3600          # seconds an address is used; YouTube's last for hours
+getting_ready = threading.Lock()
 
 
 def log(text):
@@ -65,7 +68,7 @@ def look_up(link, fresh):
     """The address of a live stream's video. Kept for an hour: it takes seconds."""
     with addresses_lock:
         known = addresses.get(link)
-    if known and not fresh and time.time() - known[1] < 3600:
+    if known and not fresh and time.time() - known[1] < ADDRESS_AGE:
         return known[0]
     result = subprocess.run(
         ["yt-dlp", "--no-warnings", "--no-playlist", "-f", FORMATS, "-g", "--", link],
@@ -78,6 +81,25 @@ def look_up(link, fresh):
     return lines[0]
 
 
+def get_ready(channels):
+    """Looks up what is unknown, or will soon be too old. In a thread of its own."""
+    if not getting_ready.acquire(blocking=False):
+        return
+    try:
+        for name, link in channels:
+            with addresses_lock:
+                known = addresses.get(link)
+            if link == "test" or known and time.time() - known[1] < ADDRESS_AGE - 600:
+                continue
+            try:
+                look_up(link, fresh=True)
+                log(f"{name}: ready")
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+                log(f"{name}: not ready: {e}")
+    finally:
+        getting_ready.release()
+
+
 def ffmpeg_command(source, wide, bitrate):
     if source == "test":
         inputs = ["-re", "-f", "lavfi", "-i", f"testsrc2=size=854x480:rate={FPS}"]
@@ -87,7 +109,8 @@ def ffmpeg_command(source, wide, bitrate):
     # screen, then to the 640x480 the Wii shows either way
     width = 854 if wide else 640
     filters = (f"fps={FPS},"
-               f"scale={width}:480:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+               f"scale={width}:480:force_original_aspect_ratio=decrease:force_divisible_by=2"
+               ":out_color_matrix=bt601:out_range=tv,"
                f"pad={width}:480:-1:-1:black,scale=640:480,setsar={'4/3' if wide else '1'},"
                "format=yuv420p")
     return (["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"] + inputs +
@@ -96,7 +119,7 @@ def ffmpeg_command(source, wide, bitrate):
              "-c:v", "mpeg2video", "-bf", "0", "-g", str(FPS // 2),
              "-b:v", f"{bitrate}k", "-maxrate", f"{bitrate * 5 // 4}k", "-bufsize", "1835k",
              "-aspect", "16:9" if wide else "4:3",
-             "-f", "vob", "-flush_packets", "1", "pipe:1"])
+             "-f", "mpeg2video", "-flush_packets", "1", "pipe:1"])
 
 
 class Source:
@@ -168,6 +191,11 @@ class Handler(BaseHTTPRequestHandler):
         stream = re.fullmatch(r"/stream/(\d{1,6})", url.path)
         if url.path == "/":
             self.send_list(channels)
+        elif url.path == "/ready":
+            threading.Thread(target=get_ready, args=(channels,), daemon=True).start()
+            self.send_response(200)
+            self.send_header("X-Stream-Count", str(len(channels)))
+            self.end_headers()
         elif stream and channels:
             index = int(stream.group(1)) % len(channels)
             wide = parse_qs(url.query).get("wide") == ["1"]

@@ -4,7 +4,7 @@ WiiFlow's DVD player
 Plays the DVD-Video in the drive. It is MPlayer CE
 (https://github.com/itskobold/mplayer-ce, commit 4dd12f19) cut down to that: the
 MPEG-1/2 video, AC-3, DTS, MPEG and LPCM audio, DVD menus (libdvdnav), CSS
-(libdvdcss) and subtitle parts, without the other formats and protocols, USB drive
+(libdvdcss) and subtitle parts, without the other formats, networking, USB drive
 browsing and background video. GNU GPL version 2 or later, see LICENSE.
 
 It is a program of its own, apps/wiiflow/bins/dvd_player.dol, because its code
@@ -31,16 +31,6 @@ Arguments: see osdep/plat_gekko.c. WiiFlow's settings for it (wiiflow_lite.ini):
 
 The keys of the discs played and the log (dvdplayer.log, with the time each step
 of the start took) are in <cache folder>/dvd.
-
-Streams: with stream=ADDRESS[:PORT] it plays the streams of the server in
-tools/stream_server instead of the disc (stream/stream_http.c), without their
-sound. WiiFlow's rain and music go on meanwhile (osdep/ambience.c). B returns to
-WiiFlow, HOME to its Home menu; left and right change the stream when there is
-more than one. Its log is <cache folder>/stream/stream.log.
-
-  [STREAM]
-  server=192.168.0.10  the computer the server runs on; the Home menu has its
-                       Stream button once this is set
 
 Building: "make dvd_player" in the top folder, which copies it to out/bins. It
 needs a current devkitPPC (built with r51-1, gcc 16.2.0) and libogc (3.2.1), and

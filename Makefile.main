@@ -29,6 +29,7 @@ SOURCES		:=	source \
 				source/gui \
 				source/hw \
 				source/homebrew \
+				source/libmpeg2 \
 				source/libwbfs \
 				source/list \
 				source/loader \
@@ -39,6 +40,7 @@ SOURCES		:=	source \
 				source/network \
 				source/plugin \
 				source/sicksaxis-wrapper \
+				source/stream \
 				source/unzip \
 				source/wiiuse \
 				source/wstringEx
@@ -58,7 +60,7 @@ ios			:=	249
 FALSE_POSITIVES := -Wno-array-bounds -Wno-stringop-overflow -Wno-stringop-overread
 CFLAGS		=	-g -ggdb -O2 -Wall -Wno-multichar -Wno-address-of-packed-member -Wextra $(FALSE_POSITIVES) $(MACHDEP) $(INCLUDE) -D_GNU_SOURCE -DHAVE_CONFIG_H
 CXXFLAGS	=	$(CFLAGS) -std=c++20
-LDFLAGS		=	-g -ggdb $(MACHDEP) -Wl,-Map,$(notdir $@).map,--section-start,.init=0x805E0000,-wrap,malloc,-wrap,free,-wrap,memalign,-wrap,calloc,-wrap,realloc,-wrap,malloc_usable_size,-wrap,wiiuse_register,-wrap,wiiuse_set_ir
+LDFLAGS		=	-g -ggdb $(MACHDEP) -Wl,-Map,$(notdir $@).map,--section-start,.init=0x805C0000,-wrap,malloc,-wrap,free,-wrap,memalign,-wrap,calloc,-wrap,realloc,-wrap,malloc_usable_size,-wrap,wiiuse_register,-wrap,wiiuse_set_ir
 
 ifeq ($(GITHUB_ACTIONS),true)
 SHA = $(GITHUB_SHA)

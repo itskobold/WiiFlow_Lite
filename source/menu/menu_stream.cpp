@@ -1,0 +1,161 @@
+/* The Stream button (Home menu): live streams from the computer that runs tools/stream_server,
+   set in wiiflow_lite.ini as [STREAM] server=. They play inside WiiFlow (stream/StreamPlayer.hpp),
+   with the music and the rain going on. */
+#include <network.h>
+#include <ogc/lwp_watchdog.h>
+
+#include "menu.hpp"
+#include "stream/StreamPlayer.hpp"
+
+#define STREAM_TRIES	3		// failed in a row: say why
+#define STREAM_WAIT_MS	25000	// the longest wait for the first picture
+
+extern s16 m_homeBtnStream;// menu_home.cpp
+
+static int streamEntry = 0;// the stream shown last
+static bool streamNetAvailable = false;// a connection is set up in the Wii's settings
+
+bool CMenu::_streamsSet(void)
+{
+	return !m_cfg.getString("STREAM", "server", "").empty();
+}
+
+/* In the stream player's own thread: brings the network up, and leaves it up for all of WiiFlow */
+bool CMenu::_streamNetwork(void *obj)
+{
+	CMenu *m = (CMenu *)obj;
+	if(networkInit)
+		return true;
+	if(!streamNetAvailable)
+		return false;
+	m->m_thrdNetwork = true;// _initNetwork waits for this one
+	s32 ret = net_init();
+	if(ret != 0)
+		gprintf("Stream: net_init %i\n", ret);
+	_networkComplete(ret, m);
+	return networkInit;
+}
+
+/* Stays connected from here on, so a stream can start at once */
+void CMenu::_startStreams(void)
+{
+	if(!_streamsSet() || isWiiVC)
+		return;
+	streamNetAvailable = networkInit || _isNetworkAvailable();
+	StreamPlayer.Start(m_cfg.getString("STREAM", "server", "").c_str(), m_vid.wide(), _streamNetwork, this);
+}
+
+/* The Home menu opens: get the first pictures now, before the button is pressed */
+void CMenu::_prepareStream(void)
+{
+	if(!_streamsSet())
+		return;
+	_startStreams();// again, if a change of IOS ended it
+	StreamPlayer.Open(streamEntry);
+}
+
+void CMenu::_streamError(void)
+{
+	StreamError error = StreamPlayer.Error();
+	StreamPlayer.Close();
+	_hideHome(true);
+	if(error == STREAM_NO_NETWORK)
+		_error(_t("stream2", L"The Wii can't connect to the network."));
+	else if(error == STREAM_NO_SERVER)
+		_error(_t("stream3", L"The stream server doesn't answer. Is it running on the computer?"));
+	else if(error == STREAM_BAD_VIDEO)
+		_error(_t("stream4", L"This video can't be shown."));
+	else
+		_error(_t("stream5", L"The stream didn't start. Try again later."));
+}
+
+/* Until the first pictures are there, with the Home menu still on screen. false: not to be played */
+bool CMenu::_waitForStream(void)
+{
+	if(!StreamPlayer.IsOpen() && !StreamPlayer.Open(streamEntry))
+	{
+		_streamError();
+		return false;
+	}
+	StreamPlayer.ClearFailures();
+	u64 start = gettime();
+	bool told = false;
+	while(!m_exit && !StreamPlayer.IsReady())
+	{
+		u32 waited = ticks_to_millisecs(gettime() - start);
+		if(!told && waited > 300)
+		{
+			told = true;
+			m_btnMgr.setText(m_homeBtnStream, _t("home17", L"Wait..."));
+		}
+		_mainLoopCommon();
+		if(BTN_B_PRESSED || BTN_HOME_PRESSED)
+			break;
+		if(StreamPlayer.Failures() >= STREAM_TRIES || waited > STREAM_WAIT_MS || StreamPlayer.Error() == STREAM_BAD_VIDEO)
+		{
+			_streamError();
+			break;
+		}
+	}
+	if(told)
+		m_btnMgr.setText(m_homeBtnStream, _t("home16", L"Stream"));
+	return !m_exit && StreamPlayer.IsReady();
+}
+
+/* Plays the stream over the whole screen. true: closed with B, false: back to the Home menu */
+bool CMenu::_playStream(void)
+{
+	if(!_waitForStream())
+	{
+		StreamPlayer.Close();
+		return false;
+	}
+	_hideHome(true);
+
+	const int hz = m_vid.vid_50hz() ? 50 : 60;
+	bool closed = false, failed = false;
+	u64 lastPicture = gettime();
+	while(!Sys_Exiting())// POWER and RESET: _mainLoopCommon sees to them, in the Home menu
+	{
+		m_vid.prepare();
+		m_vid.setup2DProjection(false, true);
+		ScanInput();// it draws the pointers, which the picture then covers
+		if(BTN_B_PRESSED)
+		{
+			_shortcutClick();
+			closed = true;
+			break;
+		}
+		if(BTN_HOME_PRESSED)
+		{
+			_shortcutClick();
+			break;
+		}
+		if(StreamPlayer.Count() > 1 && (BTN_LEFT_PRESSED || BTN_RIGHT_PRESSED))
+		{
+			int count = StreamPlayer.Count();
+			StreamPlayer.Open((StreamPlayer.Entry() + (BTN_LEFT_PRESSED ? count - 1 : 1)) % count);
+			lastPicture = gettime();
+		}
+		if(StreamPlayer.Draw(hz))
+			lastPicture = gettime();
+		else
+		{
+			DrawRectangle(0.f, 0.f, 640.f, 480.f, (GXColor) {0, 0, 0, 0xFF});
+			if(ticks_to_millisecs(gettime() - lastPicture) > STREAM_WAIT_MS)
+				failed = true;
+		}
+		m_vid.render();
+		MusicPlayer.Tick(m_gameSound.IsPlaying());
+		if(failed || !StreamPlayer.IsOpen() || StreamPlayer.Failures() >= STREAM_TRIES * 2)
+		{
+			failed = true;
+			break;
+		}
+	}
+	streamEntry = StreamPlayer.Entry();
+	if(failed)
+		_streamError();
+	StreamPlayer.Close();
+	return closed;
+}

@@ -1,0 +1,113 @@
+/****************************************************************************
+ * The Stream button's player: live streams from tools/stream_server (MPEG-2
+ * video over HTTP), decoded and drawn inside WiiFlow, so its music, rain and
+ * network connection go on.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ ****************************************************************************/
+#ifndef _STREAMPLAYER_HPP_
+#define _STREAMPLAYER_HPP_
+
+#include <gctypes.h>
+#include <ogc/lwp.h>
+
+enum StreamError
+{
+	STREAM_OK = 0,
+	STREAM_NO_NETWORK,	// the Wii's own connection
+	STREAM_NO_SERVER,	// nothing answers at the server's address
+	STREAM_NO_STREAM,	// the server answers, but has no stream
+	STREAM_BAD_VIDEO	// not what this can show
+};
+
+class StreamPlayer_
+{
+public:
+	/* Starts the thread that brings the network up and then keeps the server ready. netUp is called
+	   in that thread until it returns true. Does nothing when already started. */
+	void Start(const char *server, bool wide, bool (*netUp)(void *), void *netUpData);
+	/* Ends everything; before the network or IOS goes away. */
+	void Shutdown(void);
+
+	/* Connects and decodes the first pictures, ready to be shown. false: no memory */
+	bool Open(int entry);
+	void Close(void);
+	bool IsOpen(void) const { return open; }
+	bool IsReady(void) const { return open && written - shown >= START_FRAMES; }
+	u32 OpenFor(void) const;	// ms since Open
+
+	/* Once per frame drawn. false: nothing to show (yet) */
+	bool Draw(int hz);
+
+	int Entry(void) const { return entry; }
+	int Count(void) const { return count; }
+	/* tries in a row that failed, and why the last one did */
+	int Failures(void) const { return failures; }
+	StreamError Error(void) const { return error; }
+	void ClearFailures(void) { failures = 0; }
+
+private:
+	static const u32 WIDTH = 640;
+	static const u32 HEIGHT = 480;
+	static const u32 FPS = 30;
+	static const u32 RING_SIZE = 3 * 1024 * 1024;	// about 9 seconds
+	static const u32 RING_REFILL = 256 * 1024;		// after running dry
+	static const u32 FRAMES = 6;
+	static const u32 START_FRAMES = 3;
+	static const u32 FRAME_SIZE = WIDTH * HEIGHT * 3 / 2;
+
+	static void *NetThread(void *obj);
+	static void *DecodeThread(void *obj);
+	void NetLoop(void);
+	void DecodeLoop(void);
+	void Session(void);
+	void KeepReady(void);
+	int Connect(void);
+	int Request(int sock, const char *path);
+	int Receive(int sock, void *buf, int len, u32 timeout, const volatile bool &go);
+	void Failed(StreamError reason);
+	void PutFrame(u8 *const *planes);
+	void Release(void);
+	void DrawFrame(const u8 *frame);
+
+	char host[64];
+	u16 port;
+	bool wide;
+	bool (*netUp)(void *);
+	void *netUpData;
+
+	lwp_t netThread, decodeThread;
+	volatile bool running;		// the net thread is to go on
+	volatile bool netStarting;	// it is inside netUp
+	volatile bool open;			// a stream is wanted
+	volatile bool inSession;	// the net thread uses the buffers
+	bool decoding;				// the decode thread exists
+
+	volatile int entry, count;
+	volatile int failures;
+	volatile StreamError error;
+	u64 openTime;
+
+	/* the compressed stream: written by the net thread, read by the decode thread. The counters
+	   only grow (they wrap around together) */
+	u8 *ring;
+	volatile u32 ringIn, ringOut;
+
+	/* pictures as textures: written by the decode thread, shown by the main thread */
+	u8 *frames;
+	volatile u32 written, shown;
+
+	u64 lastDraw;
+	u32 ticks;
+	bool refilling;
+	u32 heldFrames, drawnFrames;
+	u64 statTime;
+	u32 statFrames;
+};
+
+extern StreamPlayer_ StreamPlayer;
+
+#endif

@@ -18,7 +18,11 @@
 #include "channel/nand.hpp"
 #include "loader/cios.h"
 #include "loader/nk.h"
+#include "stream/StreamPlayer.hpp"
 #include "wstringEx/wstringEx.hpp"
+
+/* opening the Home menu readies the stream, for this long */
+#define STREAM_PREPARED_MS	30000
 
 /* home menu */
 s16 m_homeLblTitle;
@@ -102,6 +106,7 @@ bool CMenu::_Home(void)
 		}
 	m_homeDepth++;
 	m_homeClose = false;
+	_prepareStream();
 	SetupInput();
 	_showHome();
 	/* start on Shutdown */
@@ -115,6 +120,8 @@ bool CMenu::_Home(void)
 	{
 		/* battery gets refreshed in here... */
 		_mainLoopCommon();
+		if(StreamPlayer.OpenFor() > STREAM_PREPARED_MS)// not wanted after all
+			StreamPlayer.Close();
 		if(m_homeClose)// Home pressed in a submenu
 			break;
 		/* and it always changes so... */
@@ -175,9 +182,9 @@ bool CMenu::_Home(void)
 				_homeTheme(m_btnMgr.selected(m_homeBtnThemeP) ? 1 : -1);
 			else if(m_btnMgr.selected(m_homeBtnStream))
 			{
-				_hideHome();
-				_launchStream();
-				_showHome();// only back here if it didn't start
+				if(_playStream())// closed with B: back to where the Home menu was opened
+					break;
+				_showHome();
 			}
 		}
 		else if(BTN_HOME_PRESSED)
@@ -200,6 +207,7 @@ bool CMenu::_Home(void)
 
 	m_homeDepth--;
 	m_homeClose = false;
+	StreamPlayer.Close();
 	_hideHome();
 	if(!m_exit && m_themeName != openTheme)
 	{

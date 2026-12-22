@@ -350,31 +350,7 @@ void Musicplayer::ReLoadCurrentFile()
 	Stop();
 	LoadFile(curFile, false);
 }
-
-/* Read by the stream player (resources/dvd_player/osdep/ambience.c), which plays mp3 only */
-bool Musicplayer::WriteState(const char *path, const char *rainPath)
-{
-	FILE *f = fopen(path, "wb");
-	if(f == NULL)
-		return false;
-	fprintf(f, "rain=%s\nrainvolume=%i\nmusicvolume=%i\n", RainLoaded ? rainPath : "", RainVolume, Volume);
-	u32 count = FileNames.size();
-	u32 current = count > 0 ? CurrentFileName - FileNames.begin() : 0;
-	for(u32 i = 0; i < count; ++i)
-	{
-		const string &song = FileNames[(current + i) % count];
-		if(song.size() < 4 || strcasecmp(song.c_str() + song.size() - 4, ".mp3") != 0)
-			continue;
-		if(i == 0)
-		{
-			SoundDecoder *decoder = SoundHandle.Decoder(MusicFile.GetVoice());
-			fprintf(f, "position=%i\n", MusicFile.IsPlaying() && decoder != NULL ? decoder->Tell() : CurrentPosition);
-		}
-		fprintf(f, "song=%s\n", song.c_str());
-	}
-	return fclose(f) == 0;
-}
-
+	
 /* For our GUI */
 wstringEx Musicplayer::GetFileName()
 {

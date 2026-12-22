@@ -61,8 +61,6 @@ public:
 	bool LoadFile(const char *name, bool display_change = true);
 	void LoadCurrentFile();
 	void ReLoadCurrentFile();
-	/* the rain and the songs, from where they are now, for the player that goes on with them */
-	bool WriteState(const char *path, const char *rainPath);
 protected:
 	bool PosFromPrevFile();
 	void CleanupMusic();

@@ -19,9 +19,9 @@ static const u32 MEM2_PRIORITY_SIZE = 0x1000;// 4k or 4096
 // calls to malloc, memalign, calloc, free are handled below by the wrappers which decide whether to use mem1 or mem2.
 u32 MALLOC_MEM2 = 0;
 
-// size = 6,405,888
+// size = 6,012,672
 u8 *MEM1_lo_start = (u8*)0x80004000;// 2,147,500,032
-u8 *MEM1_lo_end = (u8*)0x805dff00;// just below .init (0x805E0000, Makefile.main)
+u8 *MEM1_lo_end = (u8*)0x805bff00;// just below .init (0x805C0000, Makefile.main)
 u8 *MEM1_lo_list = (u8*)0x90080800;// list start = 2,416,445,440
 
 // size = 4,194,048

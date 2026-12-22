@@ -384,9 +384,9 @@ int CMenu::main(void)
 	}
 	/* and the welcome message, on the very first start */
 	_welcome();
+	_startStreams();
 
-	bool openHome = _streamHomeWanted();// back from a stream with HOME
-	if(!m_use_source || !m_source_on_start || openHome)
+	if(!m_use_source || !m_source_on_start)
 	{
 		m_source_on_start = false;
 		_getCustomBgTex();
@@ -413,7 +413,7 @@ int CMenu::main(void)
 		/* IMPORTANT check if a disc is inserted */
 		WDVD_GetCoverStatus(&disc_check);
 		/* Main Loop */
-		if(!m_source_on_start && !srcBtn && !openHome)// source button: open the menu now, like the other buttons do
+		if(!m_source_on_start && !srcBtn)// source button: open the menu now, like the other buttons do
 		{
 			m_guitarStrumSideways = true;// strumming moves through the games, as in Guitar Hero's song list
 			_mainLoopCommon(true);
@@ -456,11 +456,9 @@ int CMenu::main(void)
 				}
 			}
 		}
-		if(openHome || BTN_HOME_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_mainBtnHome)))
+		if(BTN_HOME_PRESSED || (BTN_A_PRESSED && m_btnMgr.selected(m_mainBtnHome)))
 		{
-			bool fromStream = openHome;
-			openHome = false;
-			if(BTN_HOME_PRESSED && !fromStream)
+			if(BTN_HOME_PRESSED)
 				_shortcutClick();
 			// open Home Menu
 			_keepCurrentItem();
