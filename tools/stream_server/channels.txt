@@ -1,4 +1,12 @@
-# WiiFlow's streams, one per line: name | link
+# WiiFlow's streams, one per line: title | link
 # With one line the Wii has no stream to change to; with more, left and right do.
 # "test" instead of a link is a moving test picture made on this computer.
-Earth from Space | https://www.youtube.com/watch?v=tj4knR4r1UU
+International Space Station | https://www.youtube.com/watch?v=tj4knR4r1UU
+Namibia | https://www.youtube.com/watch?v=ydYDqZQpim8
+Dublin | https://www.youtube.com/watch?v=3nyPER2kzqk
+Abbey Road | https://www.youtube.com/watch?v=zMCea32gpmg
+Giraffe Barn | https://www.youtube.com/watch?v=3P3238M9rtA
+Chicago | https://www.youtube.com/watch?v=W9ghgZD6Ugw
+Washington Monument | https://www.youtube.com/watch?v=mG2gAWY_Guw
+Cayman Islands | https://www.youtube.com/watch?v=YeEMPcYCbgQ
+Tamariu | https://www.youtube.com/watch?v=wiVzU1mcCTA

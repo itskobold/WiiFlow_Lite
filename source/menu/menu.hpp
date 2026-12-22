@@ -869,6 +869,9 @@ private:
 	void _prepareStream(void);
 	bool _playStream(void);
 	bool _waitForStream(void);
+	void _initStreamMenu(void);
+	void _hideStreamTitle(bool instant);
+	void _showStreamTitle(int entry);
 	void _streamError(void);
 	static bool _streamNetwork(void *obj);
 	bool _ExitTo();

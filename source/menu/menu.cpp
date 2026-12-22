@@ -13,6 +13,7 @@
 #include "types.h"
 #include "fonts.h"
 #include "banner/BannerWindow.hpp"
+#include "stream/StreamPlayer.hpp"
 #include "devicemounter/sdhc.h"
 #include "channel/nand.hpp"
 #include "channel/nand_save.hpp"
@@ -1348,6 +1349,7 @@ void CMenu::_buildMenus(void)
 	_initCoverBanner();
 	_initWBFSMenu();
 	_initHomeAndExitToMenu();
+	_initStreamMenu();
 	_initAboutMenu();
 	_initExplorer();
 	_initWad();
@@ -1776,6 +1778,7 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 {
 	MEM2_reportBadFrees();
 	reportSDErrors();
+	StreamPlayer.FlushLog();
 	if(m_thrdWorking)
 	{
 		musicPaused = true;

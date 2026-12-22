@@ -12,7 +12,9 @@
 #define _STREAMPLAYER_HPP_
 
 #include <gctypes.h>
+#include <stddef.h>
 #include <ogc/lwp.h>
+#include <ogc/mutex.h>
 
 enum StreamError
 {
@@ -44,10 +46,16 @@ public:
 
 	int Entry(void) const { return entry; }
 	int Count(void) const { return count; }
+	/* a stream's title, from the server; empty while not known */
+	const char *Name(int which) const { return which >= 0 && which < MAX_NAMES ? names[which] : ""; }
 	/* tries in a row that failed, and why the last one did */
 	int Failures(void) const { return failures; }
 	StreamError Error(void) const { return error; }
 	void ClearFailures(void) { failures = 0; }
+
+	/* The threads' messages go to WiiFlow's log here, in the main thread: gprintf isn't made for
+	   several threads at once */
+	void FlushLog(void);
 
 private:
 	static const u32 WIDTH = 640;
@@ -55,6 +63,8 @@ private:
 	static const u32 FPS = 30;
 	static const u32 RING_SIZE = 3 * 1024 * 1024;	// about 9 seconds
 	static const u32 RING_REFILL = 256 * 1024;		// after running dry
+	static const int MAX_NAMES = 32;
+	static const u32 NAME_SIZE = 64;
 	static const u32 FRAMES = 6;
 	static const u32 START_FRAMES = 3;
 	static const u32 FRAME_SIZE = WIDTH * HEIGHT * 3 / 2;
@@ -71,6 +81,8 @@ private:
 	void Failed(StreamError reason);
 	void PutFrame(u8 *const *planes);
 	void Release(void);
+	void SetName(int which, const char *name, size_t len);
+	void Log(const char *format, ...) __attribute__((format(printf, 2, 3)));
 	void DrawFrame(const u8 *frame);
 
 	char host[64];
@@ -89,6 +101,12 @@ private:
 	volatile int entry, count;
 	volatile int failures;
 	volatile StreamError error;
+	char names[MAX_NAMES][NAME_SIZE];
+
+	mutex_t logMutex;
+	bool logReady;
+	char logText[1024];
+	volatile u32 logLength;
 	u64 openTime;
 
 	/* the compressed stream: written by the net thread, read by the decode thread. The counters

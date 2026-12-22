@@ -7,7 +7,8 @@ them to the Wii as MPEG-2 video, 640x480: what WiiFlow can decode.
     /             the list
     /stream/<n>   entry n, from 0 (past the end it starts over); ?wide=1 for a
                   Wii set to 16:9. Only entries of the list can be played.
-    /ready        WiiFlow is on: look the streams up, so that they start fast
+    /ready        WiiFlow is on: look the streams up, so that they start fast;
+                  answers with their titles, one per line
 
 For the home network: other addresses are refused. See README.txt.
 """
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -83,19 +85,23 @@ def look_up(link, fresh):
 
 def get_ready(channels):
     """Looks up what is unknown, or will soon be too old. In a thread of its own."""
+    def prepare(channel):
+        name, link = channel
+        with addresses_lock:
+            known = addresses.get(link)
+        if link == "test" or known and time.time() - known[1] < ADDRESS_AGE - 600:
+            return
+        try:
+            look_up(link, fresh=True)
+            log(f"{name}: ready")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            log(f"{name}: not ready: {e}")
+
     if not getting_ready.acquire(blocking=False):
         return
     try:
-        for name, link in channels:
-            with addresses_lock:
-                known = addresses.get(link)
-            if link == "test" or known and time.time() - known[1] < ADDRESS_AGE - 600:
-                continue
-            try:
-                look_up(link, fresh=True)
-                log(f"{name}: ready")
-            except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-                log(f"{name}: not ready: {e}")
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(prepare, channels))
     finally:
         getting_ready.release()
 
@@ -196,6 +202,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("X-Stream-Count", str(len(channels)))
             self.end_headers()
+            self.wfile.write("".join(f"{name}\n" for name, link in channels).encode())
         elif stream and channels:
             index = int(stream.group(1)) % len(channels)
             wide = parse_qs(url.query).get("wide") == ["1"]
@@ -233,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "video/mpeg")
             self.send_header("X-Stream-Count", str(len(channels)))
             self.send_header("X-Stream-Index", str(index))
-            self.send_header("X-Stream-Name", name.encode("ascii", "replace").decode())
+            self.send_header("X-Stream-Name", name.encode().decode("latin-1"))
             self.end_headers()
             while data:
                 self.wfile.write(data)

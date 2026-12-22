@@ -9,6 +9,11 @@
 
 #define STREAM_TRIES	3		// failed in a row: say why
 #define STREAM_WAIT_MS	25000	// the longest wait for the first picture
+#define STREAM_TITLE_MS	3500	// the title stays this long over the picture, then fades out
+#define STREAM_CHOOSE_MS	400	// after LEFT or RIGHT: the title is there at once, the stream follows
+
+static s16 streamLblTitle = -1;
+static s16 streamLblShadow = -1;
 
 extern s16 m_homeBtnStream;// menu_home.cpp
 
@@ -30,8 +35,6 @@ bool CMenu::_streamNetwork(void *obj)
 		return false;
 	m->m_thrdNetwork = true;// _initNetwork waits for this one
 	s32 ret = net_init();
-	if(ret != 0)
-		gprintf("Stream: net_init %i\n", ret);
 	_networkComplete(ret, m);
 	return networkInit;
 }
@@ -102,6 +105,32 @@ bool CMenu::_waitForStream(void)
 	return !m_exit && StreamPlayer.IsReady();
 }
 
+/* the title, over a dark copy of itself: it has to be readable on any picture */
+void CMenu::_initStreamMenu(void)
+{
+	const s16 style = FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE;
+	streamLblShadow = m_btnMgr.addLabel(theme.titleFont, L"", 2, 22, 640, 60, CColor(0, 0, 0, 0xFF), style);
+	streamLblTitle = m_btnMgr.addLabel(theme.titleFont, L"", 0, 20, 640, 60, CColor(0xFF, 0xFF, 0xFF, 0xFF), style);
+	_hideStreamTitle(true);
+}
+
+void CMenu::_hideStreamTitle(bool instant)
+{
+	/* it fades where it is */
+	m_btnMgr.hide(streamLblShadow, 0, 0, 1.f, 1.f, instant);
+	m_btnMgr.hide(streamLblTitle, 0, 0, 1.f, 1.f, instant);
+}
+
+void CMenu::_showStreamTitle(int entry)
+{
+	wstringEx title;
+	title.fromUTF8(StreamPlayer.Name(entry));
+	m_btnMgr.setText(streamLblShadow, title);
+	m_btnMgr.setText(streamLblTitle, title);
+	m_btnMgr.show(streamLblShadow);
+	m_btnMgr.show(streamLblTitle);
+}
+
 /* Plays the stream over the whole screen. true: closed with B, false: back to the Home menu */
 bool CMenu::_playStream(void)
 {
@@ -111,10 +140,16 @@ bool CMenu::_playStream(void)
 		return false;
 	}
 	_hideHome(true);
+	m_btnMgr.hide(m_mainLblCurMusic, true);// a song's title has the same place
 
 	const int hz = m_vid.vid_50hz() ? 50 : 60;
 	bool closed = false, failed = false;
 	u64 lastPicture = gettime();
+	int chosen = StreamPlayer.Entry();
+	u64 chosenTime = 0;// 0: the chosen stream is the open one
+	u64 titleTime = 0;// since when the title is over the picture
+	bool titleShown = true;
+	_showStreamTitle(chosen);
 	while(!Sys_Exiting())// POWER and RESET: _mainLoopCommon sees to them, in the Home menu
 	{
 		m_vid.prepare();
@@ -134,17 +169,44 @@ bool CMenu::_playStream(void)
 		if(StreamPlayer.Count() > 1 && (BTN_LEFT_PRESSED || BTN_RIGHT_PRESSED))
 		{
 			int count = StreamPlayer.Count();
-			StreamPlayer.Open((StreamPlayer.Entry() + (BTN_LEFT_PRESSED ? count - 1 : 1)) % count);
-			lastPicture = gettime();
+			chosen = (chosen + (BTN_LEFT_PRESSED ? count - 1 : 1)) % count;
+			chosenTime = gettime();
+			titleTime = 0;
+			titleShown = true;
+			_showStreamTitle(chosen);
+		}
+		if(chosenTime != 0 && ticks_to_millisecs(gettime() - chosenTime) > STREAM_CHOOSE_MS)
+		{
+			chosenTime = 0;
+			if(chosen != StreamPlayer.Entry())
+			{
+				StreamPlayer.Open(chosen);
+				lastPicture = gettime();
+			}
 		}
 		if(StreamPlayer.Draw(hz))
+		{
 			lastPicture = gettime();
+			if(titleTime == 0 && chosenTime == 0)
+			{
+				titleTime = lastPicture;
+				_showStreamTitle(StreamPlayer.Entry());// known by now, if it wasn't
+			}
+		}
 		else
 		{
 			DrawRectangle(0.f, 0.f, 640.f, 480.f, (GXColor) {0, 0, 0, 0xFF});
 			if(ticks_to_millisecs(gettime() - lastPicture) > STREAM_WAIT_MS)
 				failed = true;
 		}
+		if(titleShown && titleTime != 0 && ticks_to_millisecs(gettime() - titleTime) > STREAM_TITLE_MS)
+		{
+			titleShown = false;
+			_hideStreamTitle(false);
+		}
+		m_vid.setup2DProjection();
+		m_btnMgr.tick();
+		m_btnMgr.draw();
 		m_vid.render();
 		MusicPlayer.Tick(m_gameSound.IsPlaying());
 		if(failed || !StreamPlayer.IsOpen() || StreamPlayer.Failures() >= STREAM_TRIES * 2)
@@ -153,6 +215,7 @@ bool CMenu::_playStream(void)
 			break;
 		}
 	}
+	_hideStreamTitle(true);
 	streamEntry = StreamPlayer.Entry();
 	if(failed)
 		_streamError();

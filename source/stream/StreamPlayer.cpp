@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 #include <unistd.h>
 #include <errno.h>
 #include <network.h>
@@ -29,6 +30,10 @@ void mpeg2_malloc_hooks(void *alloc_func(unsigned, mpeg2_alloc_t), int free_func
 #define CONNECT_TIMEOUT		4000	// ms
 #define HEADER_TIMEOUT		45000	// the server has to find and start the stream
 #define DATA_TIMEOUT		15000
+/* At first the server has seconds of video to send at once: a pause means the connection is stuck
+   (seen on the Wii's first one after its start), and a new one is faster than waiting */
+#define START_TIMEOUT		3000
+#define START_SIZE			(64 * 1024)
 #define READY_INTERVAL		60000	// between two reminders to the server
 #define RETRY_DELAY			1000
 #define READ_CHUNK			(16 * 1024)
@@ -75,6 +80,8 @@ void StreamPlayer_::Start(const char *server, bool wideScreen, bool (*up)(void *
 	netUpData = upData;
 	if(count < 1)
 		count = 1;
+	if(!logReady)
+		logReady = LWP_MutexInit(&logMutex, false) == 0;
 	netStarting = false;
 	inSession = false;
 	running = true;
@@ -87,6 +94,7 @@ void StreamPlayer_::Shutdown(void)
 	Close();
 	if(!running)
 		return;
+	FlushLog();
 	running = false;
 	while(netStarting)
 	{
@@ -140,6 +148,7 @@ void StreamPlayer_::Close(void)
 	decoding = false;
 	while(inSession)
 		usleep(1000);
+	FlushLog();
 	gprintf("Stream: closed after %u ms, %u pictures shown, %u times held\n", msSince(openTime), drawnFrames, heldFrames);
 	Release();
 }
@@ -156,8 +165,37 @@ u32 StreamPlayer_::OpenFor(void) const
 	return open ? msSince(openTime) : 0;
 }
 
+void StreamPlayer_::Log(const char *format, ...)
+{
+	if(!logReady)
+		return;
+	va_list args;
+	va_start(args, format);
+	LWP_MutexLock(logMutex);
+	u32 room = sizeof(logText) - logLength;
+	int len = vsnprintf(logText + logLength, room, format, args);
+	if(len > 0)// too long: cut off
+		logLength = logLength + ((u32)len < room ? (u32)len : room - 1);
+	LWP_MutexUnlock(logMutex);
+	va_end(args);
+}
+
+void StreamPlayer_::FlushLog(void)
+{
+	static char text[sizeof(logText)];
+	if(logLength == 0)
+		return;
+	LWP_MutexLock(logMutex);
+	memcpy(text, logText, logLength);
+	text[logLength] = '\0';
+	logLength = 0;
+	LWP_MutexUnlock(logMutex);
+	gprintf("%s", text);
+}
+
 bool StreamPlayer_::Draw(int hz)
 {
+	FlushLog();
 	if(!open || written == shown)
 		return false;
 	u64 now = gettime();
@@ -216,7 +254,7 @@ void StreamPlayer_::Failed(StreamError reason)
 {
 	error = reason;
 	failures = failures + 1;
-	gprintf("Stream: try %i failed (reason %i)\n", failures, reason);
+	Log("Stream: try %i failed (reason %i)\n", failures, reason);
 }
 
 void StreamPlayer_::NetLoop(void)
@@ -235,7 +273,7 @@ void StreamPlayer_::NetLoop(void)
 			netStarting = false;
 			if(!running)
 				break;
-			gprintf("Stream: network %s after %u ms\n", up ? "up" : "not up", msSince(start));
+			Log("Stream: network %s after %u ms\n", up ? "up" : "not up", msSince(start));
 			if(!up)
 			{
 				Failed(STREAM_NO_NETWORK);
@@ -272,8 +310,37 @@ void StreamPlayer_::KeepReady(void)
 	int sock = Connect();
 	if(sock < 0)
 		return;
-	Request(sock, "/ready");
+	/* the answer: a title per line, in the order of the entries */
+	static char text[MAX_NAMES * NAME_SIZE];
+	int got = 0, ret = 0;
+	if(Request(sock, "/ready") == 0)
+		while(got < (int)sizeof(text) - 1 && (ret = Receive(sock, text + got, sizeof(text) - 1 - got, CONNECT_TIMEOUT, running)) > 0)
+			got += ret;
 	net_close(sock);
+	if(ret < 0)
+		return;
+	text[got] = '\0';
+	int which = 0;
+	for(const char *line = text; *line != '\0' && which < MAX_NAMES; which++)
+	{
+		size_t len = strcspn(line, "\n");
+		SetName(which, line, len);
+		line += len;
+		if(*line == '\n')
+			line++;
+	}
+}
+
+void StreamPlayer_::SetName(int which, const char *name, size_t len)
+{
+	if(which < 0 || which >= MAX_NAMES)
+		return;
+	if(len >= NAME_SIZE)
+		for(len = NAME_SIZE - 1; len > 0 && (name[len] & 0xC0) == 0x80; len--);// whole UTF-8 letters
+	if(strncmp(names[which], name, len) == 0 && names[which][len] == '\0')
+		return;// the main thread may be reading it
+	names[which][len] = '\0';
+	memcpy(names[which], name, len);
 }
 
 int StreamPlayer_::Connect(void)
@@ -294,7 +361,7 @@ int StreamPlayer_::Connect(void)
 	s32 sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
 	if(sock < 0)
 	{
-		gprintf("Stream: no socket (%i)\n", sock);
+		Log("Stream: no socket (%i)\n", sock);
 		return -1;
 	}
 	net_fcntl(sock, IOS_F_SETFL, IOS_NONBLOCK);
@@ -306,7 +373,7 @@ int StreamPlayer_::Connect(void)
 			return sock;
 		if(ret != -EINPROGRESS && ret != -EALREADY)
 		{
-			gprintf("Stream: connect %i\n", ret);
+			Log("Stream: connect %i\n", ret);
 			break;
 		}
 		usleep(5 * 1000);
@@ -363,13 +430,18 @@ int StreamPlayer_::Request(int sock, const char *path)
 	if(strncmp(buf, "HTTP/1.", 7) != 0 || atoi(buf + 9) != 200)
 	{
 		buf[strcspn(buf, "\r\n")] = '\0';
-		gprintf("Stream: the server answered: %s\n", buf);
+		Log("Stream: the server answered: %s\n", buf);
 		return -1;
 	}
 	if(headerValue(buf, "X-Stream-Count: ", value) && value > 0)
 		count = value;
 	if(stream && headerValue(buf, "X-Stream-Index: ", value))
+	{
 		entry = value;
+		const char *name = strstr(buf, "X-Stream-Name: ");
+		if(name != NULL)
+			SetName(value, name + 15, strcspn(name + 15, "\r\n"));
+	}
 	return 0;
 }
 
@@ -393,7 +465,7 @@ void StreamPlayer_::Session(void)
 			Failed(STREAM_NO_STREAM);
 		return;
 	}
-	gprintf("Stream: entry %i of %i connected after %u ms\n", entry + 1, count, msSince(start));
+	Log("Stream: entry %i of %i connected after %u ms\n", entry + 1, count, msSince(start));
 	u32 received = 0;
 	while(running && open)
 	{
@@ -405,12 +477,12 @@ void StreamPlayer_::Session(void)
 		}
 		u32 pos = ringIn % RING_SIZE;
 		u32 len = RING_SIZE - pos < READ_CHUNK ? RING_SIZE - pos : READ_CHUNK;
-		int ret = Receive(sock, ring + pos, len, DATA_TIMEOUT, open);
+		int ret = Receive(sock, ring + pos, len, received < START_SIZE ? START_TIMEOUT : DATA_TIMEOUT, open);
 		if(ret <= 0)
 		{
 			if(open && running)
 			{
-				gprintf("Stream: broke off after %u bytes (%i)\n", received, ret);
+				Log("Stream: broke off after %u bytes (%i)\n", received, ret);
 				Failed(STREAM_NO_STREAM);
 			}
 			break;
@@ -471,7 +543,7 @@ void StreamPlayer_::DecodeLoop(void)
 					&& info->sequence->chroma_width == WIDTH / 2 && info->sequence->chroma_height == HEIGHT / 2;
 				if(!usable)
 				{
-					gprintf("Stream: %ux%u video isn't supported\n", info->sequence->width, info->sequence->height);
+					Log("Stream: %ux%u video isn't supported\n", info->sequence->width, info->sequence->height);
 					Failed(STREAM_BAD_VIDEO);
 				}
 				break;
@@ -520,4 +592,6 @@ void StreamPlayer_::PutFrame(u8 *const *planes)
 	tile(planes[2], frame + WIDTH * HEIGHT * 5 / 4, WIDTH / 2, HEIGHT / 2);
 	DCFlushRange(frame, FRAME_SIZE);
 	written = written + 1;
+	if(written == START_FRAMES)
+		Log("Stream: ready %u ms after opening\n", msSince(openTime));
 }
