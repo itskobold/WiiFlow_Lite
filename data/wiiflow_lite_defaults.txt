@@ -12,6 +12,7 @@ last_cf_mode=2
 partition=1
 real_nand_config=no
 real_nand_miis=no
+emunand_miis_only=no
 show_full_banner=no
 sort=0
 

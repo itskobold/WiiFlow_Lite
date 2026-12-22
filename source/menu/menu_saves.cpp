@@ -15,6 +15,8 @@
      GameCube/Hacks/<ID6>_B.raw  Slot A and Slot B
      GameCube/Cards/<name>.raw the Slot B card library, chosen per game in its settings (in place
                                of the game's own Slot B card)
+     Miis/                     the console's own Miis, before the emuNAND's replaced them
+                               (only with [CHANNELS] emunand_miis_only=yes)
      Channels/<ID4> <title>/   each WiiWare/VC channel's save (its emuNAND data folder)
      <emulator>/saves ...      the emulators' save folders, written there by the emulators
    Nothing that saves there starts without the drive.
@@ -46,6 +48,7 @@
 #include "fileOps/fileOps.h"
 #include "loader/sys.h"
 #include "loader/utils.h"
+#include "channel/nand.hpp"
 
 #define SAVE_OWNER_GAME		"game"
 #define SAVE_MARKER_FILE	"real_nand.txt"
@@ -729,6 +732,122 @@ void CMenu::_savesToUsb(void)
 			left.push_back(line);
 	}
 	writePending(file, left);
+}
+
+/* --- the emuNAND's Miis for everything ([CHANNELS] emunand_miis_only) --- */
+
+/* the console's Miis: every title reads this file, on the emuNAND only under full emulation */
+#define MII_DB_SIZE		779968
+#define MII_DB_CRC_POS	0x1F1DE	// CRC-16 (XMODEM) of all before it
+
+static bool miiDbValid(const u8 *db, u32 size)
+{
+	if(db == NULL || size != MII_DB_SIZE || memcmp(db, "RNOD", 4) != 0)
+		return false;
+	u16 crc = 0;
+	for(u32 i = 0; i < MII_DB_CRC_POS; ++i)
+	{
+		crc ^= db[i] << 8;
+		for(int b = 0; b < 8; ++b)
+			crc = (crc & 0x8000) ? (crc << 1) ^ 0x1021 : crc << 1;
+	}
+	return crc == ((db[MII_DB_CRC_POS] << 8) | db[MII_DB_CRC_POS + 1]);
+}
+
+/* Writes db over the NAND's Mii file: only the blocks that differ from old (NULL: the file is
+   made new). The file is written in place, so it keeps its owner and permissions. */
+static bool writeMiiDb(const u8 *db, const u8 *old)
+{
+	u8 *buffer = (u8 *)memalign(32, SAVE_BLOCK);
+	if(buffer == NULL)
+		return false;
+	if(old == NULL)
+	{
+		/* these fail if they're there already */
+		ISFS_CreateDir("/shared2/menu", 0, 3, 3, 3);
+		ISFS_CreateDir("/shared2/menu/FaceLib", 0, 3, 3, 3);
+		ISFS_CreateFile(MIIPATH, 0, 3, 3, 3);
+	}
+	s32 fd = ISFS_Open(MIIPATH, ISFS_OPEN_RW);
+	bool ok = fd >= 0;
+	for(u32 pos = 0; ok && pos < MII_DB_SIZE; pos += SAVE_BLOCK)
+	{
+		u32 n = MII_DB_SIZE - pos < SAVE_BLOCK ? MII_DB_SIZE - pos : SAVE_BLOCK;
+		if(old != NULL && memcmp(db + pos, old + pos, n) == 0)
+			continue;
+		memcpy(buffer, db + pos, n);
+		ok = ISFS_Seek(fd, pos, SEEK_SET) == (s32)pos && ISFS_Write(fd, buffer, n) == (s32)n;
+	}
+	if(fd >= 0 && ISFS_Close(fd) < 0)
+		ok = false;
+	free(buffer);
+	return ok;
+}
+
+/* Makes the NAND's Miis those of the emuNAND file. What the NAND had is kept in backupDir first:
+   real_nand_first.dat (the first time) and real_nand_last.dat (the last one replaced). Nothing is
+   written if they're the same, or if the emuNAND's file is missing or damaged. */
+static void emuMiisToNand(const string &emuFile, const string &backupDir)
+{
+	u32 emuSize = 0, realSize = 0, backSize = 0;
+	u8 *emu = fsop_ReadFile(emuFile.c_str(), &emuSize);
+	if(!miiDbValid(emu, emuSize))
+	{
+		gprintf("Miis: %s is %s: the NAND's are left alone\n", emuFile.c_str(), emu == NULL ? "missing" : "damaged");
+		free(emu);
+		return;
+	}
+	s32 fd = ISFS_Open(MIIPATH, ISFS_OPEN_READ);
+	if(fd >= 0)
+		ISFS_Close(fd);
+	u8 *real = fd >= 0 ? nandReadFile(MIIPATH, realSize) : NULL;
+	/* a file that can't be read, or isn't the size it always is, isn't touched */
+	if(fd >= 0 ? (real == NULL || realSize != MII_DB_SIZE) : fd != -106)
+		gprintf("Miis: the NAND's can't be read (%d, %u bytes): left alone\n", fd, realSize);
+	else if(real != NULL && memcmp(real, emu, MII_DB_SIZE) == 0)
+		gprintf("Miis: the NAND has the emuNAND's\n");
+	else
+	{
+		bool kept = true;
+		if(real != NULL)
+		{
+			string first = backupDir + "/real_nand_first.dat";
+			kept = fsop_MakeFolder(backupDir.c_str())
+				&& (fsop_FileExist(first.c_str()) || fsop_WriteFile(first.c_str(), real, realSize))
+				&& fsop_WriteFile((backupDir + "/real_nand_last.dat").c_str(), real, realSize);
+		}
+		if(!kept)
+			gprintf("Miis: the NAND's can't be backed up to %s: left alone\n", backupDir.c_str());
+		else
+		{
+			bool ok = false;
+			for(int t = 0; t < 2 && !ok; ++t)
+			{
+				/* the second time, every block */
+				bool wrote = t == 0 ? writeMiiDb(emu, real) : writeMiiDb(emu, NULL);
+				u8 *back = nandReadFile(MIIPATH, backSize);
+				ok = wrote && back != NULL && backSize == MII_DB_SIZE && memcmp(back, emu, MII_DB_SIZE) == 0;
+				free(back);
+			}
+			gprintf("Miis: the emuNAND's put on the NAND: %s\n", ok ? "yes" : "FAILED");
+		}
+	}
+	free(real);
+	free(emu);
+}
+
+/* at start, which is after anything that could have changed them on the emuNAND */
+void CMenu::_miisToNand(void)
+{
+	if(!m_cfg.getBool(CHANNEL_DOMAIN, "emunand_miis_only", false) || NandHandle.EmulationEnabled())
+		return;
+	string root = _channelsNandRoot();
+	if(root.empty())
+	{
+		gprintf("Miis: the emuNAND's drive isn't there: the NAND's are left alone\n");
+		return;
+	}
+	emuMiisToNand(root + MIIPATH, _usbSavesOn() ? usbRoot() + "/Miis" : m_settingsDir + "/miis");
 }
 
 static void addPending(const string &file, const string &line)

@@ -1448,7 +1448,8 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	if(NANDemuView)
 	{
 		/* copy real NAND sysconf, settings.txt, & RFL_DB.dat if you want to, they are replaced if they already exist */
-		NandHandle.PreNandCfg(m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_miis", false), 
+		NandHandle.PreNandCfg(m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_miis", false)
+									&& !m_cfg.getBool(CHANNEL_DOMAIN, "emunand_miis_only", false),// the other way: _miisToNand
 								m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_config", false));
 		//m_cfg.setBool(CHANNEL_DOMAIN, "real_nand_miis", false); 
 		//m_cfg.setBool(CHANNEL_DOMAIN, "real_nand_config", false);

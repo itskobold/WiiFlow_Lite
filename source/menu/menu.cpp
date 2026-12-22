@@ -369,6 +369,7 @@ bool CMenu::init(bool usb_mounted)
 		/* the saves drive (USB), and the saves played last time back to it (menu_saves.cpp) */
 		_mountUsbSaves();
 		_savesToUsb();
+		_miisToNand();
 	}
 	
 	/* misc. setup */

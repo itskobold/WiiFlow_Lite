@@ -1097,6 +1097,7 @@ private:
 	/* separate saves for games with game apps, kept on the saves emuNAND (menu_saves.cpp) */
 	string _saveTitleDir(const char *id4, const wchar_t *title);
 	void _savesToUsb(void);
+	void _miisToNand(void);
 	bool _prepareSave(const dir_discHdr *hdr);
 	string _savesNandRoot(void);
 	string _channelsNandRoot(void);
