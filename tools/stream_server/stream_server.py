@@ -14,11 +14,13 @@ For the home network: other addresses are refused. See README.txt.
 """
 
 import argparse
+import collections
 import ipaddress
 import os
 import re
 import select
 import shutil
+import signal
 import socketserver
 import subprocess
 import sys
@@ -35,6 +37,10 @@ FIRST_DATA_TIMEOUT = 30     # seconds until ffmpeg's first output
 DATA_TIMEOUT = 20           # without any output: start it again
 RESTARTS = 5                # in a row, each without a minute of playing
 MAX_STREAMS = 2             # at once: the Wii's old one may still be closing
+STORE = 3 * 1024 * 1024     # bytes kept of each stream: about 9 seconds, as much as the Wii keeps
+NEIGHBOURS_AFTER = 1.5      # seconds a stream plays before those next to it are started too
+IDLE_AFTER = 15             # seconds without a Wii until everything stops
+SEQUENCE = b"\x00\x00\x01\xb3"  # a full picture follows: where a player can begin
 
 # Video only where there is one (231), as the sound isn't used
 FORMATS = "231/94/bv*[height<=480][vcodec^=avc1]/b[height<=480]/bv*[height<=480]"
@@ -131,8 +137,9 @@ def ffmpeg_command(source, wide, bitrate):
 class Source:
     """ffmpeg at work on one entry, started again when the stream drops."""
 
-    def __init__(self, link, wide, bitrate, client):
-        self.link, self.wide, self.bitrate, self.client = link, wide, bitrate, client
+    def __init__(self, link, wide, bitrate):
+        self.link, self.wide, self.bitrate = link, wide, bitrate
+        self.wanted = True      # turned off by another thread
         self.process = None
         self.failures = 0
         self.started = 0
@@ -143,6 +150,8 @@ class Source:
             source = look_up(source, fresh=self.failures > 0)
         self.process = subprocess.Popen(ffmpeg_command(source, self.wide, self.bitrate),
                                         stdout=subprocess.PIPE, bufsize=0)
+        if not self.wanted:             # turned off meanwhile: nobody else saw this process
+            self.process.kill()
         self.started = time.time()
         if shutil.which("caffeinate"):  # the Mac stays awake as long as this plays
             subprocess.Popen(["caffeinate", "-i", "-w", str(self.process.pid)])
@@ -156,7 +165,7 @@ class Source:
 
     def read(self):
         """The next piece of the stream, or None when it can't be had any more."""
-        while self.failures < RESTARTS:
+        while self.wanted and self.failures < RESTARTS:
             try:
                 if not self.process:
                     self.start()
@@ -164,10 +173,7 @@ class Source:
                 else:
                     timeout = DATA_TIMEOUT
                 out = self.process.stdout
-                ready = select.select([out, self.client], [], [], timeout)[0]
-                if self.client in ready:    # it has nothing more to say: it is gone
-                    return None
-                if ready:
+                if select.select([out], [], [], timeout)[0]:
                     data = os.read(out.fileno(), CHUNK)
                     if data:
                         return data
@@ -176,6 +182,8 @@ class Source:
                     reason = "no data"
             except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
                 reason = str(e)
+            if not self.wanted:
+                break
             if self.started and time.time() - self.started > 60:
                 self.failures = 0
             self.failures += 1
@@ -183,6 +191,154 @@ class Source:
             self.stop()
             time.sleep(1)
         return None
+
+
+class Feed:
+    """A stream kept at hand: what comes from its Source, read in a thread of its own.
+
+    While a Wii plays it, everything is passed on. While none does, only the last
+    seconds are kept, so that it can start at once when it is chosen."""
+
+    def __init__(self, name, source):
+        self.name, self.source = name, source
+        self.pieces, self.size = collections.deque(), 0
+        self.playing = False
+        self.ended = False
+        self.changed = threading.Condition()
+        threading.Thread(target=self.fill, daemon=True).start()
+
+    def fill(self):
+        while True:
+            data = self.source.read()
+            with self.changed:
+                if data:
+                    self.pieces.append(data)
+                    self.size += len(data)
+                    while not self.playing and self.size > STORE:
+                        self.size -= len(self.pieces.popleft())
+                    self.changed.notify_all()
+                    # the Wii takes no more for now: ffmpeg waits too
+                    while self.playing and self.size > STORE and self.source.wanted:
+                        self.changed.wait()
+                if not data or not self.source.wanted:
+                    self.ended = True
+                    self.changed.notify_all()
+                    break
+        self.source.stop()
+
+    def play(self):
+        with self.changed:
+            self.playing = True
+            self.begin = True
+
+    def leave(self):
+        with self.changed:
+            self.playing = False
+            self.changed.notify_all()
+
+    def stop(self):
+        with self.changed:
+            self.source.wanted = False
+            process = self.source.process
+            if process:
+                process.kill()  # ends a read; the thread clears up
+            self.changed.notify_all()
+
+    def next(self, client):
+        """The next piece for the Wii, or None: the stream has ended or the Wii is gone."""
+        while True:
+            with self.changed:
+                if self.begin and self.pieces:
+                    # the first piece has to begin with a full picture
+                    data = b"".join(self.pieces)
+                    start = data.find(SEQUENCE)
+                    if start >= 0:
+                        self.begin = False
+                        data = data[start:]
+                    self.pieces, self.size = collections.deque([data]), len(data)
+                if self.pieces and not self.begin:
+                    data = self.pieces.popleft()
+                    self.size -= len(data)
+                    self.changed.notify_all()
+                    return data
+                if self.ended:
+                    return None
+                self.changed.wait(0.25)
+            # it has nothing more to say: when there's something to read, it is gone
+            if select.select([client], [], [], 0)[0]:
+                return None
+
+
+class Feeds:
+    """The streams at work: the one a Wii plays, those next to it, and the one it just left."""
+
+    def __init__(self, bitrate):
+        self.bitrate = bitrate
+        self.idle = {}          # (link, wide): Feed
+        self.playing = set()
+        self.lock = threading.Lock()
+        self.last = 0           # when the last Wii left
+        threading.Thread(target=self.tidy, daemon=True).start()
+
+    def make(self, name, link, wide):
+        return Feed(name, Source(link, wide, self.bitrate))
+
+    def take(self, name, link, wide):
+        with self.lock:
+            feed = self.idle.pop((link, wide), None)
+        if feed and feed.ended:
+            feed = None
+        ready = bool(feed and feed.pieces)
+        feed = feed or self.make(name, link, wide)
+        feed.play()
+        with self.lock:
+            self.playing.add(feed)
+        return feed, ready
+
+    def give_back(self, feed):
+        feed.leave()
+        key = (feed.source.link, feed.source.wide)
+        with self.lock:
+            self.playing.discard(feed)
+            self.last = time.time()
+            old = self.idle.pop(key, None)
+            if not feed.ended:
+                self.idle[key] = feed
+        if old:
+            old.stop()
+
+    def neighbours(self, channels, index, wide):
+        """Starts the entries before and after index, and stops all others not played."""
+        near = {}
+        for i in (index + 1, index - 1):
+            name, link = channels[i % len(channels)]
+            if link != channels[index][1]:
+                near[link, wide] = name
+        with self.lock:
+            old = [self.idle.pop(key) for key in list(self.idle)
+                   if key not in near or self.idle[key].ended]
+            for key, name in near.items():
+                if key not in self.idle:
+                    self.idle[key] = self.make(name, *key)
+        for feed in old:
+            feed.stop()
+
+    def tidy(self):
+        while True:
+            time.sleep(1)
+            with self.lock:
+                if self.playing or not self.idle or time.time() - self.last < IDLE_AFTER:
+                    continue
+                old = list(self.idle.values())
+                self.idle.clear()
+            for feed in old:
+                feed.stop()
+            log("no Wii: all streams stopped")
+
+    def stop(self):
+        with self.lock:
+            for feed in [*self.idle.values(), *self.playing]:
+                feed.stop()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -226,16 +382,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_stream(self, channels, index, wide):
         name, link = channels[index]
-        source = Source(link, wide, self.server.bitrate, self.connection)
-        begin, sent = time.time(), 0
+        feeds = self.server.feeds
+        feed, ready = feeds.take(name, link, wide)
+        begin, sent, near = time.time(), 0, False
         log(f"{name}: starting for {self.client_address[0]}, {'16:9' if wide else '4:3'}")
         try:
             # the answer waits for the stream: an error can still be told
-            data = source.read()
+            data = feed.next(self.connection)
             if not data:
                 self.send_error(503, "The stream did not start")
                 return
-            log(f"{name}: first data after {time.time() - begin:.1f} s")
+            log(f"{name}: first data after {time.time() - begin:.1f} s{' (was ready)' if ready else ''}")
             self.send_response(200)
             self.send_header("Content-Type", "video/mpeg")
             self.send_header("X-Stream-Count", str(len(channels)))
@@ -245,11 +402,14 @@ class Handler(BaseHTTPRequestHandler):
             while data:
                 self.wfile.write(data)
                 sent += len(data)
-                data = source.read()
+                if not near and self.server.neighbours and time.time() - begin > NEIGHBOURS_AFTER:
+                    near = True
+                    feeds.neighbours(channels, index, wide)
+                data = feed.next(self.connection)
         except OSError:
             pass    # the Wii has closed the stream
         finally:
-            source.stop()
+            feeds.give_back(feed)
             log(f"{name}: closed after {time.time() - begin:.0f} s, {sent / 1e6:.1f} MB")
 
     def log_message(self, format, *args):
@@ -270,18 +430,24 @@ def main():
     parser.add_argument("--port", type=int, default=8480)
     parser.add_argument("--bitrate", type=int, default=2500, help="kbit/s (default 2500)")
     parser.add_argument("--channels", default=os.path.join(HERE, "channels.txt"))
+    parser.add_argument("--only-played", action="store_true",
+                        help="don't keep the streams before and after the played one ready")
     args = parser.parse_args()
     missing = [tool for tool in ("ffmpeg", "yt-dlp", "deno") if not shutil.which(tool)]
     if missing:
         sys.exit(f"Not installed: {', '.join(missing)} (brew install {' '.join(missing)})")
 
     server = Server(("", args.port), Handler)
-    server.channels, server.bitrate = args.channels, args.bitrate
+    server.channels, server.neighbours = args.channels, not args.only_played
+    server.feeds = Feeds(args.bitrate)
     log(f"{len(read_channels(args.channels))} stream(s) on port {args.port}; Ctrl+C stops")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)   # as Ctrl+C: ends the ffmpegs
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        server.feeds.stop()
 
 
 if __name__ == "__main__":
