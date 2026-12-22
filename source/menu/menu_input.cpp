@@ -63,6 +63,7 @@ void CMenu::ScanInput()
 	WUPC_UpdateButtonStats();
 	WPAD_ScanPads();
 	Sys_RefreshWiimoteIR();// pointer fix for remotes without an attachment
+	_savePairings();// controllers synced with the SYNC buttons
 	PAD_ScanPads();
 	DS3_ScanPads();
 	if(WiiDRC_Inited() && WiiDRC_Connected())
