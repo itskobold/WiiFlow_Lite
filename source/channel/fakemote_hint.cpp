@@ -3,6 +3,7 @@
 #include <strings.h>
 #include "fakemote_hint.hpp"
 #include "gecko/gecko.hpp"
+#include "menu/controls_maps.hpp"
 
 #define HINT_PATH "/shared2/sys/ds4wiibt.hnt"
 #define HINT_BASE_SIZE 16
@@ -192,7 +193,11 @@ bool FakemoteHint_ForGame(const char *id)
 			continue;
 		/* the lower half of the title ID is the game ID, for discs and channels alike */
 		u32 low = (u8)id[0] << 24 | (u8)id[1] << 16 | (u8)id[2] << 8 | (u8)id[3];
-		return FakemoteHint_Set(gameHints[i].start, gameHints[i].hold, 0, low);
+		/* an N64 title keeps fakemote's N64 layout. The rest get WiiFlow's Classic Controller
+		   buttons, however they start: the DS4 can be switched to a Classic Controller in game */
+		u8 map[3 * ctl::DS4_MAP_MAX];
+		int count = gameHints[i].start == FMHINT_START_CLASSIC_N64 ? 0 : ctl::gameClassicMap(map);
+		return FakemoteHint_Set(gameHints[i].start, gameHints[i].hold, 0, low, map, count);
 	}
 	FakemoteHint_Clear();
 	return false;

@@ -12,7 +12,8 @@
      PlayStation's and N64's are the Classic map read through fakemote's DS4 -> Classic map
    - Virtual Console: the same DS4 layouts as the emulators (vcClassicMap, the N64's in fakemote)
    - Wii games: the DS4 as the controller the game reads (Wii Remote upright or sideways, with a
-     Nunchuk, Classic), by fakemote's maps (input_device.c), and the N64 layout of N64 VC titles
+     Nunchuk), by fakemote's maps (input_device.c), as a Classic Controller with OK on Cross
+     (gameClassicMap), and the N64 layout of N64 VC titles
 
    Saved in settings/controls.ini: [<the game's key>] <scheme>.<input>=<button>, a whole scheme
    at a time once any of its inputs is changed. The game's key is its ID, or for a plugin game
@@ -115,6 +116,9 @@ int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t o
 /* The same for a Virtual Console title, by its ID's first letter. 0: no map of WiiFlow's (the N64
    has a layout in fakemote, the C64 keeps fakemote's own) */
 int vcClassicMap(char platform, uint8_t out[3 * DS4_MAP_MAX]);
+
+/* The same for a Wii game or WiiWare title: a (OK) on Cross, b (back) on Circle */
+int gameClassicMap(uint8_t out[3 * DS4_MAP_MAX]);
 
 }
 

@@ -230,7 +230,7 @@ static const Input ds4Classic[] = {
 	{ "l", L"L", ONE(D_L1) }, { "r", L"R", ONE(D_R1) }, { "zl", L"ZL", ONE(D_L2) }, { "zr", L"ZR", ONE(D_R2) }, \
 	{ "plus", L"Plus", ONE(D_OPTIONS) }, { "minus", L"Minus", ONE(D_SHARE) }, { "home", L"Home", ONE(D_PS) }, DS4_DPAD
 static const Input ds4VcTwo[] = { DS4_VC(D_SQUARE, D_CIRCLE, D_TRIANGLE) };
-/* SNES (a = A, b = B) and Mega Drive (a = C, b = B, y = A) */
+/* SNES (a = A, b = B) and Mega Drive (a = C, b = B, y = A), and the Wii games (a = OK, b = back) */
 static const Input ds4VcSwap[] = { DS4_VC(D_CIRCLE, D_TRIANGLE, D_SQUARE) };
 /* an N64 VC title: the Classic Controller buttons it reads, by their N64 names (a = A, b = B, ZL = Z, + = Start) */
 static const Input ds4N64[] = {
@@ -262,7 +262,8 @@ static uint8_t vcClassic(char platform)
 }
 
 /* How each game is played (the plan's Wii & channel games sheet), by the first 3 characters of
-   its ID. Games not listed get every scheme but the N64's. */
+   its ID. Games not listed get every scheme but the N64's. WC is the Classic Controller with OK on
+   Cross (gameClassicMap) for these, and fakemote's own for games not listed, which get no launch hint. */
 static const struct { char code[4]; uint8_t schemes; } wiiGames[] = {
 	{ "RUU", WU | WN },		// Animal Crossing: City Folk
 	{ "RCC", WU | WN },		// Cooking Mama: Cook Off
@@ -328,6 +329,8 @@ int wiiSchemes(const char *id, bool vc, const Scheme **out)
 			if(strncmp(id, wiiGames[i].code, 3) == 0)
 			{
 				mask = wiiGames[i].schemes;
+				if(mask & WC)
+					mask = (mask & ~WC) | WVS;
 				break;
 			}
 	}
@@ -422,12 +425,9 @@ int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t o
 	return n;
 }
 
-int vcClassicMap(char platform, uint8_t out[3 * DS4_MAP_MAX])
+/* ds4: one of the DS4_VC layouts */
+static int layoutClassicMap(const Input *ds4, uint8_t out[3 * DS4_MAP_MAX])
 {
-	const uint8_t layout = vcClassic(platform);
-	if(layout != WV2 && layout != WVS)
-		return 0;
-	const Input *ds4 = layout == WV2 ? ds4VcTwo : ds4VcSwap;
 	Assign pad[15], classic[15];
 	for(int i = 0; i < 15; ++i)
 	{
@@ -440,6 +440,19 @@ int vcClassicMap(char platform, uint8_t out[3 * DS4_MAP_MAX])
 				classic[i].b[0] = c;
 	}
 	return ds4ClassicMap(pad, classic, 15, out);
+}
+
+int vcClassicMap(char platform, uint8_t out[3 * DS4_MAP_MAX])
+{
+	const uint8_t layout = vcClassic(platform);
+	if(layout != WV2 && layout != WVS)
+		return 0;
+	return layoutClassicMap(layout == WV2 ? ds4VcTwo : ds4VcSwap, out);
+}
+
+int gameClassicMap(uint8_t out[3 * DS4_MAP_MAX])
+{
+	return layoutClassicMap(ds4VcSwap, out);
 }
 
 Assign defaultAssign(const Scheme &s, int input)
