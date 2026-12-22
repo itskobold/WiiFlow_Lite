@@ -426,11 +426,16 @@ mpeg2dec_t * mpeg2_init (void)
     if (mpeg2dec == NULL)
 	return NULL;
 
-    memset (mpeg2dec->decoder.DCTblock, 0, 64 * sizeof (int16_t));
-    memset (mpeg2dec->quantizer_matrix, 0, 4 * 64 * sizeof (uint8_t));
+    /* WiiFlow fix: all of it. quant_store, which MPlayer sets and nothing here does, was left as it
+       was in memory: anything but 0 there was written to, and crashed */
+    memset (mpeg2dec, 0, sizeof (mpeg2dec_t));
 
     mpeg2dec->chunk_buffer = (uint8_t *) mpeg2_malloc (BUFFER_SIZE + 4,
 						       MPEG2_ALLOC_CHUNK);
+    if (mpeg2dec->chunk_buffer == NULL) {
+	mpeg2_free (mpeg2dec);
+	return NULL;
+    }
 
     mpeg2dec->sequence.width = (unsigned)-1;
     mpeg2_reset (mpeg2dec, 1);
