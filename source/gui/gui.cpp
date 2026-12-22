@@ -556,6 +556,7 @@ void CButtonsMgr::setSelected(s16 button)
 {
 	SElement &e = *m_elts[button];
 	m_selected[0] = button;
+	m_preselected = true;
 	e.targetScaleX = _selScale(e, 1.1f);
 	e.targetScaleY = _selScale(e, 1.1f);
 }
@@ -602,6 +603,8 @@ void CButtonsMgr::mouse(int chan, int x, int y)
 {
 	if (m_elts.empty()) return;
 
+	if(chan == 0)
+		m_preselected = false;
 	float w, h;
 	s32 start = -1;// used as the current or last button
 	if(m_selected[chan] != -1 && m_selected[chan] < (s32)m_elts.size())
@@ -625,6 +628,18 @@ void CButtonsMgr::mouse(int chan, int x, int y)
 				if(but.disabled)// under the pointer, but nothing is selected
 					break;
 				m_selected[chan] = i;
+				/* another player's pointer comes to a button: the preselected one gives way, or A would
+				   press both (Shutdown in the Home menu, whatever player 2 pointed at) */
+				if(m_preselected && start != i)
+				{
+					m_preselected = false;
+					if(m_selected[0] != -1 && m_selected[0] < (s32)m_elts.size())
+					{
+						m_elts[m_selected[0]]->targetScaleX = 1.f;
+						m_elts[m_selected[0]]->targetScaleY = 1.f;
+					}
+					m_selected[0] = -1;
+				}
 				but.targetScaleX = _selScale(but, 1.05f);
 				but.targetScaleY = _selScale(but, 1.05f);
 				// 
@@ -741,6 +756,7 @@ void CButtonsMgr::_stepSelection(bool forward)
 
 	SElement &e = *m_elts[order[next].idx];
 	m_selected[0] = order[next].idx;
+	m_preselected = true;
 	e.targetScaleX = _selScale(e, 1.1f);// mouse only enlarges 1.05
 	e.targetScaleY = _selScale(e, 1.1f);
 }

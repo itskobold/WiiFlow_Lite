@@ -161,6 +161,7 @@ private:
 private:
 	vector<SElement*> m_elts;
 	s32 m_selected[WPAD_MAX_WIIMOTES];
+	bool m_preselected = false;// m_selected[0] is from the menu or the d-pad, not from the first pointer
 	bool m_rumbleEnabled;
 	u8 m_rumble[WPAD_MAX_WIIMOTES];
 	bool wii_rumble[WPAD_MAX_WIIMOTES];
