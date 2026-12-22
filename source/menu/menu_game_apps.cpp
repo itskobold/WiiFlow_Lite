@@ -5,7 +5,8 @@
    app's ID gets one more entry, next to the game: a copy of the game's header, so the banner and
    game info are the game's, marked with settings[0] = GAME_APP_MAGIC and settings[1] = index in
    m_gameApps. Launching it starts the app's boot.dol (or boot.elf) with its meta.xml arguments,
-   exactly as the Homebrew Channel would.
+   exactly as the Homebrew Channel would. "{game}" in an argument becomes the path of the game's
+   image, for a launcher that can use it instead of the disc: CTGP-R's takes disc={game}.
 
    [WII] game_apps lists them: "folder:ID[:title]|...", default "project+:RSBE01:Project+".
    The folder is looked for under apps/ on every device; the title defaults to the folder name.
@@ -142,6 +143,13 @@ void CMenu::_launchGameApp(dir_discHdr *hdr)
 	if(!_gameAppReady(hdr, &boot))
 		return;
 	vector<string> arguments = _getMetaXML(boot.c_str());
+	const string placeholder("{game}");
+	for(size_t i = 0; i < arguments.size(); ++i)
+	{
+		size_t pos = arguments[i].find(placeholder);
+		if(pos != string::npos)
+			arguments[i].replace(pos, placeholder.size(), hdr->path);
+	}
 	gprintf("Game app: %s for %.6s\n", boot.c_str(), hdr->id);
 	/* a DS4 starts the game the app boots the way it starts that game (fakemote's launch hint) */
 	NandHandle.Init_ISFS();
