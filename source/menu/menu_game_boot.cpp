@@ -722,7 +722,7 @@ void CMenu::_launchPlugin(dir_discHdr *hdr)
 	if(emulator)
 	{
 		NandHandle.Init_ISFS();
-		/* with the game's mappings, the DS4's buttons are WiiFlow's (_launchControls) */
+		/* the DS4's buttons are WiiFlow's, saved or default, where it has any (_launchControls) */
 		if(!FakemoteHint_Set(FMHINT_START_CLASSIC, FMHINT_HOLD_UPRIGHT, 0, 0, ds4Map, ds4Count))
 			FakemoteHint_Clear();
 	}
@@ -1329,6 +1329,7 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	NANDemuView = hdr->type == TYPE_EMUCHANNEL;
 	string id = string(hdr->id);
 	u64 gameTitle = TITLE_ID(hdr->settings[0],hdr->settings[1]);
+	const bool vcTitle = (u32)(gameTitle >> 32) == 0x00010001 && _vcPlatform(hdr) != NULL;
 	m_gcfg1.setInt("PLAYCOUNT", id, m_gcfg1.getInt("PLAYCOUNT", id, 0) + 1); 
 	m_gcfg1.setUInt("LASTPLAYED", id, time(NULL));
 
@@ -1505,7 +1506,15 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	/* how a DS4 starts this channel (fakemote's launch hint, on the real NAND: NAND emulation
 	   isn't on yet); the IOS it runs on reads it as it starts */
 	NandHandle.Init_ISFS();
-	bool fakemoteHint = FakemoteHint_ForGame(id.c_str());
+	bool fakemoteHint;
+	if(vcTitle)
+	{
+		u8 vcMap[3 * ctl::DS4_MAP_MAX];
+		int vcCount = ctl::vcClassicMap(id[0], vcMap);
+		fakemoteHint = FakemoteHint_ForVC(id.c_str(), vcMap, vcCount);
+	}
+	else
+		fakemoteHint = FakemoteHint_ForGame(id.c_str());
 
 	/* load selected cIOS if necessary */
 	if(_loadGameIOS(gameIOS, userIOS, id.c_str(), !NANDemuView, fakemoteHint) == LOAD_IOS_FAILED)

@@ -43,6 +43,10 @@ void FakemoteHint_Clear(void);
    and returns false for a title that keeps fakemote's own choice */
 bool FakemoteHint_ForGame(const char *id);
 
+/* The same for any Virtual Console title: a Classic Controller, an N64 title's laid out as an
+   N64 pad, the others' by classicMap (ctl::vcClassicMap) */
+bool FakemoteHint_ForVC(const char *id, const u8 *classicMap, u8 classicCount);
+
 /* The emulators WiiFlow knows, by their plugin dol */
 enum {
 	FMEMU_NONE = -1,

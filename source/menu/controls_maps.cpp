@@ -43,16 +43,23 @@ static const struct { const char *key; const wchar_t *name; } btns[BTN_COUNT] = 
 #define NO_DPAD   { "up", L"D-pad Up", NO }, { "down", L"D-pad Down", NO }, \
 	{ "left", L"D-pad Left", NO }, { "right", L"D-pad Right", NO }
 
-#define SCHEMES(name, sw, nc, cc, gc, n) \
+#define SCHEMES(name, ds, sw, nc, cc, gc, n) \
 	static const Scheme name[] = { \
-		{ "ds4", L"DualShock 4", K_DS4, cc, n, true }, \
+		{ "ds4", L"DualShock 4", K_DS4, ds, n, false }, \
 		{ "sideways", L"Wii Remote (sideways)", K_SIDEWAYS, sw, n, false }, \
 		{ "nunchuk", L"Wii Remote + Nunchuk", K_NUNCHUK, nc, n, false }, \
 		{ "classic", L"Classic Controller", K_CLASSIC, cc, n, false }, \
 		{ "gamecube", L"GameCube Controller", K_GAMECUBE, gc, n, false }, \
 	}
 
+/* The DS4 in the emulators and the Virtual Console alike: the console's OK button is on Cross. A pad
+   with two buttons has the other on Square, to its left, as on the pad (and as the N64's A and B). */
+
 /* NES (fceugx) */
+static const Input nesDs4[] = {
+	{ "b", L"B", ONE(D_SQUARE) }, { "a", L"A", ONE(D_CROSS) }, { "turbo_b", L"Turbo B", ONE(D_TRIANGLE) }, { "turbo_a", L"Turbo A", ONE(D_CIRCLE) },
+	{ "select", L"Select", ONE(D_SHARE) }, { "start", L"Start", ONE(D_OPTIONS) }, DS4_DPAD, { "coin", L"Coin / Disk", ONE(D_L1) },
+};
 static const Input nesSideways[] = {
 	{ "b", L"B", ONE(W_1) }, { "a", L"A", ONE(W_2) }, { "turbo_b", L"Turbo B", NO }, { "turbo_a", L"Turbo A", NO },
 	{ "select", L"Select", ONE(W_MINUS) }, { "start", L"Start", ONE(W_PLUS) }, WII_DPAD, { "coin", L"Coin / Disk", ONE(W_A) },
@@ -69,9 +76,13 @@ static const Input nesGameCube[] = {
 	{ "b", L"B", ONE(G_B) }, { "a", L"A", ONE(G_A) }, { "turbo_b", L"Turbo B", ONE(G_Y) }, { "turbo_a", L"Turbo A", ONE(G_X) },
 	{ "select", L"Select", ONE(G_Z) }, { "start", L"Start", ONE(G_START) }, GC_DPAD, { "coin", L"Coin / Disk", ONE(G_L) },
 };
-SCHEMES(nesSchemes, nesSideways, nesNunchuk, nesClassic, nesGameCube, 11);
+SCHEMES(nesSchemes, nesDs4, nesSideways, nesNunchuk, nesClassic, nesGameCube, 11);
 
 /* Game Boy, Color and Advance (vbagx): L and R last, for the Advance only */
+static const Input gbDs4[] = {
+	{ "b", L"B", ONE(D_SQUARE) }, { "a", L"A", ONE(D_CROSS) }, { "select", L"Select", ONE(D_SHARE) }, { "start", L"Start", ONE(D_OPTIONS) },
+	DS4_DPAD, { "l", L"L", ONE(D_L1) }, { "r", L"R", ONE(D_R1) },
+};
 static const Input gbSideways[] = {
 	{ "b", L"B", ONE(W_1) }, { "a", L"A", ONE(W_2) }, { "select", L"Select", ONE(W_MINUS) }, { "start", L"Start", ONE(W_PLUS) },
 	WII_DPAD, { "l", L"L", ONE(W_B) }, { "r", L"R", ONE(W_A) },
@@ -88,18 +99,23 @@ static const Input gbGameCube[] = {
 	{ "b", L"B", ONE(G_B) }, { "a", L"A", ONE(G_A) }, { "select", L"Select", ONE(G_Z) }, { "start", L"Start", ONE(G_START) },
 	GC_DPAD, { "l", L"L", ONE(G_L) }, { "r", L"R", ONE(G_R) },
 };
-SCHEMES(gbSchemes, gbSideways, gbNunchuk, gbClassic, gbGameCube, 8);
-SCHEMES(gbaSchemes, gbSideways, gbNunchuk, gbClassic, gbGameCube, 10);
+SCHEMES(gbSchemes, gbDs4, gbSideways, gbNunchuk, gbClassic, gbGameCube, 8);
+SCHEMES(gbaSchemes, gbDs4, gbSideways, gbNunchuk, gbClassic, gbGameCube, 10);
 
 /* SNES (snes9xgx), Genesis (Genesis Plus GX), PlayStation (WiiSXRX), N64 (not64): no sideways scheme */
-#define SCHEMES4(name, nc, cc, gc, n) \
+#define SCHEMES4(name, ds, own, nc, cc, gc, n) \
 	static const Scheme name[] = { \
-		{ "ds4", L"DualShock 4", K_DS4, cc, n, true }, \
+		{ "ds4", L"DualShock 4", K_DS4, ds, n, !own }, \
 		{ "nunchuk", L"Wii Remote + Nunchuk", K_NUNCHUK, nc, n, false }, \
 		{ "classic", L"Classic Controller", K_CLASSIC, cc, n, false }, \
 		{ "gamecube", L"GameCube Controller", K_GAMECUBE, gc, n, false }, \
 	}
 
+/* A is OK: A and B are the other way round from the pad's shape */
+static const Input snesDs4[] = {
+	{ "a", L"A", ONE(D_CROSS) }, { "b", L"B", ONE(D_CIRCLE) }, { "x", L"X", ONE(D_TRIANGLE) }, { "y", L"Y", ONE(D_SQUARE) },
+	{ "l", L"L", ONE(D_L1) }, { "r", L"R", ONE(D_R1) }, { "start", L"Start", ONE(D_OPTIONS) }, { "select", L"Select", ONE(D_SHARE) }, DS4_DPAD,
+};
 static const Input snesNunchuk[] = {
 	{ "a", L"A", ONE(N_Z) }, { "b", L"B", ONE(W_A) }, { "x", L"X", ONE(N_C) }, { "y", L"Y", ONE(W_B) },
 	{ "l", L"L", ONE(W_1) }, { "r", L"R", ONE(W_2) }, { "start", L"Start", ONE(W_PLUS) }, { "select", L"Select", ONE(W_MINUS) }, WII_DPAD,
@@ -112,8 +128,13 @@ static const Input snesGameCube[] = {
 	{ "a", L"A", ONE(G_X) }, { "b", L"B", ONE(G_A) }, { "x", L"X", ONE(G_Y) }, { "y", L"Y", ONE(G_B) },
 	{ "l", L"L", ONE(G_L) }, { "r", L"R", ONE(G_R) }, { "start", L"Start", ONE(G_START) }, { "select", L"Select", ONE(G_Z) }, GC_DPAD,
 };
-SCHEMES4(snesSchemes, snesNunchuk, snesClassic, snesGameCube, 12);
+SCHEMES4(snesSchemes, snesDs4, true, snesNunchuk, snesClassic, snesGameCube, 12);
 
+/* C is OK in most games with menus, B cancels */
+static const Input mdDs4[] = {
+	{ "a", L"A", ONE(D_SQUARE) }, { "b", L"B", ONE(D_CIRCLE) }, { "c", L"C", ONE(D_CROSS) }, { "x", L"X", ONE(D_L1) }, { "y", L"Y", ONE(D_TRIANGLE) },
+	{ "z", L"Z", ONE(D_R1) }, { "start", L"Start", ONE(D_OPTIONS) }, { "mode", L"Mode", ONE(D_SHARE) }, DS4_DPAD,
+};
 static const Input mdNunchuk[] = {
 	{ "a", L"A", ONE(N_Z) }, { "b", L"B", ONE(W_B) }, { "c", L"C", ONE(W_A) }, { "x", L"X", ONE(N_C) }, { "y", L"Y", ONE(W_1) },
 	{ "z", L"Z", ONE(W_2) }, { "start", L"Start", ONE(W_PLUS) }, { "mode", L"Mode", ONE(W_MINUS) }, WII_DPAD,
@@ -126,7 +147,7 @@ static const Input mdGameCube[] = {
 	{ "a", L"A", ONE(G_B) }, { "b", L"B", ONE(G_A) }, { "c", L"C", ONE(G_X) }, { "x", L"X", ONE(G_L) }, { "y", L"Y", ONE(G_Y) },
 	{ "z", L"Z", ONE(G_R) }, { "start", L"Start", ONE(G_START) }, { "mode", L"Mode", ONE(G_Z) }, GC_DPAD,
 };
-SCHEMES4(mdSchemes, mdNunchuk, mdClassic, mdGameCube, 12);
+SCHEMES4(mdSchemes, mdDs4, true, mdNunchuk, mdClassic, mdGameCube, 12);
 
 /* the Nunchuk scheme has the face buttons on the Remote's d-pad, so the PlayStation's d-pad has none */
 static const Input psxNunchuk[] = {
@@ -144,7 +165,7 @@ static const Input psxGameCube[] = {
 	{ "triangle", L"Triangle", ONE(G_Y) }, { "l1", L"L1", ONE(G_L) }, { "r1", L"R1", ONE(G_R) }, { "l2", L"L2", AND(G_Z, G_L) },
 	{ "r2", L"R2", AND(G_Z, G_R) }, { "start", L"Start", ONE(G_START) }, { "select", L"Select", ONE(G_Z) }, GC_DPAD,
 };
-SCHEMES4(psxSchemes, psxNunchuk, psxClassic, psxGameCube, 14);
+SCHEMES4(psxSchemes, psxClassic, false, psxNunchuk, psxClassic, psxGameCube, 14);
 
 static const Input n64Nunchuk[] = {
 	{ "a", L"A", ONE(W_A) }, { "b", L"B", ONE(W_B) }, { "z", L"Z", ONE(N_Z) }, { "l", L"L", ONE(W_1) }, { "r", L"R", ONE(N_C) },
@@ -161,7 +182,7 @@ static const Input n64GameCube[] = {
 	{ "start", L"Start", ONE(G_START) }, { "c_up", L"C-Up", ONE(G_C_UP) }, { "c_down", L"C-Down", ONE(G_C_DOWN) },
 	{ "c_left", L"C-Left", ONE(G_C_LEFT) }, { "c_right", L"C-Right", ONE(G_C_RIGHT) }, GC_DPAD,
 };
-SCHEMES4(n64Schemes, n64Nunchuk, n64Classic, n64GameCube, 14);
+SCHEMES4(n64Schemes, n64Classic, false, n64Nunchuk, n64Classic, n64GameCube, 14);
 
 int emulatorSchemes(int emu, bool gba, const Scheme **out)
 {
@@ -202,6 +223,15 @@ static const Input ds4Classic[] = {
 	{ "l", L"L", ONE(D_L1) }, { "r", L"R", ONE(D_R1) }, { "zl", L"ZL", ONE(D_L2) }, { "zr", L"ZR", ONE(D_R2) },
 	{ "plus", L"Plus", ONE(D_OPTIONS) }, { "minus", L"Minus", ONE(D_SHARE) }, { "home", L"Home", ONE(D_PS) }, DS4_DPAD,
 };
+/* Other VC titles read a Classic Controller too, with the OK button on a: Cross, as in the emulators.
+   NES, Master System and TurboGrafx (a = A, 2 or I; b = B, 1 or II): the other on Square */
+#define DS4_VC(face_b, face_x, face_y) \
+	{ "a", L"a", ONE(D_CROSS) }, { "b", L"b", ONE(face_b) }, { "x", L"x", ONE(face_x) }, { "y", L"y", ONE(face_y) }, \
+	{ "l", L"L", ONE(D_L1) }, { "r", L"R", ONE(D_R1) }, { "zl", L"ZL", ONE(D_L2) }, { "zr", L"ZR", ONE(D_R2) }, \
+	{ "plus", L"Plus", ONE(D_OPTIONS) }, { "minus", L"Minus", ONE(D_SHARE) }, { "home", L"Home", ONE(D_PS) }, DS4_DPAD
+static const Input ds4VcTwo[] = { DS4_VC(D_SQUARE, D_CIRCLE, D_TRIANGLE) };
+/* SNES (a = A, b = B) and Mega Drive (a = C, b = B, y = A) */
+static const Input ds4VcSwap[] = { DS4_VC(D_CIRCLE, D_TRIANGLE, D_SQUARE) };
 /* an N64 VC title: the Classic Controller buttons it reads, by their N64 names (a = A, b = B, ZL = Z, + = Start) */
 static const Input ds4N64[] = {
 	{ "a", L"A", ONE(D_CROSS) }, { "b", L"B", ONE(D_SQUARE) }, { "zl", L"Z", ONE(D_L2) }, { "l", L"L", ONE(D_L1) },
@@ -214,8 +244,22 @@ static const Scheme wiiSchemeList[] = {
 	{ "ds4_sideways", L"DS4 as sideways Wii Remote", K_DS4, ds4Sideways, 11, false },
 	{ "ds4_classic", L"DS4 as Classic Controller", K_DS4, ds4Classic, 15, false },
 	{ "ds4_n64", L"DS4 as N64 Controller", K_DS4, ds4N64, 11, false },
+	{ "ds4_classic", L"DS4 as Classic Controller", K_DS4, ds4VcTwo, 15, false },
+	{ "ds4_classic", L"DS4 as Classic Controller", K_DS4, ds4VcSwap, 15, false },
 };
-enum { WU = 1, WN = 2, WS = 4, WC = 8, W64 = 16 };
+enum { WU = 1, WN = 2, WS = 4, WC = 8, W64 = 16, WV2 = 32, WVS = 64 };
+
+/* How a Virtual Console title's Classic Controller is laid out, by its ID's first letter */
+static uint8_t vcClassic(char platform)
+{
+	switch(platform)
+	{
+		case 'N': return W64;
+		case 'F': case 'L': case 'P': case 'Q': return WV2;// NES, Master System, TurboGrafx, its CDs
+		case 'J': case 'M': return WVS;// SNES, Mega Drive
+		default: return WC;// the C64: fakemote's own
+	}
+}
 
 /* How each game is played (the plan's Wii & channel games sheet), by the first 3 characters of
    its ID. Games not listed get every scheme but the N64's. */
@@ -271,7 +315,11 @@ int wiiSchemes(const char *id, bool vc, const Scheme **out)
 {
 	uint8_t mask = WU | WN | WS | WC;
 	if(vc)
-		mask = id[0] == 'N' ? W64 : WS | WC;// N64: the Classic Controller; NES, TurboGrafx and the rest: sideways or Classic
+	{
+		mask = vcClassic(id[0]);
+		if(mask != W64)// N64: the Classic Controller only; the rest: sideways too
+			mask |= WS;
+	}
 	else if(id[0] == 'H')// the system's channels: pointer and buttons
 		mask = WU;
 	else
@@ -284,7 +332,7 @@ int wiiSchemes(const char *id, bool vc, const Scheme **out)
 			}
 	}
 	int n = 0;
-	for(int i = 0; i < 5; ++i)
+	for(unsigned i = 0; i < sizeof(wiiSchemeList) / sizeof(wiiSchemeList[0]); ++i)
 		if(mask & (1 << i))
 			out[n++] = &wiiSchemeList[i];
 	return n;
@@ -372,6 +420,26 @@ int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t o
 			++n;
 		}
 	return n;
+}
+
+int vcClassicMap(char platform, uint8_t out[3 * DS4_MAP_MAX])
+{
+	const uint8_t layout = vcClassic(platform);
+	if(layout != WV2 && layout != WVS)
+		return 0;
+	const Input *ds4 = layout == WV2 ? ds4VcTwo : ds4VcSwap;
+	Assign pad[15], classic[15];
+	for(int i = 0; i < 15; ++i)
+	{
+		pad[i] = ds4[i].def;
+		/* ds4Classic: the same inputs in the same order, on fakemote's own buttons */
+		classic[i].b[0] = classic[i].b[1] = NONE;
+		classic[i].combo = false;
+		for(uint8_t c = C_A; c <= C_RIGHT; ++c)
+			if(ds4FromClassic(c) == ds4Classic[i].def.b[0])
+				classic[i].b[0] = c;
+	}
+	return ds4ClassicMap(pad, classic, 15, out);
 }
 
 Assign defaultAssign(const Scheme &s, int input)

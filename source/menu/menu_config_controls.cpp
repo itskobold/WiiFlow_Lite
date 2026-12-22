@@ -488,7 +488,9 @@ static Assign savedAssign(Config &cfg, const string &domain, const Scheme &s, in
 
 /* Every scheme goes to the emulator, saved or not, so a game's mappings are all WiiFlow's once
    any is changed: "WFCTL:classic.a=C_A;classic.b=C_B;..." (wfctl.h in the emulators). The DS4
-   isn't one of them: fakemote puts its buttons on the Classic Controller's (ds4ClassicMap). */
+   isn't one of them: fakemote puts its buttons on the Classic Controller's (ds4ClassicMap).
+   With nothing saved, false: the emulator keeps its own maps. The DS4 still gets its map if the
+   console has DS4 defaults (Scheme::fromClassic false); the others' are what fakemote does itself. */
 bool CMenu::_launchControls(const dir_discHdr *hdr, string &arg, u8 *ds4Map, u8 &ds4Count)
 {
 	const Scheme *schemes[MAX_SCHEMES];
@@ -500,8 +502,7 @@ bool CMenu::_launchControls(const dir_discHdr *hdr, string &arg, u8 *ds4Map, u8 
 	_gameKeys(hdr, keys);
 	string domain = controlsDomain(keys.key);
 	m_ctrlCfg.load(fmt("%s/" CTRL_FILENAME, m_settingsDir.c_str()));
-	if(!m_ctrlCfg.hasDomain(upperCase(domain)))
-		return false;
+	const bool saved = m_ctrlCfg.hasDomain(upperCase(domain));
 	Assign ds4[MAX_INPUTS], classic[MAX_INPUTS];
 	const Scheme *ds4Scheme = NULL, *classicScheme = NULL;
 	arg = "WFCTL:";
@@ -528,10 +529,10 @@ bool CMenu::_launchControls(const dir_discHdr *hdr, string &arg, u8 *ds4Map, u8 
 	}
 	if(arg[arg.size() - 1] == ';')
 		arg.erase(arg.size() - 1);
-	if(ds4Scheme != NULL && classicScheme != NULL && ds4Scheme->count == classicScheme->count)
+	if(ds4Scheme != NULL && classicScheme != NULL && (saved || !ds4Scheme->fromClassic) && ds4Scheme->count == classicScheme->count)
 		ds4Count = ds4ClassicMap(ds4, classic, ds4Scheme->count, ds4Map);
-	gprintf("controls for %s: %s, %u DS4 buttons\n", domain.c_str(), arg.c_str(), ds4Count);
-	return true;
+	gprintf("controls for %s: %s, %u DS4 buttons\n", domain.c_str(), saved ? arg.c_str() : "default", ds4Count);
+	return saved;
 }
 
 void CMenu::_configControls(const dir_discHdr *hdr)

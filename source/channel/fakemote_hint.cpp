@@ -125,7 +125,6 @@ static const GameHint gameHints[] = {
 	{"WR9", CLASSIC},	// Mega Man 9
 	{"WRX", CLASSIC},	// Mega Man 10
 	{"WPS", CLASSIC},	// Pokemon Rumble
-	{"QAP", CLASSIC},	// Castlevania: Rondo of Blood (VC)
 	/* Wii Remote held sideways */
 	{"RK5", SIDEWAYS},	// Kirby's Epic Yarn
 	{"SUK", SIDEWAYS},	// Kirby's Return to Dream Land
@@ -197,6 +196,17 @@ bool FakemoteHint_ForGame(const char *id)
 	}
 	FakemoteHint_Clear();
 	return false;
+}
+
+bool FakemoteHint_ForVC(const char *id, const u8 *classicMap, u8 classicCount)
+{
+	if(id == NULL || strlen(id) < 4)
+	{
+		FakemoteHint_Clear();
+		return false;
+	}
+	u32 low = (u8)id[0] << 24 | (u8)id[1] << 16 | (u8)id[2] << 8 | (u8)id[3];
+	return FakemoteHint_Set(id[0] == 'N' ? FMHINT_START_CLASSIC_N64 : FMHINT_START_CLASSIC, FMHINT_HOLD_UPRIGHT, 0, low, classicMap, classicCount);
 }
 
 int FakemoteHint_Emulator(const char *dolPath)

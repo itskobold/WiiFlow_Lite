@@ -6,8 +6,11 @@
    The defaults are the controller plan's (Controller mapping plan 2026-12-18.xlsx, the Map
    sheets), which the emulator forks and fakemote use:
    - emulators: their own maps for the sideways Wii Remote, Wii Remote + Nunchuk, Classic
-     Controller and GameCube pad; the DS4 reaches them as a Classic Controller through fakemote,
-     so its defaults are the Classic map read through fakemote's DS4 -> Classic map
+     Controller and GameCube pad. The DS4 reaches them as a Classic Controller through fakemote.
+     On it the console's OK button is always Cross: NES, Game Boy, SNES and Mega Drive have DS4
+     defaults of their own, which WiiFlow hands to fakemote at every launch (ds4ClassicMap); the
+     PlayStation's and N64's are the Classic map read through fakemote's DS4 -> Classic map
+   - Virtual Console: the same DS4 layouts as the emulators (vcClassicMap, the N64's in fakemote)
    - Wii games: the DS4 as the controller the game reads (Wii Remote upright or sideways, with a
      Nunchuk, Classic), by fakemote's maps (input_device.c), and the N64 layout of N64 VC titles
 
@@ -108,6 +111,10 @@ void assignButton(Assign *vals, int count, int idx, uint8_t b);
    buttons is pressed with the first. The touchpad, on no input, does what Circle does. */
 enum { DS4_MAP_MAX = 24 };
 int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t out[3 * DS4_MAP_MAX]);
+
+/* The same for a Virtual Console title, by its ID's first letter. 0: no map of WiiFlow's (the N64
+   has a layout in fakemote, the C64 keeps fakemote's own) */
+int vcClassicMap(char platform, uint8_t out[3 * DS4_MAP_MAX]);
 
 }
 
