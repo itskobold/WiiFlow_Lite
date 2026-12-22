@@ -280,7 +280,9 @@ static void put_key(int key)
 {
 #ifdef HW_RVL
 	if (dvd_mode) {
-		if (key == 'z')
+		if (stream_mode)
+			plat_stream_key(key);
+		else if (key == 'z')
 			plat_home_pressed();
 		else if (dvd_key_allowed(key))
 			mplayer_put_key(key);

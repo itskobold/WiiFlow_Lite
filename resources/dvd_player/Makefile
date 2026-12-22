@@ -30,7 +30,7 @@ CFLAGS	:= -std=gnu99 -fpermissive -fcommon -w -g $(MACHDEP) $(OPT) -DGEKKO \
 LDFLAGS	:= -mrvl -static -Wl,--gc-sections -Wl,-Map,$(BUILD)/$(TARGET).map \
 	   -L$(DEVKITPRO)/libogc/lib/wii -L$(PORTLIBS)/lib
 LIBS	:= -lfreetype -lpng -lbrotlidec -lbrotlicommon -lbz2 -lz \
-	   -laesnd -lwiiuse -lbte -lfat -logc -lm
+	   -lmad -laesnd -lwiiuse -lbte -lfat -logc -lm
 
 OBJS += \
 	asxparser.o \
@@ -214,6 +214,7 @@ OBJS += \
 	libvo/video_out.o \
 	libvo/vo_gx.o
 OBJS += \
+	osdep/ambience.o \
 	osdep/ave-rvl.o \
 	osdep/di.o \
 	osdep/getch2-gekko.o \
@@ -232,6 +233,7 @@ OBJS += \
 	stream/stream_dvd.o \
 	stream/stream_dvd_common.o \
 	stream/stream_dvdnav.o \
+	stream/stream_http.o \
 	stream/stream_null.o \
 	stream/url.o
 OBJS += \

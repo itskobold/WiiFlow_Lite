@@ -25,7 +25,7 @@ s16 m_homeLblTitle;
 s16 m_homeLblUser[4];
 
 s16 m_homeBtnReloadCache;
-s16 m_homeBtnSelPlugin;
+s16 m_homeBtnStream;
 s16 m_homeBtnLogo;// wiiflow logo in the title bar - shows the credits
 
 s16 m_homeBtnShutdown;
@@ -106,7 +106,10 @@ bool CMenu::_Home(void)
 	_showHome();
 	/* start on Shutdown */
 	m_btnMgr.deselect();
-	m_btnMgr.setSelected(m_locked ? m_homeBtnSelPlugin : m_homeBtnShutdown);
+	if(!m_locked)
+		m_btnMgr.setSelected(m_homeBtnShutdown);
+	else if(_streamsSet())
+		m_btnMgr.setSelected(m_homeBtnStream);
 
 	while(!m_exit)
 	{
@@ -170,13 +173,11 @@ bool CMenu::_Home(void)
 			}
 			else if(m_btnMgr.selected(m_homeBtnThemeM) || m_btnMgr.selected(m_homeBtnThemeP))
 				_homeTheme(m_btnMgr.selected(m_homeBtnThemeP) ? 1 : -1);
-			else if(m_btnMgr.selected(m_homeBtnSelPlugin))
+			else if(m_btnMgr.selected(m_homeBtnStream))
 			{
 				_hideHome();
-				_PluginSettings();
-				if(m_refreshGameList || m_homeClose)
-					break;
-				_showHome();
+				_launchStream();
+				_showHome();// only back here if it didn't start
 			}
 		}
 		else if(BTN_HOME_PRESSED)
@@ -331,7 +332,8 @@ void CMenu::_showHome(void)
 		m_btnMgr.show(m_homeBtnReloadCache);
 		m_btnMgr.show(m_homeBtnLogo);
 	}
-	m_btnMgr.show(m_homeBtnSelPlugin);
+	if(_streamsSet())
+		m_btnMgr.show(m_homeBtnStream);
 
 	m_btnMgr.show(m_homeLblBattery);
 
@@ -373,7 +375,7 @@ void CMenu::_hideHome(bool instant)
 	m_btnMgr.hide(m_homeLblTitle, instant);
 
 	m_btnMgr.hide(m_homeBtnReloadCache, instant);
-	m_btnMgr.hide(m_homeBtnSelPlugin, instant);
+	m_btnMgr.hide(m_homeBtnStream, instant);
 	m_btnMgr.hide(m_homeBtnLogo, instant);
 
 	m_btnMgr.hide(m_homeBtnShutdown, instant);
@@ -433,10 +435,11 @@ void CMenu::_initHomeAndExitToMenu()
 	m_homeBtnThemeP = _addPicButton("HOME/THEME_PLUS", theme.btnTexPlus, theme.btnTexPlusS, thX + thW - thH, thY, thH, thH);
 	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 195, 328, 250, 48, theme.btnFontColor);
 
-	/* small plugins button in the title bar, right of the title */
-	SFont pluginFont = theme.txtFont;
-	pluginFont.lineSpacing = pluginFont.fSize;// text is centred on its line height: the text font's taller lines sit it too low
-	m_homeBtnSelPlugin = _addButton("HOME/PLUGINS", pluginFont, L"", 540, 25, 80, 30, theme.btnFontColor);
+	/* small stream button in the title bar, right of the title. It has the place of the Plugins button
+	   it replaced, which themes set as HOME/PLUGINS */
+	SFont streamFont = theme.txtFont;
+	streamFont.lineSpacing = streamFont.fSize;// text is centred on its line height: the text font's taller lines sit it too low
+	m_homeBtnStream = _addButton("HOME/PLUGINS", streamFont, L"", 540, 25, 80, 30, theme.btnFontColor);
 
 	/* wiiflow logo at the left of the title bar; pointer only, shows the credits */
 	TexData texLogo;
@@ -464,7 +467,7 @@ void CMenu::_initHomeAndExitToMenu()
 	}
 	_setHideAnim(m_homeBtnReloadCache, "HOME/RELOAD_CACHE", -50, 0, 1.f, 0.f);
 
-	_setHideAnim(m_homeBtnSelPlugin, "HOME/PLUGINS", 0, 0, -2.f, 0.f);
+	_setHideAnim(m_homeBtnStream, "HOME/PLUGINS", 0, 0, -2.f, 0.f);
 	_setHideAnim(m_homeBtnLogo, "HOME/LOGO", 0, 0, -2.f, 0.f);
 
 	_setHideAnim(m_homeLblBattery, "HOME/BATTERY", 0, 0, -2.f, 0.f);
@@ -516,7 +519,7 @@ void CMenu::_textHome(void)
 	m_btnMgr.setText(m_homeLblTitle, wfmt(L"%s %s - Fork", APP_NAME, APP_VERSION));
 	#endif
 	m_btnMgr.setText(m_homeBtnReloadCache, _t("home2", L"Reload Cache"));
-	m_btnMgr.setText(m_homeBtnSelPlugin, _t("home14", L"Plugins"));
+	m_btnMgr.setText(m_homeBtnStream, _t("home16", L"Stream"));
 
 	m_btnMgr.setText(m_homeBtnShutdown, _t("home13", L"Shutdown"));
 	m_btnMgr.setText(m_homeBtnWiiMenu, _t("home15", L"Wii Menu"));

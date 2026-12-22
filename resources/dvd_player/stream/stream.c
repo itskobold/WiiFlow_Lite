@@ -79,6 +79,7 @@ extern const stream_info_t stream_info_rtsp_sip;
 
 extern const stream_info_t stream_info_cue;
 extern const stream_info_t stream_info_null;
+extern const stream_info_t stream_info_http;
 extern const stream_info_t stream_info_mf;
 extern const stream_info_t stream_info_ffmpeg;
 extern const stream_info_t stream_info_file;
@@ -88,6 +89,7 @@ extern const stream_info_t stream_info_bluray;
 
 static const stream_info_t* const auto_open_streams[] = {
     &stream_info_dvdnav,
+    &stream_info_http,
     &stream_info_null,
     NULL
 };

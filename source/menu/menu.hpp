@@ -862,6 +862,9 @@ private:
 	bool _requireUsb(bool backAllowed);
 	void _welcome(void);
 	void _launchDiscTray(bool configHeld);
+	bool _streamsSet(void);
+	void _launchStream(void);
+	bool _streamHomeWanted(void);
 	bool _ExitTo();
 	void _Shutdown();
 	void _about(bool help = false);

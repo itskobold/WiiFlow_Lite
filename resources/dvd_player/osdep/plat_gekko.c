@@ -17,8 +17,8 @@
  */
 
 /*
- * WiiFlow's DVD player: the console side. MPlayer CE cut down to playing the
- * DVD-Video in the drive, started by WiiFlow (source/menu/menu_startup.cpp),
+ * WiiFlow's DVD and stream player: the console side. MPlayer CE cut down to
+ * playing the DVD-Video in the drive or a stream from tools/stream_server, started by WiiFlow (source/menu/menu_startup.cpp),
  * which it returns to. Arguments, all optional:
  *
  *   warm=1     WiiFlow has just read the disc: take it over as it spins
@@ -26,6 +26,9 @@
  *   alang=XX   the audio / subtitle / menu language preferred
  *   slang=XX
  *   logsync=1  write the log line by line (finds a hang, but slows the start)
+ *   stream=ADDRESS[:PORT]  play that server's streams, not the disc. B returns to
+ *              WiiFlow, HOME to its Home menu, left/right change the stream
+ *   sound=FILE the rain and music to play with the stream (osdep/ambience.c)
  */
 
 #include <stdio.h>
@@ -39,6 +42,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/usbstorage.h>
 #include <ogc/dvd.h>
+#include <network.h>
 #include <sdcard/wiisd_io.h>
 #include <di/di.h>
 #include <fat.h>
@@ -52,6 +56,9 @@
 #include "gx_supp.h"
 #include "plat_gekko.h"
 #include "resfs.h"
+#include "ambience.h"
+#include "keycodes.h"
+#include "stream/stream_http.h"
 #include "input/input.h"
 
 extern u32 __di_check_ahbprot(void);
@@ -64,6 +71,7 @@ extern int enable_restore_points;
 #define WARM_TIMEOUT_MS 3000
 
 bool dvd_mode = true;
+bool stream_mode = false;
 int dir_play = 0;
 bool reset_pressed = false;
 bool power_pressed = false;
@@ -72,6 +80,8 @@ static bool playback_started = false;
 static char data_dir[192];	/* "" when there is nowhere to write */
 static bool log_sync = false;
 static bool warm = false;
+static char stream_server[80], sound_file[192];
+static bool home_wanted = false;	/* WiiFlow's Home menu, when it is back */
 
 static const DISC_INTERFACE *dvd = &__io_wiidvd;
 static bool sd_mounted = false, usb_mounted = false;
@@ -206,20 +216,40 @@ static bool mount_usb(int number)
 	return number == 1 && fatMount("usb", usb, 0, 2, 128);
 }
 
-/* Mount only the device the data folder is on. Without one the disc still
-   plays, its keys are just worked out again each time. */
+/* A path of WiiFlow's (sd:/... or usb1:/...) as one of the player's, its device
+   mounted. false: it can't be used. */
+static bool use_path(char *path)
+{
+	static int usb_number = 0;	/* the partition mounted as usb: */
+	static bool sd_tried = false;
+
+	if (!strncmp(path, "sd:/", 4)) {
+		if (!sd_tried)
+			sd_mounted = __io_wiisd.startup() && __io_wiisd.isInserted() &&
+				fatMount("sd", &__io_wiisd, 0, 2, 128);
+		sd_tried = true;
+		return sd_mounted;
+	}
+	if (!strncmp(path, "usb", 3) && path[3] >= '1' && path[3] <= '4' && path[4] == ':') {
+		int number = path[3] - '0';
+
+		if (!usb_number) {
+			usb_number = number;
+			usb_mounted = mount_usb(number);
+		}
+		if (!usb_mounted || number != usb_number)
+			return false;
+		memmove(path + 3, path + 4, strlen(path + 4) + 1);
+		return true;
+	}
+	return false;
+}
+
+/* Only the device the data folder is on (and for a stream those of the sounds).
+   Without one the disc still plays, its keys are just worked out again each time. */
 static void mount_data(void)
 {
-	bool ok = false;
-
-	if (!strncmp(data_dir, "sd:/", 4))
-		ok = sd_mounted = __io_wiisd.startup() && __io_wiisd.isInserted() &&
-			fatMount("sd", &__io_wiisd, 0, 2, 128);
-	else if (!strncmp(data_dir, "usb", 3) && data_dir[3] >= '1' && data_dir[3] <= '4' && data_dir[4] == ':') {
-		ok = usb_mounted = mount_usb(data_dir[3] - '0');
-		memmove(data_dir + 3, data_dir + 4, strlen(data_dir + 4) + 1);
-	}
-	if (ok)
+	if (use_path(data_dir))
 		mkdir(data_dir, 0777);
 	else
 		data_dir[0] = 0;
@@ -227,7 +257,8 @@ static void mount_data(void)
 
 static void shutdown_devices(void)
 {
-	DI_Close();
+	if (!stream_mode)
+		DI_Close();
 
 	if (sd_mounted) {
 		fatUnmount("sd:");
@@ -326,10 +357,95 @@ void plat_playback_started(void)
 	verbose = 0;	/* -v was for the start only */
 }
 
+/* ------------------------------------------------------------------ the stream */
+
+#define STREAM_TRIES 5		/* in a row, without a picture in between */
+#define STREAM_LOG_MS 10000
+
+static volatile bool stream_stepped = false;
+static int stream_failed = 0;
+static int stream_frames = 0;	/* since the last connection */
+extern float cache_fill_status;
+
+static void leave_stream(void)
+{
+	http_stream_cancel();
+	mp_input_queue_cmd(mp_input_parse_cmd("quit 3"));
+}
+
+void plat_stream_key(int key)
+{
+	int dir = key == KEY_RIGHT ? 1 : key == KEY_LEFT ? -1 : 0;
+
+	if (key == 'z' || key == 'b') {
+		home_wanted = key == 'z';
+		leave_stream();
+	} else if (dir && http_stream_count() > 1) {
+		http_stream_step(dir);
+		stream_stepped = true;
+		http_stream_cancel();
+		mp_input_queue_cmd(mp_input_parse_cmd("pt_step 1 1"));
+	}
+}
+
+/* The stream has ended or didn't open: connect again? */
+bool plat_stream_again(void)
+{
+	stream_frames = 0;
+	if (power_pressed || reset_pressed)
+		return false;
+	if (stream_stepped) {
+		stream_stepped = false;
+		stream_failed = 0;
+		return true;
+	}
+	if (++stream_failed >= STREAM_TRIES)
+		return false;
+	LOG("connecting again (%d)\n", stream_failed);
+	usleep(1000 * 1000);
+	return true;
+}
+
+/* How well it plays, in the log: 30 frames a second and a cache that stays
+   filled are a picture without stutter. */
+static void stream_frame(void)
+{
+	static u64 last = 0;
+	static u32 last_received = 0;
+	static int frames = 0;
+	u64 now = gettime();
+	u32 ms = ticks_to_millisecs(now - last);
+
+	stream_failed = 0;
+	/* not on the first frame: MPlayer clears its messages after that one */
+	if (++stream_frames == 5 && http_stream_count() > 1)
+		set_osd_msg(OSD_MSG_TEXT, 1, 3000, "%s", http_stream_name());
+	if (stream_frames == 1 || last == 0) {
+		last = now;
+		last_received = http_stream_received();
+		frames = 0;
+		return;
+	}
+	frames++;
+	if (ms >= STREAM_LOG_MS) {
+		u32 bytes = http_stream_received() - last_received;
+
+		LOG("%d.%d frames/s, %u kbit/s, cache %d%%\n", frames * 1000 / ms,
+			(int)((u64)frames * 10000 / ms % 10), (unsigned)((u64)bytes * 8 / ms),
+			(int)cache_fill_status);
+		last = now;
+		last_received += bytes;
+		frames = 0;
+	}
+}
+
 /* The first picture: what the wait was for. Called for every frame. */
 void plat_frame_shown(void)
 {
 	static bool shown = false;
+
+	if (stream_mode)
+		stream_frame();
 
 	if (!shown) {
 		shown = true;
@@ -347,6 +463,28 @@ static void leave(const char *why)
 	LOG("%s: power=%d reset=%d\n", why, power_pressed, reset_pressed);
 	stop_watch();
 	stop_input();
+	if (stream_mode) {
+		char path[sizeof(data_dir) + 16];
+		FILE *f;
+
+		ambience_stop();
+		if (data_dir[0]) {
+			snprintf(path, sizeof(path), "%s/last", data_dir);
+			if (http_stream_count() > 1 && (f = fopen(path, "w"))) {
+				fprintf(f, "%d\n", http_stream_current());
+				fclose(f);
+			}
+			snprintf(path, sizeof(path), "%s/home", data_dir);
+			if (home_wanted && (f = fopen(path, "w")))
+				fclose(f);
+		}
+		log_console_close_file();
+		shutdown_devices();
+		net_deinit();
+		if (power_pressed)
+			SYS_ResetSystem(SYS_POWEROFF, 0, 0);
+		return;
+	}
 	LOG("stopping the disc\n");
 	/* The drive keeps its power in standby with the yellow light (and in
 	 * WiiFlow), so the disc would spin on. WiiFlow resets the drive before it
@@ -421,6 +559,44 @@ static char *player_args[] = {
 	"dvdnav://"
 };
 
+static char *stream_args[] = {
+	"streamplayer",
+	"-nosound",
+	"-subfont-osd-scale", "3", "-subfont-text-scale", "3",
+	"-cache", "3072", "-cache-min", "15",
+	"-quiet",
+	"-v",
+	"stream://"
+};
+
+/* The network, the sounds and the entry to start with. */
+static void start_stream(void)
+{
+	char path[sizeof(data_dir) + 16], ip[16] = "";
+	int entry = 0;
+	s32 ret;
+	FILE *f;
+
+	if (data_dir[0]) {
+		snprintf(path, sizeof(path), "%s/last", data_dir);
+		if ((f = fopen(path, "r"))) {
+			if (fscanf(f, "%d", &entry) != 1)
+				entry = 0;
+			fclose(f);
+		}
+	}
+	if (sound_file[0] && use_path(sound_file))
+		ambience_start(sound_file, use_path);
+
+	printf("\n\n    Connecting to the stream...\n");
+	ret = if_config(ip, NULL, NULL, true, 20);
+	LOG("network: %d %s\n", ret, ip);
+	if (ret < 0)
+		preflight_fail("The network connection couldn't be started.\n\n"
+			"    Check the Wii's internet settings.");
+	http_stream_setup(stream_server, CONF_GetAspectRatio() == CONF_ASPECT_16_9, entry);
+}
+
 static void parse_args(int argc, char *argv[])
 {
 	for (int i = 1; i < argc; i++) {
@@ -434,6 +610,11 @@ static void parse_args(int argc, char *argv[])
 			snprintf(alang, sizeof(alang), "%s", a + 6);
 		else if (!strncmp(a, "slang=", 6) && a[6])
 			snprintf(slang, sizeof(slang), "%s", a + 6);
+		else if (!strncmp(a, "stream=", 7) && a[7]) {
+			snprintf(stream_server, sizeof(stream_server), "%s", a + 7);
+			stream_mode = true;
+		} else if (!strncmp(a, "sound=", 6))
+			snprintf(sound_file, sizeof(sound_file), "%s", a + 6);
 		else if (!strcmp(a, "warm=1"))
 			warm = true;
 		else if (!strcmp(a, "logsync=1"))
@@ -465,7 +646,8 @@ void plat_init(int *argc, char **argv[])
 	mount_data();
 	LOG("data folder: %s\n", data_dir[0] ? data_dir : "none");
 	if (data_dir[0]) {
-		snprintf(log_file, sizeof(log_file), "%s/dvdplayer.log", data_dir);
+		snprintf(log_file, sizeof(log_file), "%s/%s", data_dir,
+			stream_mode ? "stream.log" : "dvdplayer.log");
 		log_console_set_file(log_file, log_sync);
 	}
 
@@ -476,6 +658,15 @@ void plat_init(int *argc, char **argv[])
 	strcpy(MPLAYER_LIBDIR, RESFS_ROOT);
 	setenv("HOME", RESFS_ROOT, 1);
 
+	enable_restore_points = 0;
+	if (stream_mode) {
+		start_stream();
+		log_console_enable_video(false);
+		*argc = sizeof(stream_args) / sizeof(char *);
+		*argv = stream_args;
+		return;
+	}
+
 	/* the keys found are kept, and only looked for in the titles played */
 	if (data_dir[0]) {
 		snprintf(path, sizeof(path), "%s/keys", data_dir);
@@ -485,7 +676,6 @@ void plat_init(int *argc, char **argv[])
 		setenv("DVDCSS_CACHE", "off", 1);
 	setenv("DVDCSS_VERBOSE", "2", 1);
 	setenv("DVDREAD_NOKEYS", "1", 1);
-	enable_restore_points = 0;
 
 	DI_UseCache(false);	/* libdvdcss does its own buffering (device.c) */
 	DI_Init();
@@ -506,10 +696,13 @@ void plat_deinit(int rc)
 	log_console_deinit();
 	mpviClear();
 
-	if (!playback_started && !power_pressed && !reset_pressed && rc != EXIT_RC_CONFIRMED) {
+	if ((!playback_started || stream_mode) && !power_pressed && !reset_pressed && rc != EXIT_RC_CONFIRMED) {
 		mpviSetup(0, true);
 		log_console_init(vmode, 0);
-		show_message("The disc couldn't be played.");
+		show_message(!stream_mode ? "The disc couldn't be played." :
+			playback_started ? "The stream has stopped." :
+			"The stream couldn't be opened.\n\n"
+			"    Is the stream server running on the computer?");
 		log_console_deinit();
 		mpviClear();
 	}

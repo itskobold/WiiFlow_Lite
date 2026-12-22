@@ -1,0 +1,4 @@
+# WiiFlow's streams, one per line: name | link
+# With one line the Wii has no stream to change to; with more, left and right do.
+# "test" instead of a link is a moving test picture made on this computer.
+Earth from Space | https://www.youtube.com/watch?v=tj4knR4r1UU

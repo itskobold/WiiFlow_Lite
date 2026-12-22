@@ -31,6 +31,10 @@ extern bool dvd_mode;
 void plat_playback_started(void);
 void plat_frame_shown(void);
 void plat_home_pressed(void);
+
+extern bool stream_mode;	/* a stream instead of the disc */
+bool plat_stream_again(void);
+void plat_stream_key(int key);
 #endif
 
 #endif
