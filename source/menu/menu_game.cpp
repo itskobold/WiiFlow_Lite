@@ -145,6 +145,7 @@ void CMenu::_cleanupBanner(bool gamechange, bool keepSound)
 	if(!keepSound)
 		m_gameSound.FreeMemory();
 	_stopGameSoundThread();// stop banner and gamesound loading
+	m_previewGameID.clear();
 	m_banner.DeleteBanner(gamechange);
 	//movie
 	_cleanupVideo();
@@ -196,6 +197,7 @@ bool CMenu::_startVideo()
 	{
 		m_gameSound.FreeMemory();
 		_stopGameSoundThread();
+		m_previewGameID.clear();// its sound is replaced by the trailer's
 		m_banner.SetShowBanner(false);
 		/* Lets play the movie */
 		movie.Init(THP_Path);
@@ -481,6 +483,7 @@ void CMenu::_game(bool launch)
 				if(m_newGame)
 				{
 					m_newGame = false;
+					m_previewGameID.clear();// its banner was downloaded or deleted: load again, even for the same game ID
 					startGameSound = 1;
 					_playGameSound(true);// left/right: the same stand-in sound isn't replayed
 				}
@@ -1330,6 +1333,8 @@ void * CMenu::_gameSoundThread(void *obj)
 		m->m_gamesound_changed = true;
 		m->m_gameSound.FreeMemory();// frees previous game sound
 	}
+	if(GameHdr->type == TYPE_WII_GAME && m_banner.GetSelectedGame() && m->m_gamesound_changed)
+		m->m_previewGameID = GameHdr->id;
 	m->m_soundThrdBusy = false;
 	return NULL;
 }
@@ -1341,6 +1346,11 @@ void CMenu::_playGameSound(bool keepSameSound)// starts banner and gamesound loa
 	/* keepSameSound: keep a stand-in sound that has been played (not one still waiting to start,
 	   m_gamesound_changed), so the thread can leave it be if the next game has the same one */
 	_stopGameSoundThread();
+	/* moved between a Wii game and its mods or game apps: the banner and its sound are the same, so
+	   both simply go on (or stay quiet, if the sound has finished) */
+	const dir_discHdr *GameHdr = CoverFlow.getHdr();
+	if(keepSameSound && m_bnrSndVol != 0 && GameHdr->type == TYPE_WII_GAME && m_previewGameID == GameHdr->id)
+		return;
 	keepSameSound = keepSameSound && !m_gamesound_changed && !m_gameSoundKey.empty() && m_gameSound.IsLoaded();
 	_cleanupBanner(true, keepSameSound);
 	m_keepSameSound = keepSameSound;
