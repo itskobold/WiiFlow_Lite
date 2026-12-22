@@ -99,6 +99,64 @@ static string nandName(const char *fat)
 	return out;
 }
 
+/* The bar under the wait animation (CVideo::setWaitProgress), for the copies below: a part of it
+   (from..to) for each step, filled as that step's bytes go by. Outside a step they aren't counted. */
+static float barFrom = 0.f, barTo = 0.f;
+static u32 barTotal = 0, barDone = 0;
+
+static void barStep(float from, float to, u32 bytes)
+{
+	barFrom = from;
+	barTo = to;
+	barTotal = bytes;
+	barDone = 0;
+	m_vid.setWaitProgress(from);
+}
+
+static void barAdd(u32 bytes)
+{
+	if(barTotal == 0)
+		return;
+	barDone = bytes < barTotal - barDone ? barDone + bytes : barTotal;
+	m_vid.setWaitProgress(barFrom + (barTo - barFrom) * ((float)barDone / (float)barTotal));
+}
+
+/* the bar goes; the animation stays until hideWaitMessage */
+static void barEnd(void)
+{
+	barTotal = 0;
+	m_vid.setWaitProgress(-1.f);
+}
+
+/* bytes in a NAND folder (whole clusters), and in a folder of the card or drive */
+static u32 nandDirBytes(const string &path)
+{
+	u32 clusters = 0, inodes = 0;
+	return ISFS_GetUsage(path.c_str(), &clusters, &inodes) >= 0 ? clusters * 0x4000 : 0;
+}
+
+static u32 cardDirBytes(const string &path)
+{
+	u32 total = 0;
+	DIR *dir = opendir(path.c_str());
+	if(dir == NULL)
+		return 0;
+	struct dirent *ent;
+	while((ent = readdir(dir)) != NULL)
+	{
+		if(strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+			continue;
+		string file = path + "/" + ent->d_name;
+		struct stat st;
+		if(ent->d_type == DT_DIR)
+			total += cardDirBytes(file);
+		else if(stat(file.c_str(), &st) == 0)
+			total += st.st_size;
+	}
+	closedir(dir);
+	return total;
+}
+
 /* the entries of a NAND folder; false if it can't be read. A missing folder has none. */
 static bool nandList(const string &path, vector<string> &names)
 {
@@ -157,7 +215,10 @@ static u8 *nandReadFile(const string &path, u32 &size)
 				data = NULL;
 			}
 			else
+			{
 				done += n;
+				barAdd(n);
+			}
 		}
 		size = len;
 	}
@@ -321,8 +382,11 @@ static bool copyCardToNand(const string &fat, const string &nand, const string &
 				ok = false;
 			size_t n;
 			while(ok && (n = fread(buffer, 1, SAVE_BLOCK, f)) > 0)
+			{
 				if(ISFS_Write(fd, buffer, n) != (s32)n)
 					ok = false;
+				barAdd(n);
+			}
 			if(ok && ferror(f))
 				ok = false;
 			if(fd >= 0)
@@ -444,11 +508,17 @@ static bool mirrorCardDir(const string &from, const string &to)
 				fsop_deleteFile(dst.c_str());
 			ok = mirrorCardDir(src, dst) && ok;
 		}
-		else if(!sameCardFile(src, dst))
+		else
 		{
-			if(fsop_FolderExist(dst.c_str()))
-				fsop_deleteFolder(dst.c_str());
-			ok = copyCardFile(src, dst) && ok;
+			if(!sameCardFile(src, dst))
+			{
+				if(fsop_FolderExist(dst.c_str()))
+					fsop_deleteFolder(dst.c_str());
+				ok = copyCardFile(src, dst) && ok;
+			}
+			struct stat st;
+			if(barTotal != 0 && stat(src.c_str(), &st) == 0)
+				barAdd(st.st_size);
 		}
 	}
 	closedir(dir);
@@ -714,15 +784,20 @@ void CMenu::_savesToUsb(void)
 	for(size_t i = 0; i < pending.size(); ++i)
 	{
 		const string &line = pending[i];
+		const float from = (float)i / pending.size(), to = (float)(i + 1) / pending.size();
 		bool done;
 		if(line.compare(0, strlen(PENDING_WII_EMU), PENDING_WII_EMU) == 0)
 		{
 			string id4 = line.substr(strlen(PENDING_WII_EMU));
+			if(id4.size() == 4)
+				barStep(from, to, cardDirBytes(emuTitleDir(_savesNandRoot(), id4.c_str()) + "/data"));
 			done = id4.size() != 4 || emuSaveToSlot(_savesNandRoot(), _saveTitleDir(id4.c_str(), NULL), id4.c_str());
 		}
 		else if(line.compare(0, strlen(PENDING_WII), PENDING_WII) == 0)
 		{
 			string id4 = line.substr(strlen(PENDING_WII));
+			if(id4.size() == 4)
+				barStep(from, to, nandDirBytes(nandTitleDir(id4.c_str()) + "/data"));
 			done = id4.size() == 4 && saveFromNand(_saveTitleDir(id4.c_str(), NULL), id4.c_str());
 			done = done || id4.size() != 4;
 		}
@@ -731,6 +806,7 @@ void CMenu::_savesToUsb(void)
 		if(!done)
 			left.push_back(line);
 	}
+	barEnd();
 	writePending(file, left);
 }
 
@@ -773,6 +849,7 @@ static bool writeMiiDb(const u8 *db, const u8 *old)
 	for(u32 pos = 0; ok && pos < MII_DB_SIZE; pos += SAVE_BLOCK)
 	{
 		u32 n = MII_DB_SIZE - pos < SAVE_BLOCK ? MII_DB_SIZE - pos : SAVE_BLOCK;
+		barAdd(n);
 		if(old != NULL && memcmp(db + pos, old + pos, n) == 0)
 			continue;
 		memcpy(buffer, db + pos, n);
@@ -809,6 +886,7 @@ static void emuMiisToNand(const string &emuFile, const string &backupDir)
 	else
 	{
 		bool kept = true;
+		barStep(0.f, 1.f, 0);
 		if(real != NULL)
 		{
 			string first = backupDir + "/real_nand_first.dat";
@@ -823,6 +901,7 @@ static void emuMiisToNand(const string &emuFile, const string &backupDir)
 			bool ok = false;
 			for(int t = 0; t < 2 && !ok; ++t)
 			{
+				barStep(0.f, 1.f, 2 * MII_DB_SIZE);// written, then read back
 				/* the second time, every block */
 				bool wrote = t == 0 ? writeMiiDb(emu, real) : writeMiiDb(emu, NULL);
 				u8 *back = nandReadFile(MIIPATH, backSize);
@@ -831,6 +910,7 @@ static void emuMiisToNand(const string &emuFile, const string &backupDir)
 			}
 			gprintf("Miis: the emuNAND's put on the NAND: %s\n", ok ? "yes" : "FAILED");
 		}
+		barEnd();
 	}
 	free(real);
 	free(emu);
@@ -864,6 +944,8 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 	if(hdr == NULL || hdr->type != TYPE_WII_GAME)
 		return true;
 	const bool usb = _usbSavesOn();
+	/* the copies below can take a while: the wait animation, with a bar (an _error takes it away) */
+	_showWaitMessage();
 	if(usb && !_usbSavesReady())
 	{
 		_error(_t("errsave3", L"The saves drive (USB) wasn't found, so this didn't start. Plug it in and try again."));
@@ -886,7 +968,10 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 	string marker = dir + "/" SAVE_MARKER_FILE;
 	const wstringEx where = usb ? _t("errsave6", L"the saves drive (USB)") : _t("errsave7", L"the SD card");
 
-	/* 1. the slots up to date with the save on the NAND (also a copy back still owed) */
+	/* 1. the slots up to date with the save on the NAND (also a copy back still owed): the whole
+	   bar if that's all there is to do, or the first third */
+	const bool swap = dir.empty() || readText(marker) != owner;
+	barStep(0.f, swap ? .33f : 1.f, nandDirBytes(nandTitleDir(id4.c_str()) + "/data"));
 	if(dir.empty() || !saveFromNand(dir, id4.c_str()))
 	{
 		_error(wfmt(_fmt("errsave1", L"Couldn't copy the game's save from the NAND to %ls, so it was not started."), where.c_str()));
@@ -894,6 +979,7 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 	}
 	string pendingFile = m_settingsDir + "/" USB_PENDING_FILE;
 	string current = readText(marker);
+	barEnd();
 
 	gprintf("Saves: %s: NAND save checked (marker \"%s\")\n", id4.c_str(), current.c_str());
 	/* the game itself with save emulation: it uses the emuNAND's save, not the NAND's */
@@ -937,7 +1023,11 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 				string slot = dir + "/" + slotName(SAVE_OWNER_GAME);
 				bool ok;
 				if(fsop_FolderExist(slot.c_str()))
+				{
+					barStep(.33f, 1.f, cardDirBytes(slot));
 					ok = mirrorCardDir(slot, data);
+					barEnd();
+				}
 				else
 				{
 					if(fsop_FolderExist(data.c_str()))
@@ -993,6 +1083,7 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 	}
 	string titleDir = nandTitleDir(id4.c_str());
 	string nandData = titleDir + "/data";
+	barStep(.33f, 1.f, cardDirBytes(slot));
 	bool ok = (nandIsDir(titleDir) || ISFS_CreateDir(titleDir.c_str(), 0, 3, 3, 3) >= 0)
 		&& (nandIsDir(nandData) || ISFS_CreateDir(nandData.c_str(), 0, 3, 3, 3) >= 0)
 		&& clearNandDir(nandData) && copyCardToNand(slot, nandData, "", attrs);
@@ -1012,6 +1103,7 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 		_error(wfmt(_fmt("errsave2", L"Couldn't put this game's save on the NAND, so it was not started. The saves are kept on %ls."), where.c_str()));
 		return false;
 	}
+	barEnd();
 	writeText(marker, owner);
 	addPending(pendingFile, PENDING_WII + id4);
 	gprintf("Saves: %s: %s's save put on the NAND\n", id4.c_str(), owner.c_str());
