@@ -522,8 +522,9 @@ bool CMenu::init(bool usb_mounted)
 	MusicPlayer.Init(m_cfg, m_musicDir, fmt("%s/music", m_themeDataDir.c_str()));
 	m_music_info = m_cfg.getBool("GENERAL", "display_music_info", false);
 	MusicPlayer.SetResampleSetting(m_cfg.getBool("general", "resample_to_48khz", false));
-	/* rain under the music: <wiiflow folder>/rain.mp3, looped, at its own volume */
-	MusicPlayer.InitRain(fmt("%s/rain.mp3", m_dataDir.c_str()), min(max(0, m_cfg.getInt("GENERAL", "sound_volume_rain", 64)), 255));
+	/* the scape under the music (menu_theme.cpp), looped, at its own volume */
+	MusicPlayer.SetScapeVolume(min(max(0, m_cfg.getInt("GENERAL", "sound_volume_rain", 64)), 255));
+	MusicPlayer.SetScape(_scapePath().c_str());
 
 	/* set sound volumes */
 	CoverFlow.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_gui", 255));// the coverflow's click is a GUI sound
@@ -1351,6 +1352,7 @@ void CMenu::_buildMenus(void)
 	_initCoverBanner();
 	_initWBFSMenu();
 	_initHomeAndExitToMenu();
+	_initThemeMenu();
 	_initStreamMenu();
 	_initAboutMenu();
 	_initExplorer();
@@ -1379,6 +1381,7 @@ void CMenu::_updateText(void)
 	_textCoverBanner();
 	_textWBFS();
 	_textHome();
+	_textThemeMenu();
 	_textExitTo();
 	_textShutdown();
 	_textExplorer();

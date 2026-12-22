@@ -857,7 +857,16 @@ private:
 	bool _wbfsOp(WBFS_OP op);
 	bool _Home();
 	bool _homeFromMenu(void);
-	void _homeTheme(int direction);
+	string _scapePath(void);
+	void _ThemeMenu(void);
+	void _themeSpin(int i, int direction);
+	bool _themeSliders(void);
+	void _setThemeSlider(int i, int volume);
+	void _drawThemeKnob(int i, bool hot);
+	void _initThemeMenu(void);
+	void _textThemeMenu(void);
+	void _showThemeMenu(void);
+	void _hideThemeMenu(bool instant = false);
 	void _launchDisc(void);
 	/* menu_startup.cpp */
 	bool _usbDrivePresent(bool remount);

@@ -34,14 +34,9 @@ s16 m_homeBtnLogo;// wiiflow logo in the title bar - shows the credits
 
 s16 m_homeBtnShutdown;
 s16 m_homeBtnWiiMenu;
-s16 m_homeLblTheme;// theme spinner, where Exit To was (Exit To is in the settings now)
-s16 m_homeBtnThemeM;
-s16 m_homeBtnThemeP;
+s16 m_homeBtnTheme;// opens the theme menu; where Exit To was (Exit To is in the settings now)
 
 s16 m_homeLblBattery;
-
-static vector<string> homeThemes;
-static int homeCurTheme = 0;
 
 /* exit to menu */
 s16 m_exittoLblTitle;
@@ -82,28 +77,9 @@ bool CMenu::_homeFromMenu(void)
 	return m_exit || m_reloadCacheReq;
 }
 
-/* theme spinner: the new theme is loaded (WiiFlow reloads) when the Home menu closes */
-void CMenu::_homeTheme(int direction)
-{
-	if(homeThemes.empty())
-		return;
-	homeCurTheme = (homeCurTheme + direction + (int)homeThemes.size()) % (int)homeThemes.size();
-	m_themeName = homeThemes[homeCurTheme];
-	m_cfg.setString("GENERAL", "theme", m_themeName);
-	m_btnMgr.setText(m_homeLblTheme, wstringEx(m_themeName));
-}
-
 bool CMenu::_Home(void)
 {
 	string openTheme = m_themeName;
-	listThemes(m_themeDir.c_str(), homeThemes);
-	homeCurTheme = 0;
-	for(u32 t = 0; t < homeThemes.size(); ++t)
-		if(homeThemes[t] == m_themeName)
-		{
-			homeCurTheme = t;
-			break;
-		}
 	m_homeDepth++;
 	m_homeClose = false;
 	_prepareStream();
@@ -204,8 +180,20 @@ bool CMenu::_Home(void)
 				}
 				_showHome();
 			}
-			else if(m_btnMgr.selected(m_homeBtnThemeM) || m_btnMgr.selected(m_homeBtnThemeP))
-				_homeTheme(m_btnMgr.selected(m_homeBtnThemeP) ? 1 : -1);
+			else if(m_btnMgr.selected(m_homeBtnTheme))
+			{
+				_hideHome();
+				_ThemeMenu();
+				if(m_themeName != openTheme)// another theme: WiiFlow reloads with it, below
+					break;
+				if(m_homeClose)
+				{
+					if(closeWithHome())
+						break;
+					continue;
+				}
+				_showHome();
+			}
 			else if(m_btnMgr.selected(m_homeBtnStream))
 			{
 				StreamEnd end = _playStream(fromStream);
@@ -363,9 +351,7 @@ void CMenu::_showHome(void)
 		m_btnMgr.show(m_homeBtnShutdown);
 		if(!isWiiVC)
 			m_btnMgr.show(m_homeBtnWiiMenu);
-		m_btnMgr.show(m_homeLblTheme);
-		m_btnMgr.show(m_homeBtnThemeM);
-		m_btnMgr.show(m_homeBtnThemeP);
+		m_btnMgr.show(m_homeBtnTheme);
 		m_btnMgr.show(m_homeBtnReloadCache);
 		m_btnMgr.show(m_homeBtnLogo);
 	}
@@ -417,9 +403,7 @@ void CMenu::_hideHome(bool instant)
 
 	m_btnMgr.hide(m_homeBtnShutdown, instant);
 	m_btnMgr.hide(m_homeBtnWiiMenu, instant);
-	m_btnMgr.hide(m_homeLblTheme, instant);
-	m_btnMgr.hide(m_homeBtnThemeM, instant);
-	m_btnMgr.hide(m_homeBtnThemeP, instant);
+	m_btnMgr.hide(m_homeBtnTheme, instant);
 
 	m_btnMgr.hide(m_homeLblBattery, instant);
 
@@ -459,24 +443,20 @@ void CMenu::_initHomeAndExitToMenu()
 	_addUserLabels(m_homeLblUser, ARRAY_SIZE(m_homeLblUser), "HOME");
 	m_homeLblTitle = _addLabel("HOME/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 
-	/* one column, top to bottom: shutdown, wii menu, theme, reload cache */
+	/* one column, top to bottom: shutdown, stream, theme, reload cache. Wii Menu is the small button in
+	   the title bar, right of the title. Themes set the two places as HOME/WII_MENU (under Shutdown)
+	   and HOME/PLUGINS (title bar), from the buttons that were there before. Without a stream server
+	   there's no Stream button: Wii Menu takes the place under Shutdown */
+	const bool streams = _streamsSet();
+	SFont smallFont = theme.txtFont;
+	smallFont.lineSpacing = smallFont.fSize;// text is centred on its line height: the text font's taller lines sit it too low
+	auto addColumnBtn = [&]() { return _addButton("HOME/WII_MENU", theme.btnFont, L"", 195, 196, 250, 48, theme.btnFontColor); };
+	auto addTitleBarBtn = [&]() { return _addButton("HOME/PLUGINS", smallFont, L"", 540, 25, 80, 30, theme.btnFontColor); };
 	m_homeBtnShutdown = _addButton("HOME/SHUTDOWN", theme.btnFont, L"", 180, 120, 280, 58, theme.btnFontColor);// larger, the main option
-	m_homeBtnWiiMenu = _addButton("HOME/WII_MENU", theme.btnFont, L"", 195, 196, 250, 48, theme.btnFontColor);
-	/* theme spinner where Exit To was: placed from the theme's HOME/EXIT_TO unless it sets HOME/THEME* */
-	int thX = m_theme.getInt("HOME/EXIT_TO", "x", 195);
-	int thY = m_theme.getInt("HOME/EXIT_TO", "y", 262);
-	int thW = max(m_theme.getInt("HOME/EXIT_TO", "width", 250), 144);
-	int thH = m_theme.getInt("HOME/EXIT_TO", "height", 48);
-	m_homeBtnThemeM = _addPicButton("HOME/THEME_MINUS", theme.btnTexMinus, theme.btnTexMinusS, thX, thY, thH, thH);
-	m_homeLblTheme = _addLabel("HOME/THEME", theme.btnFont, L"", thX + thH, thY, thW - 2 * thH, thH, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
-	m_homeBtnThemeP = _addPicButton("HOME/THEME_PLUS", theme.btnTexPlus, theme.btnTexPlusS, thX + thW - thH, thY, thH, thH);
+	m_homeBtnStream = streams ? addColumnBtn() : addTitleBarBtn();
+	m_homeBtnWiiMenu = streams ? addTitleBarBtn() : addColumnBtn();
+	m_homeBtnTheme = _addButton("HOME/EXIT_TO", theme.btnFont, L"", 195, 262, 250, 48, theme.btnFontColor);// themes set its place as Exit To, which was there before
 	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 195, 328, 250, 48, theme.btnFontColor);
-
-	/* small stream button in the title bar, right of the title. It has the place of the Plugins button
-	   it replaced, which themes set as HOME/PLUGINS */
-	SFont streamFont = theme.txtFont;
-	streamFont.lineSpacing = streamFont.fSize;// text is centred on its line height: the text font's taller lines sit it too low
-	m_homeBtnStream = _addButton("HOME/PLUGINS", streamFont, L"", 540, 25, 80, 30, theme.btnFontColor);
 
 	/* wiiflow logo at the left of the title bar; pointer only, shows the credits */
 	TexData texLogo;
@@ -491,20 +471,11 @@ void CMenu::_initHomeAndExitToMenu()
 	_setHideAnim(m_homeLblTitle, "HOME/TITLE", 0, 0, -2.f, 0.f);
 
 	_setHideAnim(m_homeBtnShutdown, "HOME/SHUTDOWN", -50, 0, 1.f, 0.f);
-	_setHideAnim(m_homeBtnWiiMenu, "HOME/WII_MENU", -50, 0, 1.f, 0.f);
-	/* the spinner moves like the Exit To button it replaced, unless the theme gives it its own effect */
-	{
-		int ex = m_theme.getInt("HOME/EXIT_TO", "effect_x", -50);
-		int ey = m_theme.getInt("HOME/EXIT_TO", "effect_y", 0);
-		float esx = m_theme.getFloat("HOME/EXIT_TO", "effect_scale_x", 1.f);
-		float esy = m_theme.getFloat("HOME/EXIT_TO", "effect_scale_y", 0.f);
-		_setHideAnim(m_homeBtnThemeM, "HOME/THEME_MINUS", ex, ey, esx, esy);
-		_setHideAnim(m_homeLblTheme, "HOME/THEME", ex, ey, esx, esy);
-		_setHideAnim(m_homeBtnThemeP, "HOME/THEME_PLUS", ex, ey, esx, esy);
-	}
+	_setHideAnim(streams ? m_homeBtnStream : m_homeBtnWiiMenu, "HOME/WII_MENU", -50, 0, 1.f, 0.f);
+	_setHideAnim(m_homeBtnTheme, "HOME/EXIT_TO", -50, 0, 1.f, 0.f);
 	_setHideAnim(m_homeBtnReloadCache, "HOME/RELOAD_CACHE", -50, 0, 1.f, 0.f);
 
-	_setHideAnim(m_homeBtnStream, "HOME/PLUGINS", 0, 0, -2.f, 0.f);
+	_setHideAnim(streams ? m_homeBtnWiiMenu : m_homeBtnStream, "HOME/PLUGINS", 0, 0, -2.f, 0.f);
 	_setHideAnim(m_homeBtnLogo, "HOME/LOGO", 0, 0, -2.f, 0.f);
 
 	_setHideAnim(m_homeLblBattery, "HOME/BATTERY", 0, 0, -2.f, 0.f);
@@ -560,7 +531,7 @@ void CMenu::_textHome(void)
 
 	m_btnMgr.setText(m_homeBtnShutdown, _t("home13", L"Shutdown"));
 	m_btnMgr.setText(m_homeBtnWiiMenu, _t("home15", L"Wii Menu"));
-	m_btnMgr.setText(m_homeLblTheme, wstringEx(m_themeName));
+	m_btnMgr.setText(m_homeBtnTheme, _t("home18", L"Theme"));
 }
 
 void CMenu::_textExitTo(void)

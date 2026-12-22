@@ -1564,6 +1564,7 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 		setWC24Clock();
 
 		/* Enable our Emu NAND */
+		MusicPlayer.CloseScape();// its file is on the drive
 		DeviceHandle.UnMountAll();
 		if(emulate_mode == 1)
 			NandHandle.Set_FullMode(true);
@@ -1928,6 +1929,7 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 		if(emulate_mode)
 		{
 			/* Enable our Emu NAND */
+			MusicPlayer.CloseScape();// its file is on the drive
 			DeviceHandle.UnMountAll();
 			if(emulate_mode == 2)
 				NandHandle.Set_FullMode(true);

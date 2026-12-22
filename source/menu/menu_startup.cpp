@@ -31,6 +31,7 @@ bool CMenu::_usbDrivePresent(bool remount)
 		if(usb->isInserted() && usb->readSectors(0, 1, sector))
 			return true;
 		gprintf("USB drive gone: unmounting it\n");
+		MusicPlayer.CloseScape();// its file is on the drive
 		DeviceHandle.UnMountAllUSB();
 		USBStorage2_Deinit();
 	}
@@ -38,7 +39,10 @@ bool CMenu::_usbDrivePresent(bool remount)
 		return false;
 	DeviceHandle.SetMountUSB(true);
 	DeviceHandle.MountAllUSB(2);
-	return DeviceHandle.IsInserted(USB1);
+	if(!DeviceHandle.IsInserted(USB1))
+		return false;
+	MusicPlayer.SetScape(_scapePath().c_str());// again, if it stopped with the drive
+	return true;
 }
 
 /* WiiFlow needs its USB drive (saves, themes, games): while it isn't there, say so and look for

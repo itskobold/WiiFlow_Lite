@@ -26,7 +26,7 @@
 #include "gecko/gecko.hpp"
 
 #define	MUSIC_DEPTH 10
-/* At start the music and the rain fade in over this many Ticks (frames): about 6 seconds, so a
+/* At start the music and the scape fade in over this many Ticks (frames): about 6 seconds, so a
    loud song can't start at full volume. Squared, so the start of the fade is gentlest. */
 #define STARTUP_FADE_TICKS	360
 Musicplayer MusicPlayer;
@@ -34,16 +34,15 @@ Musicplayer MusicPlayer;
 static vector<string> FileNames;
 static vector<string>::const_iterator CurrentFileName;
 
-/* everything off: music and rain (WiiFlow is leaving) */
+/* everything off: music and scape (WiiFlow is leaving) */
 void Musicplayer::Cleanup()
 {
 	CleanupMusic();
-	RainFile.FreeMemory();
-	RainLoaded = false;
-	RainCurrentVolume = 0;
+	CloseScape();
+	ScapePending = false;
 }
 
-/* the music only: Init starts the song list again, the rain goes on */
+/* the music only: Init starts the song list again, and the scape fades in again */
 void Musicplayer::CleanupMusic()
 {
 	Stop();
@@ -141,25 +140,43 @@ void Musicplayer::SetFadeRate(u8 faderate)
 	FadeRate = faderate;
 }
 
-/* path: the rain sound (an mp3), looped; it starts silent and fades in with the music */
-void Musicplayer::InitRain(const char *path, u8 volume)
+/* path: the sound (an mp3), looped. What plays now fades out first; the new one starts silent and
+   fades in with the music. The same path again is only loaded if it isn't playing. */
+void Musicplayer::SetScape(const char *path)
 {
-	RainFile.FreeMemory();
-	RainLoaded = false;
-	RainVolume = volume;
-	RainCurrentVolume = 0;
-	RainFile.SetLoop(1);
-	if(path == NULL || !RainFile.Load(path))
+	if(ScapePath == path && ScapeLoaded)
+		return;
+	ScapePath = path;
+	ScapePending = true;
+}
+
+/* The file is closed, for when its drive is about to go; it's loaded again (one try) once the music
+   may play */
+void Musicplayer::CloseScape()
+{
+	ScapeFile.FreeMemory();
+	ScapeLoaded = false;
+	ScapeCurrentVolume = 0;
+	ScapePending = !ScapePath.empty();
+}
+
+void Musicplayer::LoadScape()
+{
+	CloseScape();
+	ScapePending = false;
+	if(ScapePath.empty())
+		return;
+	if(!ScapeFile.Load(ScapePath.c_str()))
 	{
-		gprintf("Rain: %s not loaded\n", path ? path : "(none)");
+		gprintf("Scape: %s not loaded\n", ScapePath.c_str());
 		return;
 	}
 	/* GuiSound::IsLoaded() is only for sounds held in memory: a streamed file needs its own flag */
-	RainLoaded = true;
-	gprintf("Rain: %s, volume %i\n", path, volume);
-	RainFile.SetLoop(1);// the decoder exists now: loop it
-	RainFile.SetVolume(0);
-	RainFile.Play(0);
+	ScapeLoaded = true;
+	gprintf("Scape: %s, volume %i\n", ScapePath.c_str(), ScapeVolume);
+	ScapeFile.SetLoop(1);// the decoder exists now: loop it
+	ScapeFile.SetVolume(0);
+	ScapeFile.Play(0);
 }
 
 /* volume as far as the start-up fade has got */
@@ -171,22 +188,33 @@ u8 Musicplayer::StartupTarget(u8 volume)
 	return (u8)((float)volume * f * f);
 }
 
-void Musicplayer::TickRain(bool attenuate)
+void Musicplayer::TickScape(bool attenuate)
 {
-	if(!RainLoaded)
+	if(ScapePending && !attenuate && (!ScapeLoaded || ScapeCurrentVolume == 0))
+		LoadScape();
+	if(!ScapeLoaded)
 		return;
-	u8 target = attenuate ? 0 : StartupTarget(RainVolume);
-	int v = RainCurrentVolume;
+	/* a looped sound only ends when its file can't be read any more: the drive is gone */
+	SoundDecoder *decoder = SoundHandle.Decoder(ScapeFile.GetVoice());
+	if(decoder == NULL || (decoder->IsEOF() && !ScapeFile.IsPlaying()))
+	{
+		gprintf("Scape: %s can't be read any more\n", ScapePath.c_str());
+		CloseScape();
+		ScapePending = false;
+		return;
+	}
+	u8 target = attenuate || ScapePending ? 0 : StartupTarget(ScapeVolume);
+	int v = ScapeCurrentVolume;
 	int step = FadeRate > 0 ? FadeRate : 1;
 	if(v < target)
 		v = v + step > target ? target : v + step;
 	else if(v > target)
 		v = v - step < target ? target : v - step;
-	RainCurrentVolume = v;
-	RainFile.SetVolume(RainCurrentVolume);
+	ScapeCurrentVolume = v;
+	ScapeFile.SetVolume(ScapeCurrentVolume);
 	/* stopped by Stop or Pause: on again once the music may play */
-	if(!attenuate && !RainFile.IsPlaying())
-		RainFile.Play(RainCurrentVolume);
+	if(!attenuate && !ScapeFile.IsPlaying())
+		ScapeFile.Play(ScapeCurrentVolume);
 }
 
 void Musicplayer::SetMaxVolume(u8 volume)
@@ -255,8 +283,7 @@ bool Musicplayer::PosFromPrevFile()
 
 void Musicplayer::Stop()
 {
-	RainFile.Pause();// a game starts: quiet now, and back with the music if it doesn't
-	RainCurrentVolume = 0;
+	CloseScape();// a game starts: quiet now, and back with the music if it doesn't
 	if(!MusicFile.IsPlaying())
 		return;
 	MusicFile.Pause();// pause for now
@@ -267,7 +294,7 @@ void Musicplayer::Stop()
 
 void Musicplayer::Pause()
 {
-	RainFile.Pause();
+	ScapeFile.Pause();
 	if(!MusicFile.IsPlaying())
 		return;
 	MusicFile.Pause();
@@ -275,8 +302,8 @@ void Musicplayer::Pause()
 
 void Musicplayer::Resume()
 {
-	if(RainLoaded)
-		RainFile.Play(RainCurrentVolume);
+	if(ScapeLoaded)
+		ScapeFile.Play(ScapeCurrentVolume);
 	MusicFile.Resume();
 }
 
@@ -284,7 +311,7 @@ void Musicplayer::Tick(bool attenuate)// attenuate means fade to zero volume
 {
 	if(StartupTicks < STARTUP_FADE_TICKS && !attenuate)
 		++StartupTicks;
-	TickRain(attenuate);
+	TickScape(attenuate);
 	if(FileNames.empty())
 		return;
 	u8 target = StartupTarget(Volume);

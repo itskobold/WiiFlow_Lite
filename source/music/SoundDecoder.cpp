@@ -87,7 +87,7 @@ void SoundDecoder::Init()
 	ResampleRatio = 0;
 }
 
-/* For songs and the rain, which come from the SD card or a USB drive while they play: twice as much
+/* For songs and the scape, which come from the SD card or a USB drive while they play: twice as much
    decoded ahead (0.6 s), for when the drive is busy. Loading one, in the main thread, gets less
    than it used to: only enough to start with */
 void SoundDecoder::MoreBlocks()
@@ -176,6 +176,7 @@ void SoundDecoder::Decode()
 	Decoding = true;
 
 	int done  = 0;
+	bool rewound = false;
 	u8 *write_buf = SoundBuffer.GetBuffer(newWhich);
 	if(!write_buf)
 	{
@@ -194,8 +195,10 @@ void SoundDecoder::Decode()
 
 		if(ret <= 0)
 		{
-			if(Loop || LoopStart || LoopEnd)
+			/* nothing from the start either: the file can't be read (its drive is gone) */
+			if((Loop || LoopStart || LoopEnd) && !rewound)
 			{
+				rewound = true;
 				Rewind();
 				if(LoopStart)
 					CurPos = LoopStart;
@@ -208,6 +211,7 @@ void SoundDecoder::Decode()
 			}
 		}
 
+		rewound = false;
 		done += ret;
 	}
 
