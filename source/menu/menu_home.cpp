@@ -21,7 +21,7 @@
 #include "stream/StreamPlayer.hpp"
 #include "wstringEx/wstringEx.hpp"
 
-/* opening the Home menu readies the stream, for this long */
+/* opening the Home menu readies the stream, and HOME in a stream keeps it, for this long */
 #define STREAM_PREPARED_MS	30000
 
 /* home menu */
@@ -107,6 +107,20 @@ bool CMenu::_Home(void)
 	m_homeDepth++;
 	m_homeClose = false;
 	_prepareStream();
+	bool fromStream = false;// opened with HOME from a stream: HOME goes back to it
+	/* HOME closes this menu. false: it's still open */
+	auto closeWithHome = [&]()
+	{
+		m_homeClose = false;
+		if(!fromStream || m_exit || m_themeName != openTheme)// a new theme reloads WiiFlow
+			return true;
+		StreamEnd end = _playStream(true);
+		fromStream = end == STREAM_HOME;
+		if(end == STREAM_CLOSED)
+			return true;
+		_showHome();
+		return false;
+	};
 	SetupInput();
 	_showHome();
 	/* start on Shutdown */
@@ -120,10 +134,14 @@ bool CMenu::_Home(void)
 	{
 		/* battery gets refreshed in here... */
 		_mainLoopCommon();
-		if(StreamPlayer.OpenFor() > STREAM_PREPARED_MS)// not wanted after all
+		if(StreamPlayer.IdleFor() > STREAM_PREPARED_MS)// not wanted after all
 			StreamPlayer.Close();
 		if(m_homeClose)// Home pressed in a submenu
-			break;
+		{
+			if(closeWithHome())
+				break;
+			continue;
+		}
 		/* and it always changes so... */
 		m_btnMgr.setText(m_homeLblBattery, wfmt(PLAYER_BATTERY_LABEL, min((float)wd[0]->battery_level, 100.f),
 			min((float)wd[1]->battery_level, 100.f), min((float)wd[2]->battery_level, 100.f), min((float)wd[3]->battery_level, 100.f)));
@@ -162,7 +180,11 @@ bool CMenu::_Home(void)
 				_hideHome();
 				_Shutdown();
 				if(m_homeClose)
-					break;
+				{
+					if(closeWithHome())
+						break;
+					continue;
+				}
 				_showHome();
 			}
 			else if(m_btnMgr.selected(m_homeBtnWiiMenu))
@@ -175,14 +197,20 @@ bool CMenu::_Home(void)
 				_hideHome();
 				_about();
 				if(m_homeClose)
-					break;
+				{
+					if(closeWithHome())
+						break;
+					continue;
+				}
 				_showHome();
 			}
 			else if(m_btnMgr.selected(m_homeBtnThemeM) || m_btnMgr.selected(m_homeBtnThemeP))
 				_homeTheme(m_btnMgr.selected(m_homeBtnThemeP) ? 1 : -1);
 			else if(m_btnMgr.selected(m_homeBtnStream))
 			{
-				if(_playStream())// closed with B: back to where the Home menu was opened
+				StreamEnd end = _playStream(fromStream);
+				fromStream = end == STREAM_HOME;
+				if(end == STREAM_CLOSED)// back to where the Home menu was opened
 					break;
 				_showHome();
 			}
@@ -196,7 +224,8 @@ bool CMenu::_Home(void)
 				m_exit = true;// leave every open menu
 				break;
 			}
-			break;// Home again closes the Home menu
+			if(closeWithHome())// Home again closes the Home menu
+				break;
 		}
 		else if(BTN_B_PRESSED)
 			{

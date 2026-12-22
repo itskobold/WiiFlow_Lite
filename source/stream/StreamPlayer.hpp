@@ -39,7 +39,7 @@ public:
 	void Close(void);
 	bool IsOpen(void) const { return open; }
 	bool IsReady(void) const { return open && written - shown >= START_FRAMES; }
-	u32 OpenFor(void) const;	// ms since Open
+	u32 IdleFor(void) const;	// ms since it was opened or last drawn
 
 	/* Once per frame drawn. false: nothing to show (yet) */
 	bool Draw(int hz);
@@ -66,7 +66,7 @@ private:
 	static const int MAX_NAMES = 32;
 	static const u32 NAME_SIZE = 64;
 	static const u32 FRAMES = 6;
-	static const u32 START_FRAMES = 3;
+	static const u32 START_FRAMES = FRAMES;	// decoded before the first is shown
 	static const u32 FRAME_SIZE = WIDTH * HEIGHT * 3 / 2;
 
 	static void *NetThread(void *obj);

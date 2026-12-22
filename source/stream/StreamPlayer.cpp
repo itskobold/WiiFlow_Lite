@@ -120,7 +120,6 @@ bool StreamPlayer_::Open(int newEntry)
 	ringOut = 0;
 	written = 0;
 	shown = 0;
-	lastDraw = 0;
 	ticks = 0;
 	heldFrames = drawnFrames = 0;
 	refilling = false;
@@ -128,6 +127,7 @@ bool StreamPlayer_::Open(int newEntry)
 	failures = 0;
 	error = STREAM_OK;
 	openTime = gettime();
+	lastDraw = openTime;
 	open = true;
 	decoding = LWP_CreateThread(&decodeThread, DecodeThread, this, decodeStack, sizeof(decodeStack), 45) >= 0;
 	if(!decoding)
@@ -160,9 +160,9 @@ void StreamPlayer_::Release(void)
 	ring = frames = NULL;
 }
 
-u32 StreamPlayer_::OpenFor(void) const
+u32 StreamPlayer_::IdleFor(void) const
 {
-	return open ? msSince(openTime) : 0;
+	return open ? msSince(lastDraw) : 0;
 }
 
 void StreamPlayer_::Log(const char *format, ...)
@@ -196,7 +196,7 @@ void StreamPlayer_::FlushLog(void)
 bool StreamPlayer_::Draw(int hz)
 {
 	FlushLog();
-	if(!open || written == shown)
+	if(!open || written == shown || (drawnFrames == 0 && !IsReady()))
 		return false;
 	u64 now = gettime();
 	if(drawnFrames == 0)// the first picture's time starts now

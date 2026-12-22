@@ -2,6 +2,8 @@
 # With one line the Wii has no stream to change to; with more, left and right do.
 # "test" instead of a link is a moving test picture made on this computer.
 International Space Station | https://www.youtube.com/watch?v=tj4knR4r1UU
+BBC News | https://www.youtube.com/watch?v=PmmEevogFZg
+World Cam | https://www.youtube.com/watch?v=i10aOLMK76k
 Namibia | https://www.youtube.com/watch?v=ydYDqZQpim8
 Dublin | https://www.youtube.com/watch?v=3nyPER2kzqk
 Abbey Road | https://www.youtube.com/watch?v=zMCea32gpmg
@@ -10,3 +12,4 @@ Chicago | https://www.youtube.com/watch?v=W9ghgZD6Ugw
 Washington Monument | https://www.youtube.com/watch?v=mG2gAWY_Guw
 Cayman Islands | https://www.youtube.com/watch?v=YeEMPcYCbgQ
 Tamariu | https://www.youtube.com/watch?v=wiVzU1mcCTA
+Fireplace | https://www.youtube.com/watch?v=9xFr2HRttck

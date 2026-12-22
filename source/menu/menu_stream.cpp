@@ -81,6 +81,8 @@ bool CMenu::_waitForStream(void)
 		return false;
 	}
 	StreamPlayer.ClearFailures();
+	if(!StreamPlayer.IsReady())
+		_showHome();// something to look at, when coming from one of its submenus
 	u64 start = gettime();
 	bool told = false;
 	while(!m_exit && !StreamPlayer.IsReady())
@@ -131,25 +133,27 @@ void CMenu::_showStreamTitle(int entry)
 	m_btnMgr.show(streamLblTitle);
 }
 
-/* Plays the stream over the whole screen. true: closed with B, false: back to the Home menu */
-bool CMenu::_playStream(void)
+/* Plays the stream over the whole screen. back: goes on with the one HOME left */
+CMenu::StreamEnd CMenu::_playStream(bool back)
 {
+	bool resumed = back && StreamPlayer.IsOpen();
 	if(!_waitForStream())
 	{
 		StreamPlayer.Close();
-		return false;
+		return STREAM_FAILED;
 	}
 	_hideHome(true);
 	m_btnMgr.hide(m_mainLblCurMusic, true);// a song's title has the same place
 
 	const int hz = m_vid.vid_50hz() ? 50 : 60;
-	bool closed = false, failed = false;
+	StreamEnd end = STREAM_HOME;
 	u64 lastPicture = gettime();
 	int chosen = StreamPlayer.Entry();
 	u64 chosenTime = 0;// 0: the chosen stream is the open one
 	u64 titleTime = 0;// since when the title is over the picture
-	bool titleShown = true;
-	_showStreamTitle(chosen);
+	bool titleShown = !resumed;
+	if(titleShown)
+		_showStreamTitle(chosen);
 	while(!Sys_Exiting())// POWER and RESET: _mainLoopCommon sees to them, in the Home menu
 	{
 		m_vid.prepare();
@@ -158,7 +162,7 @@ bool CMenu::_playStream(void)
 		if(BTN_B_PRESSED)
 		{
 			_shortcutClick();
-			closed = true;
+			end = STREAM_CLOSED;
 			break;
 		}
 		if(BTN_HOME_PRESSED)
@@ -187,7 +191,7 @@ bool CMenu::_playStream(void)
 		if(StreamPlayer.Draw(hz))
 		{
 			lastPicture = gettime();
-			if(titleTime == 0 && chosenTime == 0)
+			if(titleShown && titleTime == 0 && chosenTime == 0)
 			{
 				titleTime = lastPicture;
 				_showStreamTitle(StreamPlayer.Entry());// known by now, if it wasn't
@@ -197,7 +201,7 @@ bool CMenu::_playStream(void)
 		{
 			DrawRectangle(0.f, 0.f, 640.f, 480.f, (GXColor) {0, 0, 0, 0xFF});
 			if(ticks_to_millisecs(gettime() - lastPicture) > STREAM_WAIT_MS)
-				failed = true;
+				end = STREAM_FAILED;
 		}
 		if(titleShown && titleTime != 0 && ticks_to_millisecs(gettime() - titleTime) > STREAM_TITLE_MS)
 		{
@@ -209,16 +213,17 @@ bool CMenu::_playStream(void)
 		m_btnMgr.draw();
 		m_vid.render();
 		MusicPlayer.Tick(m_gameSound.IsPlaying());
-		if(failed || !StreamPlayer.IsOpen() || StreamPlayer.Failures() >= STREAM_TRIES * 2)
+		if(end == STREAM_FAILED || !StreamPlayer.IsOpen() || StreamPlayer.Failures() >= STREAM_TRIES * 2)
 		{
-			failed = true;
+			end = STREAM_FAILED;
 			break;
 		}
 	}
 	_hideStreamTitle(true);
 	streamEntry = StreamPlayer.Entry();
-	if(failed)
+	if(end == STREAM_FAILED)
 		_streamError();
-	StreamPlayer.Close();
-	return closed;
+	else if(end == STREAM_CLOSED)
+		StreamPlayer.Close();
+	return end;
 }

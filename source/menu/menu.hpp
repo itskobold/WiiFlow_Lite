@@ -867,7 +867,13 @@ private:
 	bool _streamsSet(void);
 	void _startStreams(void);
 	void _prepareStream(void);
-	bool _playStream(void);
+	enum StreamEnd
+	{
+		STREAM_CLOSED,	// with B
+		STREAM_HOME,	// with HOME: it waits, to be gone back to
+		STREAM_FAILED	// or given up while it was loading
+	};
+	StreamEnd _playStream(bool back = false);
 	bool _waitForStream(void);
 	void _initStreamMenu(void);
 	void _hideStreamTitle(bool instant);
