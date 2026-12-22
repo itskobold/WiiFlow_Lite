@@ -1092,6 +1092,10 @@ s32 Nand::PreNandCfg(bool miis, bool realconfig)
 		static const char NETCFGPATH[] = "/shared2/sys/net/02/config.dat";
 		static const u32 NETCFG_SIZE = 7004;
 		static const u32 SLOT_SIZE = 0x91C;
+		/* First byte of a connection. IOS (KD) takes 0x02 as automatic IP address: clearing it
+		   leaves the address 0.0.0.0, and channels fail with error 50330 */
+		static const u8 NET_DNS_AUTO = 0x04;
+		static const u8 NET_SELECTED = 0x80;
 		u8 savedDns[8] = {0};
 		bool hasSavedDns = false;
 		snprintf(dest, sizeof(dest), "%s%s", FullNANDPath, NETCFGPATH);
@@ -1104,7 +1108,7 @@ s32 Nand::PreNandCfg(bool miis, bool realconfig)
 				for(int s = 0; s < 3; ++s)
 				{
 					u8 *slot = buf + 8 + s * SLOT_SIZE;
-					if((slot[0] & 0x80) && !(slot[0] & 0x02) && (slot[16] | slot[17] | slot[18] | slot[19]))
+					if((slot[0] & NET_SELECTED) && !(slot[0] & NET_DNS_AUTO) && (slot[16] | slot[17] | slot[18] | slot[19]))
 					{
 						memcpy(savedDns, slot + 16, 8);
 						hasSavedDns = true;
@@ -1128,9 +1132,9 @@ s32 Nand::PreNandCfg(bool miis, bool realconfig)
 					for(int s = 0; s < 3; ++s)
 					{
 						u8 *slot = buf + 8 + s * SLOT_SIZE;
-						if((slot[0] & 0x80) && (slot[0] & 0x02))
+						if((slot[0] & NET_SELECTED) && (slot[0] & NET_DNS_AUTO))
 						{
-							slot[0] &= ~0x02; // clear DNS_DHCP
+							slot[0] &= ~NET_DNS_AUTO;
 							memcpy(slot + 16, savedDns, 8);
 							patched = true;
 							break;
@@ -1156,6 +1160,8 @@ s32 Nand::PreNandCfg(bool miis, bool realconfig)
 			snprintf(dest, sizeof(dest), "%s%s", FullNANDPath, WC24MSGPATH);
 			__DumpNandFile(WC24MSGPATH, dest);
 		}
+		else
+			gprintf("Not copied: %s (%d)\n", WC24MSGPATH, wfd);
 	}
 	if(miis)
 	{

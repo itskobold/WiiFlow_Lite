@@ -1291,6 +1291,36 @@ int CMenu::_loadGameIOS(u8 gameIOS, int userIOS, const char *id, bool RealNAND_C
 	return LOAD_IOS_NOT_NEEDED;
 }
 
+/* WiiConnect24 doesn't download without a clock of its own. IOS reads it from the real NAND as it
+   starts, and it's missing there until something has set it, so channels are given the console's */
+static void setWC24Clock(void)
+{
+	static char path[] ATTRIBUTE_ALIGN(32) = "/dev/net/kd/time";
+	static u32 in[8] ATTRIBUTE_ALIGN(32);
+	static u32 out[8] ATTRIBUTE_ALIGN(32);
+
+	s32 fd = IOS_Open(path, 0);
+	if(fd < 0)
+	{
+		gprintf("WiiConnect24 clock: open %d\n", fd);
+		return;
+	}
+	memset(out, 0, sizeof(out));
+	s32 ret = IOS_Ioctl(fd, 0x14, NULL, 0, out, sizeof(out));// get universal time
+	if(ret >= 0 && (s32)out[0] < 0)
+	{
+		memset(in, 0, sizeof(in));
+		memset(out, 0, sizeof(out));
+		in[1] = (u32)time(NULL);// 64 bit seconds since 1970
+		in[2] = 1;
+		ret = IOS_Ioctl(fd, 0x15, in, 12, out, sizeof(out));// set universal time
+		gprintf("WiiConnect24 clock: set, %d\n", ret < 0 ? ret : (s32)out[0]);
+	}
+	else
+		gprintf("WiiConnect24 clock: %s, %d\n", ret < 0 ? "not read" : "already set", ret);
+	IOS_Close(fd);
+}
+
 void CMenu::_launchChannel(dir_discHdr *hdr)
 {
 	/* clear coverflow, start wiiflow wait animation, set exit handler */	
@@ -1531,6 +1561,8 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	// rev21 and d2x cios added path support
 	if(NANDemuView)
 	{
+		setWC24Clock();
+
 		/* Enable our Emu NAND */
 		DeviceHandle.UnMountAll();
 		if(emulate_mode == 1)
