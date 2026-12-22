@@ -1083,8 +1083,19 @@ void * CMenu::_gameSoundThread(void *obj)
 				const char *boot = m_plugin.GetPreviewBoot(GameHdr->settings[0]);
 				if(boot[0] != '\0')
 				{
-					const char *boot_path = strchr(boot, ':') != NULL ? boot : fmt("%s/%s", m->m_snapDir.c_str(), boot);
-					if(fsop_FileExist(boot_path))
+					string boot_path = strchr(boot, ':') != NULL ? string(boot) : string(fmt("%s/%s", m->m_snapDir.c_str(), boot));
+					/* a plugin that runs several consoles can have a picture for a rom type: for
+					   boot/GameBoy.png, a .gbc rom shows boot/GameBoy_gbc.png if there is one */
+					const char *rom_name = strrchr(GameHdr->path, '/');
+					const char *rom_ext = strrchr(rom_name != NULL ? rom_name : GameHdr->path, '.');
+					size_t dot = boot_path.rfind('.');
+					if(rom_ext != NULL && rom_ext[1] != '\0' && dot != string::npos)
+					{
+						string ext_path = boot_path.substr(0, dot) + "_" + (rom_ext + 1) + boot_path.substr(dot);
+						if(fsop_FileExist(ext_path.c_str()))
+							boot_path = ext_path;
+					}
+					if(fsop_FileExist(boot_path.c_str()))
 						snap_file = boot_path;
 				}
 			}
