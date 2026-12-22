@@ -218,6 +218,7 @@ void CMenu::_game(bool launch)
 	memcpy(hdr, CoverFlow.getHdr(), sizeof(dir_discHdr));
 	_setCurrentItem(hdr);
 	_updateControlsBtn(hdr);
+	_updateSettingsBtn(hdr);
 	
 	if(hdr->type == TYPE_PLUGIN)
 		strncpy(m_plugin.PluginMagicWord, fmt("%08x", hdr->settings[0]), 8);
@@ -361,6 +362,7 @@ void CMenu::_game(bool launch)
 				}
 				_showGame();
 			}
+			/* greyed out, and never selected, for titles with no settings of their own */
 			else if(m_btnMgr.selected(m_gameBtnSettings))
 			{
 				_hideGame(false, true);
@@ -474,6 +476,7 @@ void CMenu::_game(bool launch)
 				memcpy(hdr, CoverFlow.getHdr(), sizeof(dir_discHdr));// get new game header
 				_setCurrentItem(hdr);
 				_updateControlsBtn(hdr);
+				_updateSettingsBtn(hdr);
 				
 				if(hdr->type == TYPE_PLUGIN)
 					strncpy(m_plugin.PluginMagicWord, fmt("%08x", hdr->settings[0]), 8);
@@ -811,6 +814,7 @@ void CMenu::_initGameMenu()
 	m_gameBtnControls = m_btnMgr.addPicButton(m_gameCtrlTex[0], m_gameCtrlTex[1], slots[1][0], slots[1][1], slots[1][2], slots[1][3], theme.clickSound, NULL);
 	m_gameBtnSettings = m_btnMgr.addPicButton(settings, settingsSel, slots[2][0], slots[2][1], slots[2][2], slots[2][3], theme.clickSound, NULL);
 	m_gameCtrlState = -1;
+	_makeSettingsIcon(settings, settingsSel);
 	m_gameBtnBackFull = _addButton("GAME/BACK_FULL_BTN", theme.btnFont, L"", 100, 390, 200, 56, theme.btnFontColor);
 	m_gameBtnPlayFull = _addButton("GAME/PLAY_FULL_BTN", theme.btnFont, L"", 340, 390, 200, 56, theme.btnFontColor);
 	m_gameBtnToggle = _addPicButton("GAME/TOOGLE_BTN", texToggleBanner, texToggleBanner, 385, 31, 246, 135);

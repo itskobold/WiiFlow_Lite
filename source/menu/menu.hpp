@@ -370,6 +370,8 @@ private:
 	TexData m_gameCtrlTex[3];// its controller icon in the theme's colours: normal, selected, disabled
 	int m_gameCtrlState;// which of those the button shows (-1 = none yet)
 	s16 m_gameBtnSettings;
+	TexData m_gameSetTex[3];// the settings button's images: the theme's normal and selected, and a grey copy (ours)
+	int m_gameSetState;// which of those the button shows (-1 = none yet)
 	s16 m_gameBtnPlay;
 	s16 m_gameBtnBack;
 	s16 m_gameLblUser[5];
@@ -385,7 +387,9 @@ private:
 	bool m_bannerTexReady;
 	void _layoutGameButtons(int slots[3][4]);
 	void _makeControlsIcon(TexData &defNormal, TexData &defSelected);
+	void _makeSettingsIcon(const TexData &normal, const TexData &selected);
 	void _updateControlsBtn(const dir_discHdr *hdr);
+	void _updateSettingsBtn(const dir_discHdr *hdr);
 	void _fitPreview(int srcW, int srcH, int &x, int &y, int &w, int &h);
 // disc 2 prompt menu
 	s16 m_promptLblQuestion;
@@ -834,6 +838,7 @@ private:
 	bool _code(char code[4], bool erase = false);
 	void _cfTheme(void);
 	void _game(bool launch = false);
+	bool _hasGameSettings(const dir_discHdr *hdr);// false: nothing of its own to set (button greyed out)
 	void _configGame(const dir_discHdr *GameHdr, bool disc = false);
 	void _configGCGame(const dir_discHdr *GameHdr, bool disc = false);
 	/* per-game controller mappings (menu_config_controls.cpp): a page per scheme (controller,

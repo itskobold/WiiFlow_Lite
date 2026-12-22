@@ -153,6 +153,26 @@ static void tint(TexData &tex, const u8 rgb[3], u8 alpha)
 	DCFlushRange(tex.data, tex.dataSize);
 }
 
+/* Every pixel of an RGBA8 texture made grey, half as bright, its alpha scaled by alpha / 255: a
+   white icon looks as the greyed-out controller icon does, and one with a frame keeps its shape */
+static void greyOut(TexData &tex, u8 alpha)
+{
+	if(tex.data == NULL || tex.format != GX_TF_RGBA8)
+		return;
+	u32 tiles = (tex.width / 4) * (tex.height / 4);
+	for(u32 t = 0; t < tiles; ++t)
+	{
+		u8 *d = tex.data + t * 64;
+		for(u8 k = 0; k < 16; ++k)
+		{
+			u32 luma = (d[2 * k + 1] * 77 + d[32 + 2 * k] * 150 + d[33 + 2 * k] * 29) >> 8;
+			d[2 * k] = (u8)(d[2 * k] * alpha / 255);
+			d[2 * k + 1] = d[32 + 2 * k] = d[33 + 2 * k] = (u8)(luma * 0x80 / 255);
+		}
+	}
+	DCFlushRange(tex.data, tex.dataSize);
+}
+
 /* The controller icon in the colours of the theme's settings button (white, and its accent when
    selected), and grey for a title with nothing to remap. defNormal, defSelected: the settings
    button's own images, for a theme that doesn't name its own. */
@@ -174,6 +194,32 @@ void CMenu::_makeControlsIcon(TexData &defNormal, TexData &defSelected)
 		if(TexHandle.CopyTexture(icon, m_gameCtrlTex[i]))
 			tint(m_gameCtrlTex[i], colours[i], alphas[i]);
 	TexHandle.Cleanup(icon);
+}
+
+/* The settings button's images: the theme's own two, and a greyed-out copy for a title with no
+   settings of its own */
+void CMenu::_makeSettingsIcon(const TexData &normal, const TexData &selected)
+{
+	TexHandle.Cleanup(m_gameSetTex[2]);// the only one that isn't the theme's
+	m_gameSetTex[0] = normal;
+	m_gameSetTex[1] = selected;
+	if(TexHandle.CopyTexture(normal, m_gameSetTex[2]))
+		greyOut(m_gameSetTex[2], 0x99);
+	m_gameSetState = -1;
+}
+
+/* The settings button for this title: greyed out and passed over when it has none */
+void CMenu::_updateSettingsBtn(const dir_discHdr *hdr)
+{
+	int state = _hasGameSettings(hdr) ? 0 : 2;
+	if(state == m_gameSetState)
+		return;
+	m_gameSetState = state;
+	if(state == 0)
+		m_btnMgr.setBtnTexture(m_gameBtnSettings, m_gameSetTex[0], m_gameSetTex[1], false);
+	else
+		m_btnMgr.setBtnTexture(m_gameBtnSettings, m_gameSetTex[2], m_gameSetTex[2], false);
+	m_btnMgr.setDisabled(m_gameBtnSettings, state != 0);
 }
 
 /* The controller button for this title: greyed out and passed over when it has nothing to remap */
