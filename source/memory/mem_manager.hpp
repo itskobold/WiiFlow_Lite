@@ -55,6 +55,7 @@ public:
 	void Free(void *mem, void *caller = NULL, void *caller2 = NULL);
 	u32 MemBlockSize(void *mem);
 	u32 FreeSize();
+	u32 LargestFree();
 	void *ReAlloc(void *mem, u32 size);
 	/* Freed blocks wait in a queue (up to maxEntries blocks and maxBytes) before they can be
 	   allocated again, so that a second free of the same pointer finds them still marked and is

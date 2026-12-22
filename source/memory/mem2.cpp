@@ -186,6 +186,28 @@ unsigned int MEM2_usableSize(void *p)
 	return g_mem2gp.MemBlockSize(p);
 }
 
+/* the largest block that can be had */
+unsigned int MEM2_largestFree()
+{
+	return g_mem2gp.LargestFree();
+}
+
+void *MEM2_or_MEM1_alloc(unsigned int s, unsigned int spare)
+{
+	void *p = MEM2_alloc(s);
+	if(p == NULL && MEM1_freesize() >= s + spare)
+		p = MEM1_memalign(32, s);
+	return p;
+}
+
+void MEM2_or_MEM1_free(void *p)
+{
+	if((u8*)p >= MEM2_start)
+		MEM2_free(p);
+	else
+		MEM1_free(p);
+}
+
 unsigned int MEM2_freesize()
 {
 	return g_mem2gp.FreeSize();

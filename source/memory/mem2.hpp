@@ -15,6 +15,9 @@ unsigned int MEM1_lo_freesize();
 /* the low MEM1 pool, or MEM2 when it has no room; free with MEM1_lo_or_MEM2_free */
 void *MEM1_lo_or_MEM2_alloc(unsigned int s);
 void MEM1_lo_or_MEM2_free(void *p);
+/* MEM2, or MEM1 as long as spare bytes stay free there; free with MEM2_or_MEM1_free */
+void *MEM2_or_MEM1_alloc(unsigned int s, unsigned int spare);
+void MEM2_or_MEM1_free(void *p);
 
 void *MEM1_alloc(unsigned int s);
 void *MEM1_memalign(unsigned int a, unsigned int s);
@@ -31,6 +34,7 @@ void *MEM2_memalign(unsigned int /* alignment */, unsigned int s);
 void *MEM2_realloc(void *p, unsigned int s);
 unsigned int MEM2_usableSize(void *p);
 unsigned int MEM2_freesize();
+unsigned int MEM2_largestFree();
 /* gprintf the frees MEM2 refused (double frees, pointers into a block) since the last call */
 void MEM2_reportBadFrees();
 

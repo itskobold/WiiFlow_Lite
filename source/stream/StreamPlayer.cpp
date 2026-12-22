@@ -52,21 +52,32 @@ static u32 msSince(u64 start)
 }
 
 /* The decoder's memory. libmpeg2 doesn't check whether it gets any, and crashes without: so it is
-   all taken before the stream starts (Open), and handed out here */
+   all taken before the stream starts (Reserve), and handed out here. For 640x480 it asks for its
+   state and a buffer (1.2 MB) and for three pictures (450 KB each, in three parts) */
 static struct
 {
 	u8 *start;
 	u32 size, used;
-} decoderMem;
+} decoderMem[4] =
+{
+	{ NULL, 1300 * 1024, 0 }, { NULL, 480 * 1024, 0 }, { NULL, 480 * 1024, 0 }, { NULL, 480 * 1024, 0 }
+};
+
+/* left free in MEM1 for everything else */
+#define MEM1_SPARE			(3 * 1024 * 1024)
 
 static void *decoderAlloc(unsigned size, mpeg2_alloc_t)
 {
 	size = (size + 63) & ~63u;
-	if(size > decoderMem.size - decoderMem.used)
-		return NULL;
-	void *p = decoderMem.start + decoderMem.used;
-	decoderMem.used += size;
-	return p;
+	for(auto &mem : decoderMem)
+	{
+		if(size > mem.size - mem.used)
+			continue;
+		void *p = mem.start + mem.used;
+		mem.used += size;
+		return p;
+	}
+	return NULL;
 }
 
 static int decoderFree(void *)
@@ -121,14 +132,10 @@ bool StreamPlayer_::Open(int newEntry)
 	Close();
 	if(!running)
 		return false;
-	ring = (u8 *)MEM2_memalign(32, RING_SIZE);
-	frames = (u8 *)MEM2_memalign(32, FRAMES * FRAME_SIZE);
-	decoderMem.start = (u8 *)MEM2_memalign(32, DECODER_SIZE);
-	decoderMem.size = DECODER_SIZE;
-	decoderMem.used = 0;
-	if(ring == NULL || frames == NULL || decoderMem.start == NULL)
+	if(!Reserve())
 	{
-		gprintf("Stream: not enough memory, %u free\n", MEM2_freesize());
+		gprintf("Stream: not enough memory, MEM1 %u and MEM2 %u free (%u in one piece)\n", MEM1_freesize(),
+			MEM2_freesize(), MEM2_largestFree());
 		Release();
 		error = STREAM_NO_MEMORY;
 		return false;
@@ -171,14 +178,46 @@ void StreamPlayer_::Close(void)
 	Release();
 }
 
+/* the largest first. false: not all of it could be had (Release gives back the rest) */
+bool StreamPlayer_::Reserve(void)
+{
+	bool ok = true;
+	for(auto &mem : decoderMem)
+	{
+		mem.start = (u8 *)MEM2_or_MEM1_alloc(mem.size, MEM1_SPARE);
+		mem.used = 0;
+		ok = ok && mem.start != NULL;
+	}
+	for(u32 i = 0; i < FRAMES; ++i)
+	{
+		frames[i] = ok ? (u8 *)MEM2_or_MEM1_alloc(FRAME_SIZE, MEM1_SPARE) : NULL;
+		ok = ok && frames[i] != NULL;
+	}
+	for(u32 i = 0; i < RING_PIECES; ++i)
+	{
+		ring[i] = ok ? (u8 *)MEM2_or_MEM1_alloc(RING_PIECE, MEM1_SPARE) : NULL;
+		ok = ok && ring[i] != NULL;
+	}
+	return ok;
+}
+
 void StreamPlayer_::Release(void)
 {
-	MEM2_free(ring);
-	MEM2_free(frames);
-	MEM2_free(decoderMem.start);
-	ring = NULL;
-	frames = NULL;
-	decoderMem.start = NULL;
+	for(auto &mem : decoderMem)
+	{
+		MEM2_or_MEM1_free(mem.start);
+		mem.start = NULL;
+	}
+	for(u32 i = 0; i < FRAMES; ++i)
+	{
+		MEM2_or_MEM1_free(frames[i]);
+		frames[i] = NULL;
+	}
+	for(u32 i = 0; i < RING_PIECES; ++i)
+	{
+		MEM2_or_MEM1_free(ring[i]);
+		ring[i] = NULL;
+	}
 }
 
 u32 StreamPlayer_::IdleFor(void) const
@@ -259,7 +298,7 @@ bool StreamPlayer_::Draw(int hz)
 		statTime = gettime();
 		statFrames = drawnFrames;
 	}
-	DrawFrame(frames + (shown % FRAMES) * FRAME_SIZE);
+	DrawFrame(frames[shown % FRAMES]);
 	return true;
 }
 
@@ -496,9 +535,9 @@ void StreamPlayer_::Session(void)
 			usleep(10 * 1000);
 			continue;
 		}
-		u32 pos = ringIn % RING_SIZE;
-		u32 len = RING_SIZE - pos < READ_CHUNK ? RING_SIZE - pos : READ_CHUNK;
-		int ret = Receive(sock, ring + pos, len, received < START_SIZE ? START_TIMEOUT : DATA_TIMEOUT, open);
+		u32 pos = ringIn % RING_PIECE;
+		u32 len = RING_PIECE - pos < READ_CHUNK ? RING_PIECE - pos : READ_CHUNK;
+		int ret = Receive(sock, ring[ringIn % RING_SIZE / RING_PIECE] + pos, len, received < START_SIZE ? START_TIMEOUT : DATA_TIMEOUT, open);
 		if(ret <= 0)
 		{
 			if(open && running)
@@ -550,13 +589,13 @@ void StreamPlayer_::DecodeLoop(void)
 					usleep(4 * 1000);
 				if(!open)
 					break;
-				u32 pos = ringOut % RING_SIZE;
+				u8 *data = ring[ringOut % RING_SIZE / RING_PIECE] + ringOut % RING_PIECE;
 				taken = ringIn - ringOut;
-				if(taken > RING_SIZE - pos)
-					taken = RING_SIZE - pos;
+				if(taken > RING_PIECE - ringOut % RING_PIECE)
+					taken = RING_PIECE - ringOut % RING_PIECE;
 				if(taken > READ_CHUNK)
 					taken = READ_CHUNK;
-				mpeg2_buffer(decoder, ring + pos, ring + pos + taken);
+				mpeg2_buffer(decoder, data, data + taken);
 				break;
 			}
 			case STATE_SEQUENCE:
@@ -609,7 +648,7 @@ void StreamPlayer_::PutFrame(u8 *const *planes)
 		usleep(4 * 1000);
 	if(!open)
 		return;
-	u8 *frame = frames + (written % FRAMES) * FRAME_SIZE;
+	u8 *frame = frames[written % FRAMES];
 	tile(planes[0], frame, WIDTH, HEIGHT);
 	tile(planes[1], frame + WIDTH * HEIGHT, WIDTH / 2, HEIGHT / 2);
 	tile(planes[2], frame + WIDTH * HEIGHT * 5 / 4, WIDTH / 2, HEIGHT / 2);

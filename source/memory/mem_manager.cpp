@@ -257,6 +257,23 @@ u32 MemManager::FreeSize()
 	return free;
 }
 
+u32 MemManager::LargestFree()
+{
+	LWP_MutexLock(memMutex);
+
+	u32 largest = 0, length = 0;
+	for(vu8 *block = memList; block < memListEnd; block++)
+	{
+		length = *block == MEM_FREE || *block == MEM_QUARANTINE ? length + 1 : 0;
+		if(length > largest)
+			largest = length;
+	}
+
+	LWP_MutexUnlock(memMutex);
+
+	return largest * MEM_BLOCK_SIZE;
+}
+
 /* like realloc(): if there is no room for the new size, NULL is returned and mem is left as it
    was (it used to be freed, and every caller then freed it a second time) */
 void *MemManager::ReAlloc(void *mem, u32 size)

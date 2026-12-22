@@ -62,13 +62,15 @@ private:
 	static const u32 WIDTH = 640;
 	static const u32 HEIGHT = 480;
 	static const u32 FPS = 30;
-	static const u32 RING_SIZE = 3 * 1024 * 1024;	// about 9 seconds
+	/* the memory is taken in pieces: after a while in the menus there's enough free, but not in one */
+	static const u32 RING_PIECE = 256 * 1024;
+	static const u32 RING_PIECES = 12;
+	static const u32 RING_SIZE = RING_PIECES * RING_PIECE;	// about 9 seconds
 	static const u32 RING_REFILL = 256 * 1024;		// after running dry
 	static const int MAX_NAMES = 32;
 	static const u32 NAME_SIZE = 64;
 	static const u32 FRAMES = 6;
 	static const u32 START_FRAMES = FRAMES;	// decoded before the first is shown
-	static const u32 DECODER_SIZE = 3 * 1024 * 1024;	// all that libmpeg2 needs for a picture of this size
 	static const u32 FRAME_SIZE = WIDTH * HEIGHT * 3 / 2;
 
 	static void *NetThread(void *obj);
@@ -82,6 +84,7 @@ private:
 	int Receive(int sock, void *buf, int len, u32 timeout, const volatile bool &go);
 	void Failed(StreamError reason);
 	void PutFrame(u8 *const *planes);
+	bool Reserve(void);
 	void Release(void);
 	void SetName(int which, const char *name, size_t len);
 	void Log(const char *format, ...) __attribute__((format(printf, 2, 3)));
@@ -113,11 +116,11 @@ private:
 
 	/* the compressed stream: written by the net thread, read by the decode thread. The counters
 	   only grow (they wrap around together) */
-	u8 *ring;
+	u8 *ring[RING_PIECES];
 	volatile u32 ringIn, ringOut;
 
 	/* pictures as textures: written by the decode thread, shown by the main thread */
-	u8 *frames;
+	u8 *frames[FRAMES];
 	volatile u32 written, shown;
 
 	u64 lastDraw;
