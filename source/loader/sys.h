@@ -46,6 +46,15 @@ void Sys_SetNeekPath(const char*);
 void Open_Inputs(void);
 void Close_Inputs(void);
 void Sys_SetControllersOff(bool off);
+/* what the console's SYNC button did (Sys_SyncPressed) */
+enum
+{
+	SYNC_NONE = 0,
+	SYNC_SEARCHING,
+	SYNC_BUSY,
+	SYNC_HELD,
+};
+int Sys_SyncPressed(void);
 void Sys_ResetWiimoteIR(void);
 void Sys_RefreshWiimoteIR(void);
 

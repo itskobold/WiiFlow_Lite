@@ -1,20 +1,3 @@
-/*
- * WiiFlow Lite: patched copy of lwbt/l2cap.c from libogc v2.4.0 (the version CI builds
- * against). It defines every symbol of libbte.a's l2cap.o, so the linker uses this file
- * instead of the library's. The headers next to it are unmodified libogc v2.4.0 lwbt
- * headers, so struct layouts match the rest of libbte.
- *
- * Changes from upstream, all in l2cap_process_sig() and all marked "WiiFlow fix":
- *  1. L2CAP_CMD_REJ: a reject matching none of our pending requests left pcb == NULL and
- *     was dereferenced (DSI at pcb->unrsp_sigs). A DualShock 4 paired to the Wii and
- *     switched on triggers this. Unmatched rejects are now discarded, as the other
- *     response handlers already do.
- *  2. L2CAP_ECHO_REQ: used pcb, which is never looked up for requests (NULL, or stale
- *     from an earlier signal in the same packet). Echo responses don't need a pcb, so
- *     reply directly to the sender.
- *  3. L2CAP_CONN_REQ: when l2cap_new() failed it sent a refusal and then fell through
- *     to use the NULL pcb. It now stops after the refusal.
- */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -365,6 +348,9 @@ void l2cap_process_sig(struct pbuf *q, struct l2cap_hdr *l2caphdr, struct bd_add
 
 					pcb->state = L2CAP_CONFIG;
 					L2CAP_REG(&l2cap_active_pcbs, pcb);
+					
+					/* Free the listening pcb, don't need it anymore */
+					l2cap_close((struct l2cap_pcb *)lpcb);
 
 					LOG("l2cap_process_sig: A connection request was received. Send a response\n");
 					data = btpbuf_alloc(PBUF_RAW, L2CAP_CONN_RSP_SIZE, PBUF_RAM);
@@ -1422,7 +1408,7 @@ void lp_connect_cfm(struct bd_addr *bdaddr, u8_t encrypt_mode, err_t err)
 				L2CA_ACTION_CONN_CFM(pcb,L2CAP_CONN_REF_RES,0x0000,ret); /* No resources available */
 			}
 		} else {
-			ERROR("lp_connect_cfm: Connection falied\n"); 
+			ERROR("lp_connect_cfm: Connection failed(%d)\n", err); 
 			L2CA_ACTION_CONN_CFM(pcb,L2CAP_CONN_REF_RES,0x0000,ret); /* No resources available */
 		}
 	}

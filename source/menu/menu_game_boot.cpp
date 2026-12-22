@@ -343,18 +343,14 @@ out:
 	return ret;
 }
 
-/* SYSCONF's BT.DINF: the paired controllers (registered[10], left alone) and active[4], the
-   address each player slot last had. Games (the SDK, and libogc's WPAD too) give a controller that
-   connects the slot holding its address, and only fall back to the first free slot, so player 2
-   came back as player 2 with player 1's slot empty. Emptying active[] makes the slots go in
-   connection order; the game writes them again as controllers connect. Returns whether changed. */
-static bool _clearPlayerSlots(u8 *conf)
+/* SYSCONF's BT.DINF: the count and data of the paired controllers, registered[10], and active[4], the
+   address each player slot last had. Returns the data (a conf_pads), or NULL if it isn't there */
+static u8 *_pairedControllers(u8 *conf)
 {
 	static const char name[] = "BT.DINF";
 	const u32 nameLen = sizeof(name) - 1;
-	const u32 entry = 0x46;// bdaddr[6] + name[0x40]
 	if(memcmp(conf, "SCv0", 4) != 0 || memcmp(conf + 0x3FFC, "SCed", 4) != 0)
-		return false;
+		return NULL;
 	u16 count = *(u16 *)(conf + 4);
 	for(u32 i = 0; i < count && 6 + i * 2 + 2 <= 0x4000; ++i)
 	{
@@ -364,21 +360,55 @@ static bool _clearPlayerSlots(u8 *conf)
 			|| memcmp(conf + off + 1, name, nameLen) != 0)
 			continue;
 		if(*(u16 *)(conf + off + 1 + nameLen) != 0x460)
-			return false;
-		u8 *active = conf + off + 1 + nameLen + 2 + 1 + 10 * entry;
-		bool used = false;
-		for(u32 b = 0; b < 4 * entry && !used; ++b)
-			used = active[b] != 0;
-		if(used)
-			memset(active, 0, 4 * entry);
-		return used;
+			return NULL;
+		return conf + off + 1 + nameLen + 2;
 	}
-	return false;
+	return NULL;
 }
 
-/* before a game starts with the controllers turned off: the real NAND's SYSCONF, and the channels
-   and saves emuNANDs' (a game on one reads its own) */
-void CMenu::_freePlayerSlots(void)
+/* Games (the SDK, and libogc's WPAD too) give a controller that connects the slot holding its address,
+   and only fall back to the first free slot, so player 2 came back as player 2 with player 1's slot
+   empty. Emptying active[] makes the slots go in connection order; the game writes them again as
+   controllers connect. Returns whether changed. */
+static bool _clearPlayerSlots(u8 *conf, const void *)
+{
+	const u32 entry = sizeof(conf_pad_device);
+	u8 *pads = _pairedControllers(conf);
+	if(pads == NULL)
+		return false;
+	u8 *active = pads + 1 + CONF_PAD_MAX_REGISTERED * entry;
+	bool used = false;
+	for(u32 b = 0; b < CONF_PAD_MAX_ACTIVE * entry && !used; ++b)
+		used = active[b] != 0;
+	if(used)
+		memset(active, 0, CONF_PAD_MAX_ACTIVE * entry);
+	return used;
+}
+
+/* A newly synced controller (arg: a conf_pad_device) first in registered[], as the Wii Menu adds one:
+   the oldest goes when there are ten already. Returns whether changed. */
+static bool _addController(u8 *conf, const void *arg)
+{
+	const u32 entry = sizeof(conf_pad_device);
+	const conf_pad_device *pad = (const conf_pad_device *)arg;
+	u8 *pads = _pairedControllers(conf);
+	if(pads == NULL || pads[0] > CONF_PAD_MAX_REGISTERED)
+		return false;
+	for(u32 i = 0; i < pads[0]; ++i)
+	{
+		if(memcmp(pads + 1 + i * entry, pad->bdaddr, sizeof(pad->bdaddr)) == 0)
+			return false;
+	}
+	if(pads[0] < CONF_PAD_MAX_REGISTERED)
+		pads[0]++;
+	memmove(pads + 1 + entry, pads + 1, (pads[0] - 1) * entry);
+	memcpy(pads + 1, pad, entry);
+	return true;
+}
+
+/* Edits the real NAND's SYSCONF, and the channels and saves emuNANDs' (a game on one reads its own).
+   edit returns whether it changed anything: only then is a file written. */
+void CMenu::_editSysconfs(bool (*edit)(u8 *conf, const void *arg), const void *arg, const char *what)
 {
 	u8 *conf = (u8 *)memalign(32, 0x4000);
 	u8 *check = (u8 *)memalign(32, 0x4000);
@@ -395,7 +425,7 @@ void CMenu::_freePlayerSlots(void)
 		s32 got = fd >= 0 ? ISFS_Read(fd, conf, 0x4000) : fd;
 		if(fd >= 0)
 			ISFS_Close(fd);
-		if(got == 0x4000 && _clearPlayerSlots(conf))
+		if(got == 0x4000 && edit(conf, arg))
 		{
 			fd = ISFS_Open(path, ISFS_OPEN_WRITE);
 			s32 put = fd >= 0 ? ISFS_Write(fd, conf, 0x4000) : fd;
@@ -412,10 +442,10 @@ void CMenu::_freePlayerSlots(void)
 				ISFS_Write(fd, conf, 0x4000);
 				ISFS_Close(fd);
 			}
-			gprintf("Player slots freed on the NAND: %s (write %d, read back %d)\n", ok ? "yes" : "retried", put, back);
+			gprintf("%s on the NAND: %s (write %d, read back %d)\n", what, ok ? "yes" : "retried", put, back);
 		}
 		else
-			gprintf("Player slots on the NAND: %s\n", got == 0x4000 ? "already free" : "SYSCONF not read");
+			gprintf("%s on the NAND: %s\n", what, got == 0x4000 ? "no change needed" : "SYSCONF not read");
 	}
 	string roots[2] = { _channelsNandRoot(), _savesNandRoot() };
 	for(int n = 0; n < 2; ++n)
@@ -427,17 +457,44 @@ void CMenu::_freePlayerSlots(void)
 		bool got = f != NULL && fread(conf, 1, 0x4000, f) == 0x4000;
 		if(f != NULL)
 			fclose(f);
-		if(got && _clearPlayerSlots(conf))
+		if(got && edit(conf, arg))
 		{
 			f = fopen(emuPath.c_str(), "r+b");
 			bool ok = f != NULL && fwrite(conf, 1, 0x4000, f) == 0x4000;
 			if(f != NULL)
 				fclose(f);
-			gprintf("Player slots freed on %s: %s\n", roots[n].c_str(), ok ? "yes" : "write failed");
+			gprintf("%s on %s: %s\n", what, roots[n].c_str(), ok ? "yes" : "write failed");
 		}
 	}
 	free(conf);
 	free(check);
+}
+
+/* before a game starts with the controllers turned off */
+void CMenu::_freePlayerSlots(void)
+{
+	_editSysconfs(_clearPlayerSlots, NULL, "Player slots freed");
+}
+
+/* A controller synced with the red SYNC buttons (Sys_SyncPressed) works at once, its key kept by the
+   Bluetooth module. SYSCONF has to list it too: WiiFlow, the Wii Menu and games turn away one that isn't
+   there. Done here and not as it pairs, which is in an interrupt */
+void CMenu::_savePairings(void)
+{
+	int press = Sys_SyncPressed();
+	if(press != SYNC_NONE)
+		gprintf("SYNC button: %s\n", press == SYNC_SEARCHING ? "looking for controllers"
+			: (press == SYNC_HELD ? "held, ignored" : "already looking, or not ready"));
+	/* with NAND emulation on, the NAND can't be reached: they wait */
+	if(NandHandle.EmulationEnabled())
+		return;
+	conf_pad_device pad;
+	while(WPAD_GetNewPairing(&pad))
+	{
+		gprintf("Controller %02x:%02x:%02x:%02x:%02x:%02x paired (%.63s)\n", pad.bdaddr[0], pad.bdaddr[1],
+			pad.bdaddr[2], pad.bdaddr[3], pad.bdaddr[4], pad.bdaddr[5], pad.name);
+		_editSysconfs(_addController, &pad, "Controller added");
+	}
 }
 
 void CMenu::_launch(const dir_discHdr *hdr)

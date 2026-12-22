@@ -49,6 +49,8 @@ public: // functions called from outside CMenu
 	void directlaunch(const char *GameID);
 	void relaunchTitle(u64 titleId);
 	void _freePlayerSlots(void);
+	void _savePairings(void);
+	void _editSysconfs(bool (*edit)(u8 *conf, const void *arg), const void *arg, const char *what);
 	
 	const char *getBoxPath(const dir_discHdr *element);
 	const char *getFrontPath(const dir_discHdr *element);

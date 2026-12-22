@@ -30,6 +30,27 @@ void __Wpad_PowerCallback()
 	shutdown = 1;
 }
 
+/* The console's red SYNC button (in an interrupt): a press looks for controllers whose own SYNC button
+   was pressed, for about 30 seconds. Held down, the Wii Menu forgets every paired controller; here
+   that does nothing, so no one unpairs them all by accident */
+static vu32 syncPress = 0;
+
+static void __Wpad_SyncCallback(u32 held)
+{
+	syncPress = held ? SYNC_HELD : (WPAD_StartPairing() == 0 ? SYNC_SEARCHING : SYNC_BUSY);
+}
+
+/* what the SYNC button did since the last call (SYNC_NONE: it wasn't pressed) */
+int Sys_SyncPressed(void)
+{
+	u32 level;
+	_CPU_ISR_Disable(level);
+	int press = syncPress;
+	syncPress = SYNC_NONE;
+	_CPU_ISR_Restore(level);
+	return press;
+}
+
 void Open_Inputs(void)
 {
 	/* Initialize controllers - wiiu drc is inited only once in main.cpp */
@@ -41,11 +62,12 @@ void Open_Inputs(void)
 	
 	/* Set wiimote power button callback */
 	WPAD_SetPowerButtonCallback(__Wpad_PowerCallback);
+	WPAD_SetHostSyncButtonCallback(__Wpad_SyncCallback);
 	WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
 	WPAD_SetIdleTimeout(60 * 2); // idle after 2 minutes
 }
 
-/* libogc 2.4.0's lwbt, which isn't in its public headers: the active Bluetooth links (only the
+/* source/lwbt's (from libogc), which isn't in the public headers: the active Bluetooth links (only the
    fields used here; the rest of struct hci_link follows) and the HCI Disconnect command */
 struct lwbt_bd_addr { u8 addr[6]; };
 struct lwbt_hci_link { struct lwbt_hci_link *next; struct lwbt_bd_addr bdaddr; };
