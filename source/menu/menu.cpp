@@ -13,6 +13,7 @@
 #include "types.h"
 #include "fonts.h"
 #include "banner/BannerWindow.hpp"
+#include "gecko/crashlog.h"
 #include "stream/StreamPlayer.hpp"
 #include "devicemounter/sdhc.h"
 #include "channel/nand.hpp"
@@ -166,6 +167,7 @@ bool CMenu::init(bool usb_mounted)
 	/* Check if we want SD Gecko */
 	m_use_sd_logging = m_cfg.getBool("DEBUG", "sd_write_log", false);
 	LogToSD_SetBuffer(m_use_sd_logging);
+	CrashLog_Report();
 	/* ------------------------------------------------------*/
 	
 	/* Init gamer tags now in case we need to init network on boot */

@@ -22,7 +22,8 @@ enum StreamError
 	STREAM_NO_NETWORK,	// the Wii's own connection
 	STREAM_NO_SERVER,	// nothing answers at the server's address
 	STREAM_NO_STREAM,	// the server answers, but has no stream
-	STREAM_BAD_VIDEO	// not what this can show
+	STREAM_BAD_VIDEO,	// not what this can show
+	STREAM_NO_MEMORY
 };
 
 class StreamPlayer_
@@ -67,6 +68,7 @@ private:
 	static const u32 NAME_SIZE = 64;
 	static const u32 FRAMES = 6;
 	static const u32 START_FRAMES = FRAMES;	// decoded before the first is shown
+	static const u32 DECODER_SIZE = 3 * 1024 * 1024;	// all that libmpeg2 needs for a picture of this size
 	static const u32 FRAME_SIZE = WIDTH * HEIGHT * 3 / 2;
 
 	static void *NetThread(void *obj);

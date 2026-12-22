@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
+#include "gecko/crashlog.h"
 #include "defines.h"
 #include "booter/external_booter.hpp"
 #include "channel/nand.hpp"
@@ -51,6 +52,7 @@ __attribute__((constructor(101))) static void readRelaunchTitle(void)
 
 int main(int argc, char **argv)
 {
+	CrashLog_Init();// reads MEM2 before MEM_init clears it
 	MEM_init(); //Inits both mem1lo and mem2
 	mainIOS = DOL_MAIN_IOS;// 249
 	__exception_setreload(10);

@@ -68,6 +68,8 @@ void CMenu::_streamError(void)
 		_error(_t("stream3", L"The stream server doesn't answer. Is it running on the computer?"));
 	else if(error == STREAM_BAD_VIDEO)
 		_error(_t("stream4", L"This video can't be shown."));
+	else if(error == STREAM_NO_MEMORY)
+		_error(_t("stream6", L"There isn't enough free memory for the stream."));
 	else
 		_error(_t("stream5", L"The stream didn't start. Try again later."));
 }

@@ -51,15 +51,27 @@ static u32 msSince(u64 start)
 	return ticks_to_millisecs(gettime() - start);
 }
 
+/* The decoder's memory. libmpeg2 doesn't check whether it gets any, and crashes without: so it is
+   all taken before the stream starts (Open), and handed out here */
+static struct
+{
+	u8 *start;
+	u32 size, used;
+} decoderMem;
+
 static void *decoderAlloc(unsigned size, mpeg2_alloc_t)
 {
-	return MEM2_memalign(64, size);
+	size = (size + 63) & ~63u;
+	if(size > decoderMem.size - decoderMem.used)
+		return NULL;
+	void *p = decoderMem.start + decoderMem.used;
+	decoderMem.used += size;
+	return p;
 }
 
-static int decoderFree(void *buf)
+static int decoderFree(void *)
 {
-	MEM2_free(buf);
-	return 1;
+	return 1;// goes with the rest, in Close
 }
 
 /************************************* used by the main thread *************************************/
@@ -111,9 +123,14 @@ bool StreamPlayer_::Open(int newEntry)
 		return false;
 	ring = (u8 *)MEM2_memalign(32, RING_SIZE);
 	frames = (u8 *)MEM2_memalign(32, FRAMES * FRAME_SIZE);
-	if(ring == NULL || frames == NULL)
+	decoderMem.start = (u8 *)MEM2_memalign(32, DECODER_SIZE);
+	decoderMem.size = DECODER_SIZE;
+	decoderMem.used = 0;
+	if(ring == NULL || frames == NULL || decoderMem.start == NULL)
 	{
+		gprintf("Stream: not enough memory, %u free\n", MEM2_freesize());
 		Release();
+		error = STREAM_NO_MEMORY;
 		return false;
 	}
 	ringIn = 0;
@@ -157,7 +174,10 @@ void StreamPlayer_::Release(void)
 {
 	MEM2_free(ring);
 	MEM2_free(frames);
-	ring = frames = NULL;
+	MEM2_free(decoderMem.start);
+	ring = NULL;
+	frames = NULL;
+	decoderMem.start = NULL;
 }
 
 u32 StreamPlayer_::IdleFor(void) const
@@ -515,8 +535,9 @@ void StreamPlayer_::DecodeLoop(void)
 	const mpeg2_info_t *info = mpeg2_info(decoder);
 	u32 taken = 0;// what the decoder is reading in the ring
 	bool usable = false;
+	bool unusable = false;// a picture of another size would need more memory than there is
 
-	while(open)
+	while(open && !unusable)
 	{
 		switch(mpeg2_parse(decoder))
 		{
@@ -543,6 +564,7 @@ void StreamPlayer_::DecodeLoop(void)
 					&& info->sequence->chroma_width == WIDTH / 2 && info->sequence->chroma_height == HEIGHT / 2;
 				if(!usable)
 				{
+					unusable = true;
 					Log("Stream: %ux%u video isn't supported\n", info->sequence->width, info->sequence->height);
 					Failed(STREAM_BAD_VIDEO);
 				}
