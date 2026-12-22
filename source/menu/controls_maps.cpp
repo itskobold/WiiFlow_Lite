@@ -387,7 +387,7 @@ static uint16_t classicBits(uint8_t b)
 
 int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t out[3 * DS4_MAP_MAX])
 {
-	enum { EGC_COUNT = 32, EGC_EAST = 1, EGC_TOUCHPAD = 20 };
+	enum { EGC_COUNT = 32, EGC_TOUCHPAD = 20 };
 	uint16_t press[EGC_COUNT] = { 0 };
 	bool used[EGC_COUNT] = { false };
 	for(int i = 0; i < count; ++i)
@@ -410,9 +410,10 @@ int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t o
 			}
 		}
 	}
-	/* the touchpad is Circle unless it has an input of its own, as fakemote has it */
+	/* the touchpad's click is a (OK) unless it has an input of its own, as fakemote has it,
+	   whichever button a is on */
 	if(!used[EGC_TOUCHPAD])
-		press[EGC_TOUCHPAD] = press[EGC_EAST];
+		press[EGC_TOUCHPAD] = classicBits(C_A);
 	int n = 0;
 	for(int e = 0; e < EGC_COUNT && n < DS4_MAP_MAX; ++e)
 		if(press[e])
