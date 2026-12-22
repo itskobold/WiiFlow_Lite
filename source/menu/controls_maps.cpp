@@ -244,6 +244,7 @@ static const struct { char code[4]; uint8_t schemes; } wiiGames[] = {
 	{ "RSB", WS | WN | WC },	// Super Smash Bros. Brawl
 	{ "RZD", WN },			// Twilight Princess
 	{ "ROD", WU | WS | WN },	// WarioWare: Smooth Moves
+	{ "RFP", WU },			// Wii Fit Plus (the Balance Board's game: the Remote for its menus)
 	{ "R64", WU | WS | WN },	// Wii Music
 	{ "RHA", WU | WS | WN },	// Wii Play
 	{ "RSP", WU | WN },		// Wii Sports

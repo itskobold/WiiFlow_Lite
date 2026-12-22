@@ -148,6 +148,7 @@ static const GameHint gameHints[] = {
 	{"WGS", UPRIGHT},	// Phoenix Wright: Ace Attorney
 	{"WUN", UPRIGHT},	// UNO
 	{"WGO", UPRIGHT},	// World of Goo
+	{"RFP", UPRIGHT},	// Wii Fit Plus
 	{"HAC", UPRIGHT},	// Mii Channel
 	{"HAF", UPRIGHT},	// Forecast Channel
 	{"HAG", UPRIGHT},	// News Channel
