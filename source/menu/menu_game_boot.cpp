@@ -1749,6 +1749,12 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 		hooktype = 1;
 	else if(!cheat && debuggerselect != 1)
 		hooktype = 0;
+	const bool appBoot = !m_appCodes.empty();// a game app's codes (menu_game_apps.cpp)
+	if(appBoot)
+	{
+		cheat = true;
+		hooktype = 7;// AXNextFrame, as the Brawl mod loaders set
+	}
 
 	load_wip_patches((u8 *)m_wipDir.c_str(), (u8 *) &id);
 
@@ -1756,8 +1762,16 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	u8 *gameconfig = NULL;
 	u32 cheatSize = 0, gameconfigSize = 0;
 	if(cheat)
-		_loadFile(cheatFile, cheatSize, m_cheatDir.c_str(), fmt("%s.gct", id.c_str()));
-	_loadFile(gameconfig, gameconfigSize, m_txtCheatDir.c_str(), "gameconfig.txt");
+		_loadFile(cheatFile, cheatSize, appBoot ? m_appCodes.c_str() : m_cheatDir.c_str(), fmt("%s.gct", id.c_str()));
+	if(appBoot)
+		_loadFile(gameconfig, gameconfigSize, m_appCodes.c_str(), "gc.txt");
+	else
+		_loadFile(gameconfig, gameconfigSize, m_txtCheatDir.c_str(), "gameconfig.txt");
+	if(appBoot && (cheatFile == NULL || gameconfig == NULL))
+	{
+		_error(wfmt(L"%s/%s.gct, gc.txt?", m_appCodes.c_str(), id.c_str()));
+		return;
+	}
 
 	if(has_enabled_providers() && _initNetwork() == 0)
 		add_game_to_card(id.c_str());
@@ -1767,7 +1781,7 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	
 	setLanguage(language);
 
-	string gameVsdDir = !dvd ? m_gcfg2.getString(id, "virtual_sd_dir", "") : "";
+	string gameVsdDir = appBoot ? m_appCard : !dvd ? m_gcfg2.getString(id, "virtual_sd_dir", "") : "";
 	bool vsdWanted = !dvd && (m_gcfg2.getBool(id, "virtual_sd", false) || !gameVsdDir.empty());
 	string vsdDir = vsdWanted ? (!gameVsdDir.empty() ? gameVsdDir : m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "")) : "";
 	bool vsdWrites = vsdWanted && m_cfg.getBool(WII_DOMAIN, "virtual_sd_writes", true);
@@ -1779,7 +1793,7 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 		emulate_mode = min(max(0, m_cfg.getInt(WII_DOMAIN, "save_emulation", 0)), (int)ARRAY_SIZE(CMenu::_GlobalSaveEmu) - 1);
 	else
 		emulate_mode--;
-	if(vsdWanted && emulate_mode == 0)
+	if(appBoot || (vsdWanted && emulate_mode == 0))
 	{
 		emulate_mode = 2;// virtual SD requires NAND emulation on USB (Full)
 		gameEmuMode = 3;
@@ -1841,6 +1855,18 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 					need_miis = true;
 					
 				NandHandle.PreNandCfg(need_miis, need_config);//copy to emunand if needed
+			}
+			if(appBoot)
+			{
+				/* the selected saves emuNAND's controllers, settings and Miis, as they are now */
+				static const char *shared[] = { "/shared2/sys/SYSCONF", "/title/00000001/00000002/data/setting.txt", "/shared2/menu/FaceLib/RFL_DB.dat" };
+				string from = _savesNandRoot();
+				for(u32 i = 0; i < ARRAY_SIZE(shared) && !from.empty(); ++i)
+				{
+					string file = from + shared[i];
+					if(fsop_FileExist(file.c_str()) && !fsop_CopyFile(file.c_str(), sfmt("%s%s", basepath, shared[i]).c_str(), NULL, NULL))
+						gprintf("Game app NAND: %s not copied\n", shared[i]);
+				}
 			}
 		}
 	}
@@ -1926,6 +1952,11 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 			vsdRuns = _prepareVirtualSd(vsdDir.c_str(), vsdWrites);
 		gprintf("Virtual SD card %s for %s: %d run(s)%s\n", vsdDir.c_str(), id.c_str(), vsdRuns, vsdRuns < 0 ? " (not used)" : "");
 		_launchTrace(false, "virtual SD card %s: %d run(s)\n", vsdDir.c_str(), vsdRuns);
+	}
+	if(appBoot && vsdRuns <= 0)// without its card the game would use the real one with its image
+	{
+		_error(wfmt(L"Virtual SD card %s: %d", vsdDir.c_str(), vsdRuns));
+		return;
 	}
 	
 	/* if d2x cios patch returnto and enable emu nand */

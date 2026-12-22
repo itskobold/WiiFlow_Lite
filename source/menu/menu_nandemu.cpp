@@ -593,6 +593,12 @@ void CMenu::_FullNandCheck(void)
 	}
 }
 
+/* the saves emuNAND in use: the selected one, or a game app's own while it starts */
+string CMenu::_savesNandName(void)
+{
+	return m_appNand.empty() ? m_cfg.getString(WII_DOMAIN, "current_save_emunand") : m_appNand;
+}
+
 int CMenu::_FindEmuPart(bool savesnand, bool skipchecks)
 {
 	int emuPart;
@@ -601,7 +607,7 @@ int CMenu::_FindEmuPart(bool savesnand, bool skipchecks)
 	if(savesnand)
 	{
 		emuPart = m_cfg.getInt(WII_DOMAIN, "savepartition");
-		strncpy(tmpPath, _nandPath(SAVES_NAND, m_cfg.getString(WII_DOMAIN, "current_save_emunand")).c_str(), sizeof(tmpPath) - 1);
+		strncpy(tmpPath, _nandPath(SAVES_NAND, _savesNandName()).c_str(), sizeof(tmpPath) - 1);
 	}
 	else
 	{
@@ -673,7 +679,7 @@ bool CMenu::_checkSave(string id, int nand_type)
 	else // SAVES_NAND
 	{
 		int emuPartition = m_cfg.getInt(WII_DOMAIN, "savepartition");
-		string emuNandPath = _nandPath(SAVES_NAND, m_cfg.getString(WII_DOMAIN, "current_save_emunand"));
+		string emuNandPath = _nandPath(SAVES_NAND, _savesNandName());
 		const char *emuPath = emuNandPath.c_str();
 		if(emuPartition < 0 || emuPath == NULL)
 			return false;

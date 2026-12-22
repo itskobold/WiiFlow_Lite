@@ -11,7 +11,13 @@
    [WII] game_apps lists them: "folder:ID[:title]|...", default "project+:RSBE01:Project+".
    The folder is looked for under apps/ on every device; the title defaults to the folder name.
    An app's own cover is "<ID6>_<folder>.png" in the box or front cover folder; without one the
-   entry shows its game's cover. [WII] game_apps= (empty) lists none. */
+   entry shows its game's cover. [WII] game_apps= (empty) lists none.
+
+   WiiFlow can start the game with an app's codes itself, without the app: [APP_<FOLDER>] (upper case)
+   codes=<folder with <ID6>.gct and gc.txt>. The app's files are then on a virtual SD card, in
+   virtual_sd_dir on the saves emuNAND's drive, so the game (its image on the real card) and the mod
+   don't share the SD slot. That needs NAND emulation: nand=<name> is an emuNAND of its own next to
+   the saves one, so the plain game's save stays apart. */
 #include <string.h>
 #include <strings.h>
 
@@ -94,6 +100,15 @@ const CMenu::GameAppEntry *CMenu::_gameApp(const dir_discHdr *hdr)
 	return &m_gameApps[hdr->settings[1]];
 }
 
+/* The folder of the codes WiiFlow starts this app's game with, or "": it starts the app */
+string CMenu::_gameAppCodes(const GameAppEntry *app)
+{
+	if(app == NULL)
+		return string();
+	string section = "APP_" + upperCase(app->folder);
+	return m_cfg.has(section, "codes") ? m_cfg.getString(section, "codes") : string();
+}
+
 /* "<ID6>_<folder>" when that art exists, else NULL: the game's cover */
 const char *CMenu::_gameAppCoverName(const dir_discHdr *hdr)
 {
@@ -142,6 +157,16 @@ void CMenu::_launchGameApp(dir_discHdr *hdr)
 	string boot;
 	if(!_gameAppReady(hdr, &boot))
 		return;
+	m_appCodes = _gameAppCodes(_gameApp(hdr));
+	if(!m_appCodes.empty())
+	{
+		string section = "APP_" + upperCase(_gameApp(hdr)->folder);
+		m_appCard = m_cfg.getString(section, "virtual_sd_dir");
+		m_appNand = m_cfg.getString(section, "nand", lowerCase(string(hdr->id, 4)) + "app");
+		gprintf("Game app: codes %s, SD card %s, NAND %s\n", m_appCodes.c_str(), m_appCard.c_str(), m_appNand.c_str());
+		_launchWii(hdr, false);
+		return;
+	}
 	vector<string> arguments = _getMetaXML(boot.c_str());
 	const string placeholder("{game}");
 	for(size_t i = 0; i < arguments.size(); ++i)

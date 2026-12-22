@@ -1089,6 +1089,12 @@ private:
 		string title;
 	};
 	vector<GameAppEntry> m_gameApps;
+	/* a game app WiiFlow starts itself ([APP_<FOLDER>] codes=...), set just before _launchWii */
+	string m_appCodes;// folder of its <ID6>.gct and gc.txt; empty: a normal game
+	string m_appCard;// its virtual SD card's folder
+	string m_appNand;// its own saves emuNAND's name
+	string _gameAppCodes(const GameAppEntry *app);
+	string _savesNandName(void);
 	void _addGameApps(size_t firstGame);
 	const GameAppEntry *_gameApp(const dir_discHdr *hdr);
 	const char *_gameAppCoverName(const dir_discHdr *hdr);

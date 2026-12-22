@@ -943,6 +943,8 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 {
 	if(hdr == NULL || hdr->type != TYPE_WII_GAME)
 		return true;
+	if(!_gameAppCodes(_gameApp(hdr)).empty())
+		return true;// it has its own saves emuNAND: the NAND's save isn't touched
 	const bool usb = _usbSavesOn();
 	/* the copies below can take a while: the wait animation, with a bar (an _error takes it away) */
 	_showWaitMessage();
