@@ -548,6 +548,20 @@ void CVideo::waitMessage(float delay)// set wait images from custom or internal
 		}
 		
 	}
+	/* in MEM1: they are shown while IOS reloads, which sets MEM2 up again */
+	for(u32 i = 0; i < m_defaultWaitMessages.size(); ++i)
+	{
+		TexData &t = m_defaultWaitMessages[i];
+		if(t.data == NULL || ((u32)t.data & 0x10000000) == 0)
+			continue;
+		u8 *mem1 = (u8 *)MEM1_memalign(32, t.dataSize);
+		if(mem1 == NULL)
+			break;
+		memcpy(mem1, t.data, t.dataSize);
+		DCFlushRange(mem1, t.dataSize);
+		free(t.data);
+		t.data = mem1;
+	}
 	waitMessage(m_defaultWaitMessages, delay);
 }
 
@@ -600,6 +614,7 @@ struct WaitFault
 	u8 picture;
 	u16 bands;// which of the screen's 16 bands, from the top
 	u32 drawn;// after this many pictures
+	char log[48];// the last line logged then
 };
 static WaitSum waitSums[16];
 static WaitFault waitFaults[8];
@@ -607,6 +622,8 @@ static u32 waitFaultCount = 0;
 static u32 waitDrawn = 0;
 static u32 waitScreen[WAIT_BANDS];
 static int waitPicture = -1;
+static u8 *waitBad = NULL;// the first garbled screen, for the SD card
+static u32 waitBadSize = 0;
 
 static u32 _waitSum(const void *data, u32 size)
 {
@@ -625,6 +642,7 @@ static void _waitFault(char kind, u16 bands)
 		waitFaults[waitFaultCount].picture = waitPicture;
 		waitFaults[waitFaultCount].bands = bands;
 		waitFaults[waitFaultCount].drawn = waitDrawn;
+		memcpy(waitFaults[waitFaultCount].log, gprintfLast, 48);
 	}
 	++waitFaultCount;
 }
@@ -673,7 +691,15 @@ void CVideo::_checkWaitPicture(const TexData &tex, bool bar)
 	}
 	w.haveScreen = true;
 	if(bands != 0)
+	{
 		_waitFault('d', bands);
+		u32 size = 2 * m_rmode->fbWidth * m_rmode->xfbHeight;
+		if(waitBad == NULL && (waitBad = (u8 *)MEM2_alloc(size)) != NULL)
+		{
+			memcpy(waitBad, MEM_K1_TO_K0(m_frameBuf[m_curFB ^ 1]), size);
+			waitBadSize = size;
+		}
+	}
 }
 
 /* before the next picture: is the one on screen still as it was drawn? */
@@ -697,9 +723,20 @@ void CVideo::_logWaitChecks(void)
 		return;
 	gprintf("Wait pictures: %u drawn, %u faults\n", waitDrawn, waitFaultCount);
 	for(u32 i = 0; i < waitFaultCount && i < 8; ++i)
-		gprintf("  picture %i, after %u: %s, bands %04x\n", waitFaults[i].picture, waitFaults[i].drawn,
+		gprintf("  picture %i, after %u: %s, bands %04x, log: %s\n", waitFaults[i].picture, waitFaults[i].drawn,
 			waitFaults[i].kind == 't' ? "texture changed" : waitFaults[i].kind == 'd' ? "drawn differently" : "screen written over",
-			waitFaults[i].bands);
+			waitFaults[i].bands, waitFaults[i].log);
+	if(waitBad == NULL)
+		return;
+	FILE *f = fopen("sd:/wiiflow_bad_logo.yuv", "wb");
+	if(f != NULL)
+	{
+		fwrite(waitBad, 1, waitBadSize, f);
+		fclose(f);
+		gprintf("  screen saved, %u wide\n", m_rmode->fbWidth);
+	}
+	MEM2_free(waitBad);
+	waitBad = NULL;
 }
 
 void * CVideo::_showWaitMessages(void *obj)// wait images thread
@@ -708,6 +745,8 @@ void * CVideo::_showWaitMessages(void *obj)// wait images thread
 	m->m_showingWaitMessages = true;
 	waitDrawn = 0;
 	waitFaultCount = 0;
+	for(int i = 0; i < 16; ++i)
+		waitSums[i].haveScreen = false;// compared within one logo: later ones differ a little from the first after the start
 	u32 frames = m->m_waitMessageDelay * 50;// set delay start
 	u32 waitFrames = frames;// set delay counter to delay start
 

@@ -18,6 +18,7 @@ bool sd_inited = false;
 bool bufferMessages = true;
 
 char sdwritebuffer[SDWRITE_SIZE];
+char gprintfLast[48];
 static volatile u32 sdwriteLength = 0;
 static volatile bool sdwriteHeld = false;
 
@@ -175,6 +176,12 @@ void gprintf(const char *format, ...)
 	/* vsnprintf's answer is the length without a limit */
 	size_t len = length < 0 ? 0 : (length > GPRINTF_SIZE - 2 ? GPRINTF_SIZE - 2 : length);
 
+	if(len > 1)
+	{
+		u32 level = IRQ_Disable();
+		strncpy(gprintfLast, gprintfBuffer, sizeof(gprintfLast) - 1);
+		IRQ_Restore(level);
+	}
 	__out_write(NULL, 0, gprintfBuffer, len);
 	WiFiDebugger.Send(gprintfBuffer, len);
 	WriteToFile(gprintfBuffer, len);
