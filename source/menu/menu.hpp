@@ -1020,6 +1020,9 @@ private:
 	string m_gameSoundKey;
 	bool m_keepSameSound;
 	bool m_soundMayKeep;
+	/* the ID of the Wii game whose banner and sound are loaded, empty for anything else: its mods and
+	   game apps have the same ID and preview, so moving between them leaves it as it is */
+	string m_previewGameID;
 	u8 m_bnrSndVol;
 	bool m_video_playing;
 	
