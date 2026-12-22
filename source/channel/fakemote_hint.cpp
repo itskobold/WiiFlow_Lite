@@ -5,16 +5,28 @@
 #include "gecko/gecko.hpp"
 
 #define HINT_PATH "/shared2/sys/ds4wiibt.hnt"
-#define HINT_SIZE 16
+#define HINT_BASE_SIZE 16
+#define HINT_MAX_SIZE (HINT_BASE_SIZE + 1 + 3 * FMHINT_MAP_MAX)
 
-static u8 hintBuf[32] ATTRIBUTE_ALIGN(32);
-static u8 readBuf[32] ATTRIBUTE_ALIGN(32);
+static u8 hintBuf[(HINT_MAX_SIZE + 31) & ~31] ATTRIBUTE_ALIGN(32);
+static u8 readBuf[(HINT_MAX_SIZE + 31) & ~31] ATTRIBUTE_ALIGN(32);
 
-bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title)
+bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title, const u8 *classicMap, u8 classicCount)
 {
+	if(classicCount > FMHINT_MAP_MAX)
+		classicCount = FMHINT_MAP_MAX;
+	s32 size = HINT_BASE_SIZE;
 	memset(hintBuf, 0, sizeof(hintBuf));
 	memcpy(hintBuf, "FMHT", 4);
 	hintBuf[4] = 1;
+	if(classicMap != NULL && classicCount > 0)
+	{
+		/* version 2: the game's own buttons after the 16 bytes */
+		hintBuf[4] = 2;
+		hintBuf[HINT_BASE_SIZE] = classicCount;
+		memcpy(hintBuf + HINT_BASE_SIZE + 1, classicMap, 3 * classicCount);
+		size = HINT_BASE_SIZE + 1 + 3 * classicCount;
+	}
 	hintBuf[5] = start;
 	hintBuf[6] = hold;
 	hintBuf[7] = ios;
@@ -27,9 +39,9 @@ bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title)
 	{
 		s32 got = ISFS_Read(fd, readBuf, sizeof(readBuf));
 		ISFS_Close(fd);
-		if(got == HINT_SIZE && memcmp(readBuf, hintBuf, HINT_SIZE) == 0)
+		if(got == size && memcmp(readBuf, hintBuf, size) == 0)
 		{
-			gprintf("fakemote hint: already %u/%u/IOS %u/%016llx\n", start, hold, ios, title);
+			gprintf("fakemote hint: already %u/%u/IOS %u/%016llx/%u buttons\n", start, hold, ios, title, classicCount);
 			return true;
 		}
 		ISFS_Delete(HINT_PATH);
@@ -47,15 +59,15 @@ bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title)
 		ISFS_Delete(HINT_PATH);
 		return false;
 	}
-	ret = ISFS_Write(fd, hintBuf, HINT_SIZE);
+	ret = ISFS_Write(fd, hintBuf, size);
 	ISFS_Close(fd);
-	if(ret != HINT_SIZE)
+	if(ret != size)
 	{
 		gprintf("fakemote hint: write failed %d\n", ret);
 		ISFS_Delete(HINT_PATH);
 		return false;
 	}
-	gprintf("fakemote hint: %u/%u/IOS %u/%016llx\n", start, hold, ios, title);
+	gprintf("fakemote hint: %u/%u/IOS %u/%016llx/%u buttons\n", start, hold, ios, title, classicCount);
 	return true;
 }
 

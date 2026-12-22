@@ -305,6 +305,74 @@ uint8_t ds4FromClassic(uint8_t b)
 	return NONE;
 }
 
+/* fakemote's numbers for the DS4's buttons (embedded-game-controller's egc_gamepad_button_e), -1
+   for none (the right stick's directions) */
+static int ds4Egc(uint8_t b)
+{
+	static const struct { uint8_t btn; uint8_t egc; } egc[] = {
+		{ D_CROSS, 0 /* SOUTH */ }, { D_CIRCLE, 1 /* EAST */ }, { D_SQUARE, 2 /* WEST */ }, { D_TRIANGLE, 3 /* NORTH */ },
+		{ D_SHARE, 4 /* BACK */ }, { D_PS, 5 /* GUIDE */ }, { D_OPTIONS, 6 /* START */ },
+		{ D_L3, 7 /* LEFT_STICK */ }, { D_R3, 8 /* RIGHT_STICK */ }, { D_L1, 9 /* LEFT_SHOULDER */ }, { D_R1, 10 /* RIGHT_SHOULDER */ },
+		{ D_UP, 11 }, { D_DOWN, 12 }, { D_LEFT, 13 }, { D_RIGHT, 14 },
+		{ D_R2, 16 /* RIGHT_PADDLE1 */ }, { D_L2, 17 /* LEFT_PADDLE1 */ }, { D_TOUCHPAD, 20 /* TOUCHPAD */ },
+	};
+	for(unsigned i = 0; i < sizeof(egc) / sizeof(egc[0]); ++i)
+		if(egc[i].btn == b)
+			return egc[i].egc;
+	return -1;
+}
+
+/* A Classic Controller button as fakemote reports it (CLASSIC_CTRL_BUTTON_*), 0 for the right stick */
+static uint16_t classicBits(uint8_t b)
+{
+	static const uint16_t bits[] = {// C_A .. C_RIGHT
+		0x0010, 0x0040, 0x0008, 0x0020, 0x2000, 0x0200, 0x0080, 0x0004,// a b x y L R ZL ZR
+		0x0400, 0x1000, 0x0800,// Plus Minus Home
+		0x0001, 0x4000, 0x0002, 0x8000,// up down left right
+	};
+	return (b >= C_A && b <= C_RIGHT) ? bits[b - C_A] : 0;
+}
+
+int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t out[3 * DS4_MAP_MAX])
+{
+	enum { EGC_COUNT = 32, EGC_EAST = 1, EGC_TOUCHPAD = 20 };
+	uint16_t press[EGC_COUNT] = { 0 };
+	bool used[EGC_COUNT] = { false };
+	for(int i = 0; i < count; ++i)
+	{
+		const Assign &c = classic[i];
+		uint16_t bits = classicBits(c.b[0]);
+		if(c.combo)
+			bits |= classicBits(c.b[1]);
+		else if(bits == 0)// either of two, the first on the stick
+			bits = classicBits(c.b[1]);
+		if(ds4[i].combo && ds4[i].b[1] != NONE)
+			continue;
+		for(int k = 0; k < 2; ++k)
+		{
+			int e = ds4Egc(ds4[i].b[k]);
+			if(e >= 0)
+			{
+				press[e] |= bits;
+				used[e] = true;
+			}
+		}
+	}
+	/* the touchpad is Circle unless it has an input of its own, as fakemote has it */
+	if(!used[EGC_TOUCHPAD])
+		press[EGC_TOUCHPAD] = press[EGC_EAST];
+	int n = 0;
+	for(int e = 0; e < EGC_COUNT && n < DS4_MAP_MAX; ++e)
+		if(press[e])
+		{
+			out[3 * n] = (uint8_t)e;
+			out[3 * n + 1] = (uint8_t)(press[e] >> 8);
+			out[3 * n + 2] = (uint8_t)press[e];
+			++n;
+		}
+	return n;
+}
+
 Assign defaultAssign(const Scheme &s, int input)
 {
 	Assign a = s.inputs[input].def;

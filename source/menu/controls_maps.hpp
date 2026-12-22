@@ -97,6 +97,18 @@ std::wstring assignText(const Assign &a);// "None" for none
    another loses both) */
 void assignButton(Assign *vals, int count, int idx, uint8_t b);
 
+/* An emulator game's DS4 page, for fakemote's launch hint (version 2: fakemote's
+   include/input_device.h): the DS4 reaches the emulator as a Classic Controller, so each DS4
+   button presses the Classic buttons that the Classic page puts its input on. ds4 and classic: the
+   two pages' buttons, input by input. Writes the entries (the DS4 button as fakemote numbers it,
+   then the Classic buttons as a big-endian u16) and returns how many.
+   Not passed on: a DS4 input on two buttons together (fakemote maps one button at a time), the
+   DS4's right stick (fakemote passes it on as the Classic Controller's), and a Classic input on
+   the right stick (it is the Classic Controller's stick). A Classic input on either of two
+   buttons is pressed with the first. The touchpad, on no input, does what Circle does. */
+enum { DS4_MAP_MAX = 24 };
+int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t out[3 * DS4_MAP_MAX]);
+
 }
 
 #endif

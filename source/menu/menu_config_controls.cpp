@@ -464,6 +464,76 @@ u8 CMenu::_captureControl(u8 kind)
 	return found;
 }
 
+/* The game's section in controls.ini: its key, with a ROM name's brackets, which would end the
+   [section], made parentheses */
+static string controlsDomain(const string &key)
+{
+	string d = key;
+	for(u32 i = 0; i < d.size(); ++i)
+		if(d[i] == '[')
+			d[i] = '(';
+		else if(d[i] == ']')
+			d[i] = ')';
+	return d;
+}
+
+/* An input's buttons: the saved ones, or the scheme's default */
+static Assign savedAssign(Config &cfg, const string &domain, const Scheme &s, int i)
+{
+	Assign a;
+	if(!assignFromString(cfg.getString(domain, sfmt("%s.%s", s.key, s.inputs[i].key)), a))
+		a = defaultAssign(s, i);
+	return a;
+}
+
+/* Every scheme goes to the emulator, saved or not, so a game's mappings are all WiiFlow's once
+   any is changed: "WFCTL:classic.a=C_A;classic.b=C_B;..." (wfctl.h in the emulators). The DS4
+   isn't one of them: fakemote puts its buttons on the Classic Controller's (ds4ClassicMap). */
+bool CMenu::_launchControls(const dir_discHdr *hdr, string &arg, u8 *ds4Map, u8 &ds4Count)
+{
+	const Scheme *schemes[MAX_SCHEMES];
+	int count = _controlSchemes(hdr, schemes);
+	ds4Count = 0;
+	if(count == 0 || hdr->type != TYPE_PLUGIN)
+		return false;
+	GameKeys keys;
+	_gameKeys(hdr, keys);
+	string domain = controlsDomain(keys.key);
+	m_ctrlCfg.load(fmt("%s/" CTRL_FILENAME, m_settingsDir.c_str()));
+	if(!m_ctrlCfg.hasDomain(upperCase(domain)))
+		return false;
+	Assign ds4[MAX_INPUTS], classic[MAX_INPUTS];
+	const Scheme *ds4Scheme = NULL, *classicScheme = NULL;
+	arg = "WFCTL:";
+	for(int k = 0; k < count; ++k)
+	{
+		const Scheme &s = *schemes[k];
+		if(s.kind == K_DS4)
+		{
+			ds4Scheme = &s;
+			for(int i = 0; i < s.count; ++i)
+				ds4[i] = savedAssign(m_ctrlCfg, domain, s, i);
+			continue;
+		}
+		Assign *keep = s.kind == K_CLASSIC ? classic : NULL;
+		if(keep)
+			classicScheme = &s;
+		for(int i = 0; i < s.count; ++i)
+		{
+			Assign a = savedAssign(m_ctrlCfg, domain, s, i);
+			if(keep)
+				keep[i] = a;
+			arg += sfmt("%s.%s=%s;", s.key, s.inputs[i].key, assignToString(a).c_str());
+		}
+	}
+	if(arg[arg.size() - 1] == ';')
+		arg.erase(arg.size() - 1);
+	if(ds4Scheme != NULL && classicScheme != NULL && ds4Scheme->count == classicScheme->count)
+		ds4Count = ds4ClassicMap(ds4, classic, ds4Scheme->count, ds4Map);
+	gprintf("controls for %s: %s, %u DS4 buttons\n", domain.c_str(), arg.c_str(), ds4Count);
+	return true;
+}
+
 void CMenu::_configControls(const dir_discHdr *hdr)
 {
 	ctrlSchemeCount = _controlSchemes(hdr, ctrlSchemes);
@@ -471,13 +541,7 @@ void CMenu::_configControls(const dir_discHdr *hdr)
 		return;
 	GameKeys keys;
 	_gameKeys(hdr, keys);
-	/* a ROM's name can hold brackets, which would end the [section]: they become parentheses */
-	ctrlDomain = keys.key;
-	for(u32 i = 0; i < ctrlDomain.size(); ++i)
-		if(ctrlDomain[i] == '[')
-			ctrlDomain[i] = '(';
-		else if(ctrlDomain[i] == ']')
-			ctrlDomain[i] = ')';
+	ctrlDomain = controlsDomain(keys.key);
 	m_ctrlCfg.load(fmt("%s/" CTRL_FILENAME, m_settingsDir.c_str()));
 	ctrlPage = 0;
 	ctrlCapture = -1;

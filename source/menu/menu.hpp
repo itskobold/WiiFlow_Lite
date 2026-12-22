@@ -844,6 +844,9 @@ private:
 	void _showControlField(int i);
 	void _loadControlPage(void);
 	u8 _captureControl(u8 kind);
+	/* a plugin game's saved mappings for the emulator it starts, if it has any: the argument
+	   (wfctl.h in the emulators) and the DS4's map for fakemote's launch hint */
+	bool _launchControls(const dir_discHdr *hdr, string &arg, u8 *ds4Map, u8 &ds4Count);
 	s16 m_ctrlLbl[16];// the page's inputs, in two columns
 	s16 m_ctrlBtn[16];// and the button each is on
 	Config m_ctrlCfg;// settings/controls.ini

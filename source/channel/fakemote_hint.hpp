@@ -29,8 +29,11 @@ enum {
 
 /* Writes the hint (if it isn't already there). ios: the IOS slot it is for, 0 for any.
    title: the full title ID, or only its lower half (the game ID) with the upper half 0, or 0 for any title on that IOS.
+   classicMap: the game's own Classic Controller buttons for a controller shown as one (version 2
+   of the hint), classicCount entries of 3 bytes (ctl::ds4ClassicMap), at most FMHINT_MAP_MAX.
    ISFS must be up and NAND emulation off. True if the hint is on the NAND now. */
-bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title);
+enum { FMHINT_MAP_MAX = 32 };
+bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title, const u8 *classicMap = 0, u8 classicCount = 0);
 
 /* Deletes the hint, if there is one */
 void FakemoteHint_Clear(void);

@@ -11,6 +11,7 @@
 #include "channel/channels.h"
 #include "channel/nand.hpp"
 #include "channel/fakemote_hint.hpp"
+#include "menu/controls_maps.hpp"
 #include "channel/identify.h"
 #include "devicemounter/DeviceHandler.hpp"
 #include "devicemounter/sdhc.h"
@@ -588,6 +589,13 @@ void CMenu::_launchPlugin(dir_discHdr *hdr)
 		return;
 	}
 	
+	/* the game's own controller mappings, if any were saved (before hdr->path is cut below:
+	   a game without an ID is known by its file) */
+	string ctrlArg;
+	u8 ds4Map[3 * ctl::DS4_MAP_MAX];
+	u8 ds4Count = 0;
+	bool ctrlSaved = _launchControls(hdr, ctrlArg, ds4Map, ds4Count);
+
 	/* get title from hdr */
 	u32 title_len_no_ext = 0;
 	const char *title = CoverFlow.getFilenameId(hdr);// with extension
@@ -619,6 +627,9 @@ void CMenu::_launchPlugin(dir_discHdr *hdr)
 
 	/* set arguments */
 	vector<string> arguments = m_plugin.CreateArgs(device, path, title, loader, title_len_no_ext, hdr->settings[0]);
+	/* after the plugin's own: the emulators read them by position */
+	if(ctrlSaved)
+		arguments.push_back(ctrlArg);
 	
 	/* find plugin dol - it does not have to be in dev:/wiiflow/plugins */
 	const char *plugin_file = plugin_dol_name; // try full path
@@ -648,7 +659,8 @@ void CMenu::_launchPlugin(dir_discHdr *hdr)
 	if(emulator)
 	{
 		NandHandle.Init_ISFS();
-		if(!FakemoteHint_Set(FMHINT_START_CLASSIC, FMHINT_HOLD_UPRIGHT, 0, 0))
+		/* with the game's mappings, the DS4's buttons are WiiFlow's (_launchControls) */
+		if(!FakemoteHint_Set(FMHINT_START_CLASSIC, FMHINT_HOLD_UPRIGHT, 0, 0, ds4Map, ds4Count))
 			FakemoteHint_Clear();
 	}
 
