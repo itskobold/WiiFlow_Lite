@@ -122,6 +122,20 @@ static void __wiiuse_connect_failed(struct wiimote_listen_t *wml,struct bte_pcb 
 	wml->assign_cb(wml, err);
 }
 
+/* WiiFlow fix: the Bluetooth link of wml has ended. If that was before the controller was fully
+   connected, __wiiuse_disconnected had nothing to go by: the slot stayed taken, and the controller was
+   turned away from then on. true if there was such a rest */
+int wiiuse_link_ended(struct wiimote_listen_t *wml)
+{
+	struct bte_pcb *pcb = wml->sock;
+
+	if(pcb==NULL || wml->wm!=NULL) return 0;
+	wml->sock = NULL;
+	bte_abort(pcb);
+	wml->assign_cb(wml, (u8)ERR_CONN);
+	return 1;
+}
+
 static s32 __wiiuse_connect_step2(void *arg,struct bte_pcb *pcb,u8 err)
 {
 	WIIUSE_DEBUG("__wiiuse_connect_step2(%d)", err);

@@ -16,6 +16,8 @@ What WiiFlow changed is marked "WiiFlow":
   a connection is freed once, when it has closed (freed twice, they ran out after 14).
 - `io_wii.c`: `wiiuse_register`, which libwupc wraps for the Wii U Pro Controller; a connection that
   fails half way gives its player slot back.
+- `hci.c`, `l2cap.c`, `bte.c`, `io_wii.c`, `wpad.c`: a link that ends before its controller is fully connected
+  is cleaned up. It kept its player slot, and that controller was turned away until WiiFlow restarted.
 - `wpad.c`: never writes SYSCONF. WiiFlow saves a new pairing itself (`CMenu::_savePairings`). Holding SYNC
   doesn't unpair anything. Two player slot fixes.
 - `wpad.h`: `WPAD_MAX_WIIMOTES` stays 5.

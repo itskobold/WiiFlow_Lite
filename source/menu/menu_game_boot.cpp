@@ -485,6 +485,12 @@ void CMenu::_savePairings(void)
 	if(press != SYNC_NONE)
 		gprintf("SYNC button: %s\n", press == SYNC_SEARCHING ? "looking for controllers"
 			: (press == SYNC_HELD ? "held, ignored" : "already looking, or not ready"));
+	static const char *const news[] = { "calls", "connected", "gone", "gone before it was connected",
+		"turned away, not paired", "turned away, no player slot free", "turned away, still connected" };
+	WPADLinkEvent link;
+	while(WPAD_GetLinkEvent(&link))
+		gprintf("Controller %02x:%02x:%02x:%02x:%02x:%02x %s (player %d, %02x)\n", link.bdaddr[0], link.bdaddr[1],
+			link.bdaddr[2], link.bdaddr[3], link.bdaddr[4], link.bdaddr[5], news[link.what], link.chan + 1, link.reason);
 	/* with NAND emulation on, the NAND can't be reached: they wait */
 	if(NandHandle.EmulationEnabled())
 		return;

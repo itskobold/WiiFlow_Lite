@@ -1939,6 +1939,7 @@ static void hci_conn_complete_evt(struct pbuf *p)
 			if(link!=NULL) {
 				hci_close(link);
 				lp_connect_cfm(bdaddr,((u8_t*)p->payload)[10],ERR_CONN);
+				lp_disconnect_ind(bdaddr,((u8_t*)p->payload)[0]); /* WiiFlow fix: an accepted one waits in a listen pcb, which lp_connect_cfm passes over */
 			}
 			break;
 		case HCI_CONN_TIMEOUT:
@@ -1946,6 +1947,7 @@ static void hci_conn_complete_evt(struct pbuf *p)
 			if(link!=NULL) {
 				hci_close(link);
 				lp_connect_cfm(bdaddr,((u8_t*)p->payload)[10],ERR_CONN);
+				lp_disconnect_ind(bdaddr,((u8_t*)p->payload)[0]); /* WiiFlow fix: an accepted one waits in a listen pcb, which lp_connect_cfm passes over */
 			}
 			break;
 		case HCI_HOST_REJECTED_DUE_TO_SECURITY_REASONS:
@@ -1953,6 +1955,7 @@ static void hci_conn_complete_evt(struct pbuf *p)
 			if(link!=NULL) {
 				hci_close(link);
 				lp_connect_cfm(bdaddr,((u8_t*)p->payload)[10],ERR_CONN);
+				lp_disconnect_ind(bdaddr,((u8_t*)p->payload)[0]); /* WiiFlow fix: an accepted one waits in a listen pcb, which lp_connect_cfm passes over */
 			}
 			break;
 		case HCI_PAIRING_NOT_ALLOWED:
@@ -1960,6 +1963,7 @@ static void hci_conn_complete_evt(struct pbuf *p)
 			if(link!=NULL) {
 				hci_close(link);
 				lp_connect_cfm(bdaddr,((u8_t*)p->payload)[10],ERR_CONN);
+				lp_disconnect_ind(bdaddr,((u8_t*)p->payload)[0]); /* WiiFlow fix: an accepted one waits in a listen pcb, which lp_connect_cfm passes over */
 			}
 			break;
 		default:
@@ -1967,6 +1971,7 @@ static void hci_conn_complete_evt(struct pbuf *p)
 			if(link!=NULL) {
 				hci_close(link);
 				lp_connect_cfm(bdaddr,((u8_t*)p->payload)[10],ERR_CONN);
+				lp_disconnect_ind(bdaddr,((u8_t*)p->payload)[0]); /* WiiFlow fix: an accepted one waits in a listen pcb, which lp_connect_cfm passes over */
 			}
 			break;
 	}

@@ -110,6 +110,41 @@ static bool __wpad_pairing = false;
 static u64 __wpad_pairing_since = 0;
 #define WPAD_PAIRING_MAX_SECS	40	/* a search that never reported its end doesn't block the next */
 
+/* WiiFlow: what the Bluetooth connections do, for the log (WPAD_GetLinkEvent) */
+#define WPAD_LINK_EVENTS	32
+static WPADLinkEvent __wpad_link_events[WPAD_LINK_EVENTS];
+static u32 __wpad_link_in = 0, __wpad_link_out = 0;
+
+static void __wpad_link_event(int what, const struct bd_addr *addr, int chan, int reason)
+{
+	u32 level;
+
+	_CPU_ISR_Disable(level);
+	if(__wpad_link_in - __wpad_link_out < WPAD_LINK_EVENTS) {
+		WPADLinkEvent *event = &__wpad_link_events[__wpad_link_in++ % WPAD_LINK_EVENTS];
+		event->what = what;
+		event->chan = chan;
+		event->reason = reason;
+		BYTES_FROM_BD_ADDR(event->bdaddr, addr);
+	}
+	_CPU_ISR_Restore(level);
+}
+
+/* the oldest one not asked for yet; false when there's none */
+bool WPAD_GetLinkEvent(WPADLinkEvent *event)
+{
+	u32 level;
+	bool found = false;
+
+	_CPU_ISR_Disable(level);
+	if(__wpad_link_out != __wpad_link_in) {
+		*event = __wpad_link_events[__wpad_link_out++ % WPAD_LINK_EVENTS];
+		found = true;
+	}
+	_CPU_ISR_Restore(level);
+	return found;
+}
+
 static s32 __wpad_onreset(s32 final);
 static s32 __wpad_disconnect(struct _wpad_cb *wpdcb);
 static void __wpad_eventCB(struct wiimote_t *wm,s32 event);
@@ -241,6 +276,7 @@ wiimote *__wpad_assign_slot(wiimote_listen *wml, u8 err)
 		return NULL;
 	}
 	
+	__wpad_link_event(WPAD_LINK_CONNECTED, &wml->bdaddr, i, 0);
 	WIIUSE_DEBUG("WPAD Assigning Slot %d (used: 0x%02x)", i, __wpads_used);
 	if(i>=WPAD_BALANCE_BOARD) {
 		BYTES_FROM_BD_ADDR(__wpad_devs.balance_board.bdaddr, &wml->bdaddr);
@@ -798,7 +834,14 @@ void __wpad_disconnectCB(struct bd_addr *pad_addr, u8 reason)
 	_CPU_ISR_Disable(level);
 	if(__wpads_inited == WPAD_STATE_ENABLED) {
 		for(i=0;i<WPAD_MAX_DEVICES;i++) {
-			if(bd_addr_cmp(pad_addr,&__wpads_listen[i].bdaddr)) {
+			/* WiiFlow fix: in use, as a slot remembers its last controller */
+			if((__wpads_used & (0x01<<i)) && bd_addr_cmp(pad_addr,&__wpads_listen[i].bdaddr)) {
+				/* WiiFlow fix: it never got to be a controller, only its slot is to be freed */
+				if (wiiuse_link_ended(&__wpads_listen[i])) {
+					__wpad_link_event(WPAD_LINK_FAILED, pad_addr, i, reason);
+					break;
+				}
+				__wpad_link_event(WPAD_LINK_ENDED, pad_addr, i, reason);
 				if (__wpad_disconncb) {
 					__wpad_disconncb(i, reason);
 				} else {
@@ -1009,11 +1052,15 @@ static s8 __wpad_connreqCB(void *arg,struct bd_addr *pad_addr,u8 *cod,u8 link_ty
 			}
 
 			/* WiiFlow fix: its last connection hasn't ended yet. Turned away, it tries again */
-			if(slot < WPAD_MAX_DEVICES && __wpads_listen[slot].sock!=NULL)
+			if(slot < WPAD_MAX_DEVICES && __wpads_listen[slot].sock!=NULL) {
+				__wpad_link_event(WPAD_LINK_BUSY, pad_addr, slot, 0);
 				slot = WPAD_MAX_DEVICES;
+			} else if(slot >= WPAD_MAX_DEVICES)
+				__wpad_link_event(name ? WPAD_LINK_NO_SLOT : WPAD_LINK_UNKNOWN, pad_addr, -1, __wpads_used);
 
 			if(slot < WPAD_MAX_DEVICES) {
 				__wpads_used |= (0x01<<slot);
+				__wpad_link_event(WPAD_LINK_ACCEPTED, pad_addr, slot, 0);
 				WIIUSE_DEBUG("Assigning slot %d",slot);
 
 				/* WiiFlow: through wiiuse_register, for libwupc's Wii U Pro Controllers. Those have

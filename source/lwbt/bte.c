@@ -769,6 +769,22 @@ s32 BTE_ExitPeriodicInquiry(void)
 	return ERR_OK;
 }
 
+void bte_abort(struct bte_pcb *pcb)
+{
+	u32 level;
+
+	if(pcb==NULL) return;
+
+	_CPU_ISR_Disable(level);
+	l2cap_abort(pcb);
+	pcb->ctl_pcb = NULL;
+	pcb->data_pcb = NULL;
+	pcb->state = (u32)STATE_DISCONNECTED;
+	__bte_close_ctrl_queue(pcb);
+	bte_free(pcb);
+	_CPU_ISR_Restore(level);
+}
+
 s32 bte_disconnect(struct bte_pcb *pcb)
 {
 	u32 level;

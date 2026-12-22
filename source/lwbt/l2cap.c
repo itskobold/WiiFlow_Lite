@@ -1478,6 +1478,23 @@ void lp_disconnect_ind(struct bd_addr *bdaddr,u8_t reason)
 }
 
 /*-----------------------------------------------------------------------------------*/
+/* WiiFlow: closes the channels of one bte_pcb (their callback argument), without a word to anyone,
+   and those it still waits for. For a connection that ended before it was complete */
+void l2cap_abort(void *arg)
+{
+	struct l2cap_pcb *pcb, *next;
+	struct l2cap_pcb_listen *lpcb, *lnext;
+
+	for(pcb = l2cap_active_pcbs; pcb != NULL; pcb = next) {
+		next = pcb->next;
+		if(pcb->callback_arg == arg) l2cap_close(pcb);
+	}
+	for(lpcb = l2cap_listen_pcbs; lpcb != NULL; lpcb = lnext) {
+		lnext = lpcb->next;
+		if(lpcb->callback_arg == arg) l2cap_close((struct l2cap_pcb *)lpcb);
+	}
+}
+
 /* 
  * l2cap_disconnect_bb():
  * 

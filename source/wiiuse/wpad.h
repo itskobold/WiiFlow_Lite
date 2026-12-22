@@ -205,6 +205,18 @@ s32 WPAD_Search(void);
 s32 WPAD_StopSearch(void);
 s32 WPAD_StartPairing(void);
 bool WPAD_GetNewPairing(conf_pad_device *pad); // WiiFlow
+/* WiiFlow: a Bluetooth connection's news, for the log */
+enum {
+	WPAD_LINK_ACCEPTED,	/* a known controller calls */
+	WPAD_LINK_CONNECTED,
+	WPAD_LINK_ENDED,
+	WPAD_LINK_FAILED,	/* ended before it was connected */
+	WPAD_LINK_UNKNOWN,	/* turned away: not in SYSCONF */
+	WPAD_LINK_NO_SLOT,	/* turned away: every player slot is taken */
+	WPAD_LINK_BUSY		/* turned away: its last connection hasn't ended */
+};
+typedef struct { u8 what; s8 chan; u8 reason; u8 bdaddr[6]; } WPADLinkEvent;
+bool WPAD_GetLinkEvent(WPADLinkEvent *event);
 s32 WPAD_Shutdown(void);
 void WPAD_SetIdleTimeout(u32 seconds);
 void WPAD_SetPowerButtonCallback(WPADShutdownCallback cb);
