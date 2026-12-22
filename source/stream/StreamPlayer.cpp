@@ -133,6 +133,7 @@ bool StreamPlayer_::Open(int newEntry)
 		error = STREAM_NO_MEMORY;
 		return false;
 	}
+	gprintf("Stream: opening entry %i, MEM1 %u and MEM2 %u free\n", newEntry + 1, MEM1_freesize(), MEM2_freesize());
 	ringIn = 0;
 	ringOut = 0;
 	written = 0;
