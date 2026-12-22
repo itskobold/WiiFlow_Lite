@@ -62,6 +62,7 @@ OggDecoder::OggDecoder(const char * filepath)
 	if(!file_fd)
 		return;
 
+	MoreBlocks();
 	OpenFile();
 }
 

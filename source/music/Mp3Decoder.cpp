@@ -32,6 +32,8 @@
 #include "Mp3Decoder.hpp"
 #include "memory/mem2.hpp"
 
+#define MP3_READ_BLOCKS	8	// the file is read in pieces of 64 KB
+
 Mp3Decoder::Mp3Decoder(const char * filepath)
 	: SoundDecoder(filepath)
 {
@@ -49,6 +51,7 @@ Mp3Decoder::Mp3Decoder(const char * filepath)
 	if(!file_fd)
 		return;
 
+	MoreBlocks();
 	OpenFile();
 }
 
@@ -88,7 +91,7 @@ Mp3Decoder::~Mp3Decoder()
 void Mp3Decoder::OpenFile()
 {
 	GuardPtr = NULL;
-	ReadBuffer = (u8 *)MEM2_memalign(32, SoundBlockSize * SoundBlocks);
+	ReadBuffer = (u8 *)MEM2_memalign(32, SoundBlockSize * MP3_READ_BLOCKS);
 	if(!ReadBuffer)
 	{
 		if(file_fd)
@@ -262,7 +265,7 @@ int Mp3Decoder::Read(u8 * buffer, int buffer_size)
 		if(Stream.buffer == NULL || Stream.error == MAD_ERROR_BUFLEN)
 		{
 			u8 *ReadStart = ReadBuffer;
-			int ReadSize = SoundBlockSize*SoundBlocks;
+			int ReadSize = SoundBlockSize * MP3_READ_BLOCKS;
 			int Remaining = 0;
 
 			if(Stream.next_frame != NULL)

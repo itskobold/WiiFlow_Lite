@@ -6,6 +6,11 @@
 
 void Gecko_Init(void);
 void LogToSD_SetBuffer(bool buf);
+/* Held, gprintf only keeps the lines, and LogToSD_Write puts them on the SD card, from any one thread.
+   Opening the file for each line holds up whoever calls gprintf, and the music, which is on the card too */
+void LogToSD_Hold(bool hold);
+void LogToSD_Write(void);
+unsigned int LogToSD_Held(void);
 
 #ifdef __cplusplus
 extern "C" {

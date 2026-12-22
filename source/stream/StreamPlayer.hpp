@@ -37,15 +37,17 @@ public:
 
 	/* Connects and decodes the first pictures, ready to be shown. false: no memory */
 	bool Open(int entry);
+	/* To another entry, without waiting: Draw starts it once the threads have let go of the old one */
+	void Switch(int entry);
 	void Close(void);
 	bool IsOpen(void) const { return open; }
-	bool IsReady(void) const { return open && written - shown >= START_FRAMES; }
+	bool IsReady(void) const { return open && !switching && written - shown >= START_FRAMES; }
 	u32 IdleFor(void) const;	// ms since it was opened or last drawn
 
 	/* Once per frame drawn. false: nothing to show (yet) */
 	bool Draw(int hz);
 
-	int Entry(void) const { return entry; }
+	int Entry(void) const { return switching ? nextEntry : entry; }
 	int Count(void) const { return count; }
 	/* a stream's title, from the server; empty while not known */
 	const char *Name(int which) const { return which >= 0 && which < MAX_NAMES ? names[which] : ""; }
@@ -86,6 +88,9 @@ private:
 	void PutFrame(u8 *const *planes);
 	bool Reserve(void);
 	void Release(void);
+	bool Begin(int newEntry);
+	void LogClosed(void);
+	void WriteLog(void);
 	void SetName(int which, const char *name, size_t len);
 	void Log(const char *format, ...) __attribute__((format(printf, 2, 3)));
 	void DrawFrame(const u8 *frame);
@@ -99,7 +104,11 @@ private:
 	lwp_t netThread, decodeThread;
 	volatile bool running;		// the net thread is to go on
 	volatile bool netStarting;	// it is inside netUp
-	volatile bool open;			// a stream is wanted
+	volatile bool open;			// a stream is wanted, and has the memory
+	volatile bool go;			// the threads are to work on it
+	volatile bool decodeDone;	// the decode thread is at its end
+	bool switching;				// waiting for the threads, for nextEntry
+	int nextEntry;
 	volatile bool inSession;	// the net thread uses the buffers
 	bool decoding;				// the decode thread exists
 
@@ -124,6 +133,8 @@ private:
 	volatile u32 written, shown;
 
 	u64 lastDraw;
+	u64 lastCall, writeTime;
+	u32 longestPause;			// between two calls of Draw, ms
 	u32 ticks;
 	bool refilling;
 	u32 heldFrames, drawnFrames;

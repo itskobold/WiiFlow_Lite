@@ -71,6 +71,7 @@ void SoundDecoder::Init()
 {
 	SoundType = SOUND_RAW;
 	SoundBlocks = 8;
+	FirstBlocks = 0;
 	SoundBlockSize = 8192;
 	ResampleTo48kHz = MusicPlayer.ResampleSetting;
 	CurPos = 0;
@@ -84,6 +85,16 @@ void SoundDecoder::Init()
 	SoundBuffer.Resize(SoundBlocks);
 	ResampleBuffer = NULL;
 	ResampleRatio = 0;
+}
+
+/* For songs and the rain, which come from the SD card or a USB drive while they play: twice as much
+   decoded ahead (0.6 s), for when the drive is busy. Loading one, in the main thread, gets less
+   than it used to: only enough to start with */
+void SoundDecoder::MoreBlocks()
+{
+	SoundBlocks = 16;
+	SoundBuffer.Resize(SoundBlocks);
+	FirstBlocks = 4;
 }
 
 int SoundDecoder::Rewind()
@@ -215,6 +226,12 @@ void SoundDecoder::Decode()
 		}
 		SoundBuffer.SetBufferSize(newWhich, done);
 		SoundBuffer.SetBufferReady(newWhich, true);
+	}
+
+	if(FirstBlocks > 0 && --FirstBlocks == 0)
+	{
+		Decoding = false;
+		return;
 	}
 
 	if(!SoundBuffer.IsBufferReady((newWhich+1) % SoundBuffer.Size()))

@@ -28,6 +28,8 @@ void mpeg2_malloc_hooks(void *alloc_func(unsigned, mpeg2_alloc_t), int free_func
 
 #define DEFAULT_PORT		8480
 #define CONNECT_TIMEOUT		4000	// ms
+#define CONNECT_ATTEMPT		800		// a lost packet costs 3 s: a new socket is faster
+#define LOG_INTERVAL		5000	// between two writes to the SD card while a stream plays
 #define HEADER_TIMEOUT		45000	// the server has to find and start the stream
 #define DATA_TIMEOUT		15000
 /* At first the server has seconds of video to send at once: a pause means the connection is stuck
@@ -140,7 +142,19 @@ bool StreamPlayer_::Open(int newEntry)
 		error = STREAM_NO_MEMORY;
 		return false;
 	}
+	LogToSD_Hold(true);// from here the net thread writes it
+	longestPause = 0;
+	lastCall = 0;
+	return Begin(newEntry);
+}
+
+/* the memory is there, and no thread uses it */
+bool StreamPlayer_::Begin(int newEntry)
+{
 	gprintf("Stream: opening entry %i, MEM1 %u and MEM2 %u free\n", newEntry + 1, MEM1_freesize(), MEM2_freesize());
+	for(auto &mem : decoderMem)
+		mem.used = 0;
+	switching = false;
 	ringIn = 0;
 	ringOut = 0;
 	written = 0;
@@ -153,7 +167,10 @@ bool StreamPlayer_::Open(int newEntry)
 	error = STREAM_OK;
 	openTime = gettime();
 	lastDraw = openTime;
+	writeTime = openTime;
+	decodeDone = false;
 	open = true;
+	go = true;
 	decoding = LWP_CreateThread(&decodeThread, DecodeThread, this, decodeStack, sizeof(decodeStack), 45) >= 0;
 	if(!decoding)
 	{
@@ -163,18 +180,40 @@ bool StreamPlayer_::Open(int newEntry)
 	return true;
 }
 
+void StreamPlayer_::Switch(int newEntry)
+{
+	if(!open)
+	{
+		Open(newEntry);
+		return;
+	}
+	nextEntry = newEntry > 0 ? newEntry : 0;
+	switching = true;
+	go = false;
+}
+
+void StreamPlayer_::LogClosed(void)
+{
+	FlushLog();
+	gprintf("Stream: closed after %u ms, %u pictures shown, %u times held, longest pause %u ms\n", msSince(openTime),
+		drawnFrames, heldFrames, longestPause);
+	longestPause = 0;
+}
+
 void StreamPlayer_::Close(void)
 {
 	if(!open)
 		return;
-	open = false;
+	go = false;
 	if(decoding)
 		LWP_JoinThread(decodeThread, NULL);
 	decoding = false;
 	while(inSession)
 		usleep(1000);
-	FlushLog();
-	gprintf("Stream: closed after %u ms, %u pictures shown, %u times held\n", msSince(openTime), drawnFrames, heldFrames);
+	open = false;
+	switching = false;
+	LogClosed();
+	LogToSD_Hold(false);
 	Release();
 }
 
@@ -256,9 +295,23 @@ void StreamPlayer_::FlushLog(void)
 bool StreamPlayer_::Draw(int hz)
 {
 	FlushLog();
+	u64 now = gettime();
+	if(lastCall != 0 && msSince(lastCall) < 2000 && msSince(lastCall) > longestPause)// longer: it wasn't on screen
+		longestPause = msSince(lastCall);
+	lastCall = now;
+	if(switching)
+	{
+		if(inSession || (decoding && !decodeDone))
+			return false;
+		if(decoding)
+			LWP_JoinThread(decodeThread, NULL);
+		decoding = false;
+		LogClosed();
+		Begin(nextEntry);
+		return false;
+	}
 	if(!open || written == shown || (drawnFrames == 0 && !IsReady()))
 		return false;
-	u64 now = gettime();
 	if(drawnFrames == 0)// the first picture's time starts now
 	{
 		drawnFrames = 1;
@@ -342,15 +395,15 @@ void StreamPlayer_::NetLoop(void)
 		}
 		else
 		{
-			/* inSession before the look at open: Close clears open first, then waits for inSession */
+			/* inSession before the look at go: Close clears go first, then waits for inSession */
 			inSession = true;
-			if(open)
+			if(go)
 			{
 				int before = failures;
 				Session();
-				failed = open && failures != before;
+				failed = go && failures != before;
 			}
-			else if(!told || msSince(readyTime) >= READY_INTERVAL)
+			else if(!open && (!told || msSince(readyTime) >= READY_INTERVAL))
 			{
 				inSession = false;
 				KeepReady();
@@ -418,27 +471,32 @@ int StreamPlayer_::Connect(void)
 			return -1;
 		memcpy(&addr.sin_addr, found->h_addr_list[0], sizeof(addr.sin_addr));
 	}
-	s32 sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-	if(sock < 0)
+	bool wanted = go;
+	while(running && go == wanted && msSince(start) < CONNECT_TIMEOUT)
 	{
-		Log("Stream: no socket (%i)\n", sock);
-		return -1;
-	}
-	net_fcntl(sock, IOS_F_SETFL, IOS_NONBLOCK);
-	bool wanted = open;
-	while(running && open == wanted && msSince(start) < CONNECT_TIMEOUT)
-	{
-		s32 ret = net_connect(sock, (struct sockaddr *)&addr, sizeof(addr));
-		if(ret >= 0 || ret == -EISCONN)
-			return sock;
-		if(ret != -EINPROGRESS && ret != -EALREADY)
+		u64 attempt = gettime();
+		s32 sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+		if(sock < 0)
 		{
-			Log("Stream: connect %i\n", ret);
-			break;
+			Log("Stream: no socket (%i)\n", sock);
+			return -1;
 		}
-		usleep(5 * 1000);
+		net_fcntl(sock, IOS_F_SETFL, IOS_NONBLOCK);
+		while(running && go == wanted && msSince(attempt) < CONNECT_ATTEMPT)
+		{
+			s32 ret = net_connect(sock, (struct sockaddr *)&addr, sizeof(addr));
+			if(ret >= 0 || ret == -EISCONN)
+				return sock;
+			if(ret != -EINPROGRESS && ret != -EALREADY)
+			{
+				Log("Stream: connect %i\n", ret);
+				net_close(sock);
+				return -1;
+			}
+			usleep(5 * 1000);
+		}
+		net_close(sock);
 	}
-	net_close(sock);
 	return -1;
 }
 
@@ -471,7 +529,7 @@ static bool headerValue(const char *headers, const char *key, int &value)
 int StreamPlayer_::Request(int sock, const char *path)
 {
 	char buf[1024];
-	bool stream = open;
+	bool stream = go;
 	int got = 0, value;
 
 	int len = snprintf(buf, sizeof(buf), "GET %s HTTP/1.0\r\nHost: %s\r\n\r\n", path, host);
@@ -481,7 +539,7 @@ int StreamPlayer_::Request(int sock, const char *path)
 	buf[0] = '\0';
 	while(got < (int)sizeof(buf) - 1)
 	{
-		if(Receive(sock, buf + got, 1, stream ? HEADER_TIMEOUT : CONNECT_TIMEOUT, stream ? open : running) != 1)
+		if(Receive(sock, buf + got, 1, stream ? HEADER_TIMEOUT : CONNECT_TIMEOUT, stream ? go : running) != 1)
 			return -1;
 		buf[++got] = '\0';
 		if(got >= 4 && memcmp(buf + got - 4, "\r\n\r\n", 4) == 0)
@@ -505,6 +563,16 @@ int StreamPlayer_::Request(int sock, const char *path)
 	return 0;
 }
 
+/* The log goes to the SD card here, when there's enough of the stream in store for the delay, and not
+   while it starts: the main thread's pictures and the music go on */
+void StreamPlayer_::WriteLog(void)
+{
+	if(LogToSD_Held() == 0 || msSince(writeTime) < LOG_INTERVAL || ringIn - ringOut < RING_SIZE / 4)
+		return;
+	LogToSD_Write();
+	writeTime = gettime();
+}
+
 /* One connection to the stream, until it isn't wanted any more or breaks off */
 void StreamPlayer_::Session(void)
 {
@@ -513,22 +581,24 @@ void StreamPlayer_::Session(void)
 	int sock = Connect();
 	if(sock < 0)
 	{
-		if(open)
+		if(go)
 			Failed(STREAM_NO_SERVER);
 		return;
 	}
+	u32 connected = msSince(start);
 	snprintf(path, sizeof(path), "/stream/%i?wide=%i", entry, wide ? 1 : 0);
 	if(Request(sock, path) < 0)
 	{
 		net_close(sock);
-		if(open)
+		if(go)
 			Failed(STREAM_NO_STREAM);
 		return;
 	}
-	Log("Stream: entry %i of %i connected after %u ms\n", entry + 1, count, msSince(start));
+	Log("Stream: entry %i of %i connected after %u ms, answered after %u\n", entry + 1, count, connected, msSince(start));
 	u32 received = 0;
-	while(running && open)
+	while(running && go)
 	{
+		WriteLog();
 		u32 room = RING_SIZE - (ringIn - ringOut);
 		if(room < READ_CHUNK)
 		{
@@ -537,10 +607,10 @@ void StreamPlayer_::Session(void)
 		}
 		u32 pos = ringIn % RING_PIECE;
 		u32 len = RING_PIECE - pos < READ_CHUNK ? RING_PIECE - pos : READ_CHUNK;
-		int ret = Receive(sock, ring[ringIn % RING_SIZE / RING_PIECE] + pos, len, received < START_SIZE ? START_TIMEOUT : DATA_TIMEOUT, open);
+		int ret = Receive(sock, ring[ringIn % RING_SIZE / RING_PIECE] + pos, len, received < START_SIZE ? START_TIMEOUT : DATA_TIMEOUT, go);
 		if(ret <= 0)
 		{
-			if(open && running)
+			if(go && running)
 			{
 				Log("Stream: broke off after %u bytes (%i)\n", received, ret);
 				Failed(STREAM_NO_STREAM);
@@ -560,6 +630,7 @@ void StreamPlayer_::Session(void)
 void *StreamPlayer_::DecodeThread(void *obj)
 {
 	((StreamPlayer_ *)obj)->DecodeLoop();
+	((StreamPlayer_ *)obj)->decodeDone = true;
 	return NULL;
 }
 
@@ -577,7 +648,7 @@ void StreamPlayer_::DecodeLoop(void)
 	bool usable = false;
 	bool unusable = false;// a picture of another size would need more memory than there is
 
-	while(open && !unusable)
+	while(go && !unusable)
 	{
 		switch(mpeg2_parse(decoder))
 		{
@@ -585,9 +656,9 @@ void StreamPlayer_::DecodeLoop(void)
 			{
 				ringOut = ringOut + taken;
 				taken = 0;
-				while(open && ringIn == ringOut)
+				while(go && ringIn == ringOut)
 					usleep(4 * 1000);
-				if(!open)
+				if(!go)
 					break;
 				u8 *data = ring[ringOut % RING_SIZE / RING_PIECE] + ringOut % RING_PIECE;
 				taken = ringIn - ringOut;
@@ -644,9 +715,9 @@ static void tile(const u8 *src, u8 *dst, u32 width, u32 height)
 
 void StreamPlayer_::PutFrame(u8 *const *planes)
 {
-	while(open && written - shown >= FRAMES)
+	while(go && written - shown >= FRAMES)
 		usleep(4 * 1000);
-	if(!open)
+	if(!go)
 		return;
 	u8 *frame = frames[written % FRAMES];
 	tile(planes[0], frame, WIDTH, HEIGHT);

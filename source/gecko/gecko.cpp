@@ -11,7 +11,7 @@
 #include "wifi_gecko.hpp"
 
 #define GPRINTF_SIZE	256
-#define SDWRITE_SIZE	1024
+#define SDWRITE_SIZE	8192
 
 bool geckoinit = false;
 bool sd_inited = false;
@@ -19,6 +19,8 @@ bool bufferMessages = true;
 
 char gprintfBuffer[GPRINTF_SIZE];
 char sdwritebuffer[SDWRITE_SIZE];
+static volatile u32 sdwriteLength = 0;
+static volatile bool sdwriteHeld = false;
 
 //static ssize_t __out_write(struct _reent *r __attribute__((unused)), int fd __attribute__((unused)), const char *ptr, size_t len)
 static ssize_t __out_write(struct _reent *r __attribute__((unused)), void *fd __attribute__((unused)), const char *ptr, size_t len)
@@ -83,30 +85,65 @@ static char ascii(char s)
 	return s;
 }
 
-static void WriteToFile(const char* tmp, size_t len)
+void LogToSD_Write(void)
 {
-	if(bufferMessages == false)
+	static volatile bool writing = false;
+	if(sd_inited == false || bufferMessages == false)
 		return;
-
-	if((strlen(sdwritebuffer) + len) < SDWRITE_SIZE)
-		strcat(sdwritebuffer, tmp);
-
-	if(sd_inited == false)
+	u32 level = IRQ_Disable();
+	u32 len = writing ? 0 : sdwriteLength;// one thread at a time: the lines of others go with the next
+	if(len > 0)
+		writing = true;
+	IRQ_Restore(level);
+	if(len == 0)
 		return;
 
 	FILE *outfile = fopen("sd:/wiiflow.log", "a");
 	if(outfile)
 	{
-		fwrite(sdwritebuffer, 1, strlen(sdwritebuffer), outfile);
-		memset(sdwritebuffer, 0, SDWRITE_SIZE);
+		fwrite(sdwritebuffer, 1, len, outfile);
 		fclose(outfile);
+		/* what came in the meantime stays */
+		level = IRQ_Disable();
+		sdwriteLength = sdwriteLength - len;
+		memmove(sdwritebuffer, sdwritebuffer + len, sdwriteLength);
+		IRQ_Restore(level);
 	}
+	writing = false;
+}
+
+void LogToSD_Hold(bool hold)
+{
+	sdwriteHeld = hold;
+	if(!hold)
+		LogToSD_Write();
+}
+
+unsigned int LogToSD_Held(void)
+{
+	return sdwriteLength;
+}
+
+static void WriteToFile(const char* tmp, size_t len)
+{
+	if(bufferMessages == false)
+		return;
+
+	u32 level = IRQ_Disable();
+	if(sdwriteLength + len <= SDWRITE_SIZE)
+	{
+		memcpy(sdwritebuffer + sdwriteLength, tmp, len);
+		sdwriteLength = sdwriteLength + len;
+	}
+	IRQ_Restore(level);
+
+	if(!sdwriteHeld)
+		LogToSD_Write();
 }
 
 void Gecko_Init(void)
 {
 	USBGeckoOutput();
-	memset(sdwritebuffer, 0, SDWRITE_SIZE);
 	memset(gprintfBuffer, 0, GPRINTF_SIZE);
 
 	u32 geckoattached = usb_isgeckoalive(EXI_CHANNEL_1);
@@ -134,8 +171,10 @@ void gprintf(const char *format, ...)
 {
 	va_list va;
 	va_start(va, format);
-	size_t len = vsnprintf(gprintfBuffer, GPRINTF_SIZE - 1, format, va);
+	int length = vsnprintf(gprintfBuffer, GPRINTF_SIZE - 1, format, va);
 	va_end(va);
+	/* vsnprintf's answer is the length without a limit */
+	size_t len = length < 0 ? 0 : (length > GPRINTF_SIZE - 2 ? GPRINTF_SIZE - 2 : length);
 
 	__out_write(NULL, 0, gprintfBuffer, len);
 	WiFiDebugger.Send(gprintfBuffer, len);

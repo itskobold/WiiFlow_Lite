@@ -10,7 +10,7 @@
 #define STREAM_TRIES	3		// failed in a row: say why
 #define STREAM_WAIT_MS	25000	// the longest wait for the first picture
 #define STREAM_TITLE_MS	3500	// the title stays this long over the picture, then fades out
-#define STREAM_CHOOSE_MS	400	// after LEFT or RIGHT: the title is there at once, the stream follows
+#define STREAM_CHOOSE_MS	250	// after LEFT or RIGHT: the title is there at once, the stream follows
 
 static s16 streamLblTitle = -1;
 static s16 streamLblShadow = -1;
@@ -186,7 +186,7 @@ CMenu::StreamEnd CMenu::_playStream(bool back)
 			chosenTime = 0;
 			if(chosen != StreamPlayer.Entry())
 			{
-				StreamPlayer.Open(chosen);
+				StreamPlayer.Switch(chosen);
 				lastPicture = gettime();
 			}
 		}

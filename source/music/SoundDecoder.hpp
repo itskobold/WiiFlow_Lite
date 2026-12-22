@@ -78,12 +78,14 @@ public:
 	void EnableUpsample(void);
 protected:
 	void Init();
+	void MoreBlocks();
 	void Upsample(s16 *src, s16 *dst, u32 nr_src_samples, u32 nr_dst_samples);
 	
 	CFile * file_fd;
 	BufferCircle SoundBuffer;
 	u8 SoundType;
 	u16 SoundBlocks;
+	u16 FirstBlocks;// Decode stops after this many, once: the sound thread gets the rest. 0: no limit
 	int SoundBlockSize;
 	int CurPos;
 	bool ResampleTo48kHz;
