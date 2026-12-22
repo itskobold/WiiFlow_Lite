@@ -39,7 +39,8 @@ bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title, const u8 *classicMap
 void FakemoteHint_Clear(void);
 
 /* The default for a Wii disc game, WiiWare title, VC title or channel, by its game ID
-   (first 4 characters; any region): writes it and returns true, or deletes the hint
+   (first 4 characters; any region), with the DS4's Cross on a Classic Controller's a and Circle
+   on b: writes it and returns true, or deletes the hint
    and returns false for a title that keeps fakemote's own choice */
 bool FakemoteHint_ForGame(const char *id);
 
