@@ -65,6 +65,8 @@ public:
 	void hide(s16 id, int dx, int dy, float scaleX, float scaleY, bool instant = false);
 	void hide(s16 id, bool instant = false);
 	void show(s16 id, bool instant = false);
+	u8 getAlpha(s16 id) const { return id >= 0 && id < (s32)m_elts.size() ? m_elts[id]->alpha : 0; }
+	void setAlpha(s16 id, u8 alpha) { if(id >= 0 && id < (s32)m_elts.size()) m_elts[id]->alpha = alpha; }// from there it fades on to shown or hidden
 	void mouse(int chan, int x, int y);
 	void setMouse(bool enable);
 	void up(void);
