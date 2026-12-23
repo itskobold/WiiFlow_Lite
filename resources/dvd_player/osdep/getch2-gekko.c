@@ -226,22 +226,10 @@ void getch2_enable()
 	getch2_status = true;
 }
 
+/* The controllers stay on: the exit screen needs them, and they are never shut
+   down (plat_gekko.c) */
 void getch2_disable()
 {
-#ifdef HW_RVL
-	if (getch2_status)
-	{
-		/* DVD mode still needs the Wiimote for its exit screen; WPAD can't
-		 * be restarted after WPAD_Shutdown(), so plat_deinit shuts it down. */
-		if (!dvd_mode) {
-			WPAD_Disconnect(WPAD_CHAN_ALL);
-			WPAD_Shutdown();
-		}
-		
-		//MOUSE_Deinit();
-	}
-#endif
-	
 	getch2_status = false;
 }
 

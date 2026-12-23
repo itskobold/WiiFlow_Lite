@@ -34,7 +34,7 @@ distribution.
 
 /* ALTERED VERSION of libogc's libdi, for WiiFlow's DVD player: DI_MountWarm()
    added, which takes over a disc that is already spinning, and DI_StopMotor()
-   sent straight to the drive. */
+   and DI_GetCoverRegister() straight to the drive. */
 
 #include <errno.h>
 #include <string.h>
@@ -788,6 +788,13 @@ int DI_ReportKey(int keytype, uint32_t lba, void* buf){
 int DI_GetCoverRegister(uint32_t* status){
 	if(di_fd < 0)
 		return -ENXIO;
+
+	/* From the drive interface's own register, like the reads: nothing is asked
+	   of IOS once they have started (see DI_StopMotor). Bit 0: no disc. */
+	if (have_ahbprot) {
+		*status = (_dvdReg[1] & 1) ? 0 : DVD_COVER_DISC_INSERTED;
+		return 0;
+	}
 
 	LWP_MutexLock(bufferMutex);
 	memset(dic, 0x00, 0x20);
