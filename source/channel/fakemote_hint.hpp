@@ -46,6 +46,9 @@ struct FakemoteMaps
 	u8 wii[3 * 21];// ctl::WII_MAPS maps of ctl::WII_MAP_BUTTONS (ctl::wiiButtonMap)
 };
 
+/* fakemote (v60 and later) logs only if its log file is there: makes or deletes it. ISFS as for the hint */
+void FakemoteHint_Log(bool enable);
+
 /* Deletes the hint, if there is one */
 void FakemoteHint_Clear(void);
 

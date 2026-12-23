@@ -27,7 +27,8 @@ Arguments: see osdep/plat_gekko.c. WiiFlow's settings for it (wiiflow_lite.ini):
   audio_language=en
   subtitle_language=en
   [DEBUG]
-  dvd_log_sync=no      write the log line by line, to find a hang
+  logging=no           WiiFlow's one switch for every log, this one too
+  dvd_log_sync=no      with it: write the log line by line, to find a hang
 
 The keys of the discs played and the log (dvdplayer.log, with the time each step
 of the start took) are in <cache folder>/dvd.

@@ -232,6 +232,8 @@ void CMenu::_launchShutdown()
    that loses the SD log (the SD is unmounted around enabling emulation). first: start the file anew. */
 static void _launchTrace(bool first, const char *fmt, ...)
 {
+	if(!Log_Enabled())
+		return;
 	static char path[32] ATTRIBUTE_ALIGN(32) = "/tmp/wftrace.txt";
 	static char line[160] ATTRIBUTE_ALIGN(32);
 	va_list ap;
@@ -330,7 +332,7 @@ static int _prepareVirtualSd(const char *dir, bool writable)
 			/* the log, by the FAT module's name for the mounted USB partition ("1:") */
 			const char *rel = strchr(dir, ':');
 			snprintf(vsdLog, sizeof(vsdLog), "1:%s/sdemu.log", rel != NULL ? rel + 1 : "/");
-			NandHandle.Set_SdImage(vsdHdr, runs, len, vsdLog);
+			NandHandle.Set_SdImage(vsdHdr, runs, len, Log_Enabled() ? vsdLog : NULL);
 			ret = all->num;
 		}
 	}
@@ -1020,6 +1022,8 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		/* set nintendont conifg options */
 		u32 n_config = 0;
 		n_config |= NIN_CFG_AUTO_BOOT;
+		if(Log_Enabled())
+			n_config |= NIN_CFG_LOG;
 
 		if(DeviceHandle.PathToDriveType(path) != SD)
 			n_config |= NIN_CFG_USB;
@@ -2051,7 +2055,7 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	ExternalBooter_WiiGameSetup(wbfs_partition, dvd, patchregion, JustDanceGame, id.c_str());
 	if(emulate_mode)
 	{
-		ExternalBooter_SetTrace(true);
+		ExternalBooter_SetTrace(Log_Enabled());
 		_launchTrace(false, "external booter next\n");
 	}
 	WiiFlow_ExternalBooter(videoMode, vipatch, countryPatch, patchVidMode, aspectRatio, private_server, server_addr.c_str(), 

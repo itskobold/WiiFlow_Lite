@@ -16,6 +16,7 @@
 #include "gecko/crashlog.h"
 #include "stream/StreamPlayer.hpp"
 #include "devicemounter/sdhc.h"
+#include "channel/fakemote_hint.hpp"
 #include "channel/nand.hpp"
 #include "channel/nand_save.hpp"
 #include "gc/gc.hpp"
@@ -81,7 +82,6 @@ CMenu::CMenu()
 	m_prevBg = NULL;
 	m_nextBg = NULL;
 	m_lqBg = NULL;
-	m_use_sd_logging = false;
 	m_use_wifi_gecko = false;
 	//m_init_network = false;
 	m_use_source = true;
@@ -159,17 +159,18 @@ bool CMenu::init(bool usb_mounted)
 	
 	/* ------------------------------------------------------*/
 	/* setup debugging stuff after loading wiiflow.ini */
-	show_mem = m_cfg.getBool("DEBUG", "show_mem", false);
+	const bool logging = m_cfg.getBool("DEBUG", "logging", false);// the one switch: without it the others do nothing
+	show_mem = logging && m_cfg.getBool("DEBUG", "show_mem", false);
 	
 	/* Check if we want WiFi Gecko */
-	m_use_wifi_gecko = m_cfg.getBool("DEBUG", "wifi_gecko", false);
+	m_use_wifi_gecko = logging && m_cfg.getBool("DEBUG", "wifi_gecko", false);
 	WiFiDebugger.SetBuffer(m_use_wifi_gecko);
 	if(m_use_wifi_gecko || m_cfg.getBool("GENERAL", "async_network", false))
 		_initAsyncNetwork();
 		
-	/* Check if we want SD Gecko */
-	m_use_sd_logging = m_cfg.getBool("DEBUG", "sd_write_log", false);
-	LogToSD_SetBuffer(m_use_sd_logging);
+	m_cfg.remove("DEBUG", "sd_write_log");// what logging was called
+	Log_Enable(logging);
+	FakemoteHint_Log(logging);
 	CrashLog_Report();
 	/* ------------------------------------------------------*/
 	
@@ -1600,7 +1601,7 @@ void CMenu::_addUserLabels(s16 *ids, u32 start, u32 size, const char *domain)
 }
 
 /* logs the SD card's and the USB drive's retried and failed transfers when they change
-   (sd_write_log=yes puts them in wiiflow.log): a drive that has to be asked again is slow or failing */
+   (logging=yes puts them in wiiflow.log): a drive that has to be asked again is slow or failing */
 static void reportSDErrors(void)
 {
 	static u32 shown[6] = { 0, 0, 0, 0, 0, 0 };

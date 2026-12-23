@@ -99,7 +99,10 @@ enum friivconfigbits
 	 * (WiiFlow's mod entries). Without it, holding B during startup still
 	 * drops to the picker, and the bar stays up for at least 2 seconds.
 	 * 1.02 and later; older builds ignore it. */
-	FRIIV_CFG_NO_HOLD = (1u << 4)
+	FRIIV_CFG_NO_HOLD = (1u << 4),
+	/* Write /riivolution/friivolution.log for this boot. A boot config decides
+	 * this in place of the "Debug Log" setting: without the bit, no log. */
+	FRIIV_CFG_LOG = (1u << 5)
 };
 
 #endif

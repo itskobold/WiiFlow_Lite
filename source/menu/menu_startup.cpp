@@ -316,8 +316,8 @@ void CMenu::_launchDiscTray(bool configHeld)
 		args.push_back("data=" + data);
 		args.push_back(dvdLanguage(m_cfg, "audio_language", "alang="));
 		args.push_back(dvdLanguage(m_cfg, "subtitle_language", "slang="));
-		if(m_cfg.getBool("DEBUG", "dvd_log_sync", false))// line by line: finds a hang, slows the start
-			args.push_back("logsync=1");
+		if(Log_Enabled())// logsync: line by line, finds a hang but slows the start
+			args.push_back(m_cfg.getBool("DEBUG", "dvd_log_sync", false) ? "logsync=1" : "log=1");
 		gprintf("DVD-Video: starting %s, %u ms after the button\n", player.c_str(),
 			(u32)ticks_to_millisecs(gettime() - pressed));
 		_launchHomebrew(player.c_str(), args);

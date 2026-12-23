@@ -429,7 +429,8 @@ void CMenu::_launchRiivolutionMod(dir_discHdr *hdr)
 	cfg.Magic = FRIIV_CFG_MAGIC;
 	cfg.Version = FRIIV_CFG_VERSION;
 	/* NO_HOLD: picking the mod here was the choice; skip Friivolution's "hold B" wait */
-	cfg.Flags = FRIIV_CFG_AUTO_BOOT | FRIIV_CFG_ENABLE_OPTION | FRIIV_CFG_NO_HOLD | (usb ? FRIIV_CFG_GAME_USB : 0);
+	cfg.Flags = FRIIV_CFG_AUTO_BOOT | FRIIV_CFG_ENABLE_OPTION | FRIIV_CFG_NO_HOLD | (usb ? FRIIV_CFG_GAME_USB : 0)
+		| (Log_Enabled() ? FRIIV_CFG_LOG : 0);
 	memcpy(&cfg.GameID, hdr->id, 4);
 	strncpy(cfg.GamePath, below, sizeof(cfg.GamePath) - 1);
 	strncpy(cfg.ModXml, mod->xml.c_str(), sizeof(cfg.ModXml) - 1);

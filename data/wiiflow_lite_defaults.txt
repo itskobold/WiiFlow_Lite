@@ -20,7 +20,7 @@ sort=0
 servers=
 
 [DEBUG]
-sd_write_log=no
+logging=no
 show_mem=no
 wifi_gecko=no
 

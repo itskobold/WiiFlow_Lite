@@ -76,7 +76,7 @@ void MEM_init()
 	g_mem2gp.EnableQuarantine(64, 8 * 1024 * 1024);
 }
 
-/* logs the frees MEM2 refused since the last call (sd_write_log=yes puts them in wiiflow.log) */
+/* logs the frees MEM2 refused since the last call (logging=yes puts them in wiiflow.log) */
 void MEM2_reportBadFrees()
 {
 	static u32 reported = 0;

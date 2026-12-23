@@ -130,7 +130,6 @@ private:
 	bool m_homeClose;// Home pressed in a Home menu submenu: close the Home menu
 	bool m_reloadCacheReq;// Reload Cache chosen in the Home menu: reload the games list
 	bool m_use_wifi_gecko;
-	bool m_use_sd_logging;
 	//bool m_init_network;
 	bool m_source_autoboot;
 	dir_discHdr m_autoboot_hdr;

@@ -339,6 +339,19 @@ void CMenu::_configCtgpr(const dir_discHdr *hdr)
 		_error(wfmt(_fmt("errgapp3", L"Couldn't save %s"), file.c_str()));
 }
 
+/* CTGP-R (the ctgpr-msc fork) logs into ctgpr-disc.log on the SD card if the file is there, up to its size */
+static void ctgprLog(bool enable)
+{
+	const char *path = "sd:/ctgpr-disc.log";
+	if(!enable)
+		fsop_deleteFile(path);
+	else if(!fsop_FileExist(path))
+	{
+		string blank(256 * 1024, ' ');
+		fsop_WriteFile(path, blank.data(), blank.size());
+	}
+}
+
 /* Called from _launch with the menus already shut down: does not return when it works. */
 void CMenu::_launchGameApp(dir_discHdr *hdr)
 {
@@ -364,6 +377,7 @@ void CMenu::_launchGameApp(dir_discHdr *hdr)
 			arguments[i].replace(pos, placeholder.size(), hdr->path);
 	}
 	gprintf("Game app: %s for %.6s\n", boot.c_str(), hdr->id);
+	ctgprLog(Log_Enabled());
 	/* a DS4 starts the game the app boots the way it starts that game (fakemote's launch hint) */
 	NandHandle.Init_ISFS();
 	FakemoteMaps maps;

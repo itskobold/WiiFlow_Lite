@@ -6,6 +6,7 @@
 #include "menu/controls_maps.hpp"
 
 #define HINT_PATH "/shared2/sys/ds4wiibt.hnt"
+#define LOG_PATH "/shared2/sys/ds4wiibt.log"
 #define HINT_BASE_SIZE 16
 #define HINT_WII_SIZE (ctl::WII_MAPS * ctl::WII_MAP_BUTTONS)
 #define HINT_MAX_SIZE (HINT_BASE_SIZE + 1 + 3 * FMHINT_MAP_MAX + HINT_WII_SIZE)
@@ -90,6 +91,17 @@ void FakemoteHint_Clear(void)
 	ISFS_Close(fd);
 	s32 ret = ISFS_Delete(HINT_PATH);
 	gprintf("fakemote hint: deleted (%d)\n", ret);
+}
+
+void FakemoteHint_Log(bool enable)
+{
+	s32 fd = ISFS_Open(LOG_PATH, ISFS_OPEN_READ);
+	if(fd >= 0)
+		ISFS_Close(fd);
+	if(enable && fd < 0)
+		ISFS_CreateFile(LOG_PATH, 0, 3, 3, 3);
+	else if(!enable && fd >= 0)
+		ISFS_Delete(LOG_PATH);
 }
 
 /* The DS4's default per title, from the controller plan (Wii & channel games sheet).

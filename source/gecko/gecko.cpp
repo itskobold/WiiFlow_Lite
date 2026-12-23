@@ -15,7 +15,7 @@
 
 bool geckoinit = false;
 bool sd_inited = false;
-bool bufferMessages = true;
+bool bufferMessages = true;// until the settings are read: [DEBUG] logging decides
 
 char sdwritebuffer[SDWRITE_SIZE];
 static volatile u32 sdwriteLength = 0;
@@ -154,10 +154,17 @@ void Gecko_Init(void)
 	}
 }
 
-void LogToSD_SetBuffer(bool buf)
+void Log_Enable(bool enable)
 {
-	bufferMessages = buf;
+	if(!enable)
+		sdwriteLength = 0;// what came before the settings were read
+	bufferMessages = enable;
 	sd_inited = true;
+}
+
+bool Log_Enabled(void)
+{
+	return bufferMessages;
 }
 
 #ifdef __cplusplus
@@ -167,6 +174,8 @@ extern "C"
 
 void gprintf(const char *format, ...)
 {
+	if(!bufferMessages)
+		return;
 	char gprintfBuffer[GPRINTF_SIZE];// its own: several threads log at once
 	va_list va;
 	va_start(va, format);
@@ -182,6 +191,8 @@ void gprintf(const char *format, ...)
 
 void ghexdump(void *d, int len)
 {
+	if(!bufferMessages)
+		return;
 	u8 *data;
 	int i, off;
 	data = (u8*)d;

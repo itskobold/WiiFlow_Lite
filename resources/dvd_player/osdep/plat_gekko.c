@@ -25,7 +25,8 @@
  *   data=DIR   where the CSS keys and the log are kept (sd:/... or usb1:/...)
  *   alang=XX   the audio / subtitle / menu language preferred
  *   slang=XX
- *   logsync=1  write the log line by line (finds a hang, but slows the start)
+ *   log=1      write dvdplayer.log in the data folder, on exit
+ *   logsync=1  write it line by line (finds a hang, but slows the start)
  */
 
 #include <stdio.h>
@@ -71,6 +72,7 @@ bool power_pressed = false;
 static bool playback_started = false;
 
 static char data_dir[192];	/* "" when there is nowhere to write */
+static bool log_wanted = false;
 static bool log_sync = false;
 static bool warm = false;
 
@@ -514,8 +516,10 @@ static void parse_args(int argc, char *argv[])
 			snprintf(slang, sizeof(slang), "%s", a + 6);
 		else if (!strcmp(a, "warm=1"))
 			warm = true;
+		else if (!strcmp(a, "log=1"))
+			log_wanted = true;
 		else if (!strcmp(a, "logsync=1"))
-			log_sync = true;
+			log_wanted = log_sync = true;
 	}
 }
 
@@ -542,7 +546,7 @@ void plat_init(int *argc, char **argv[])
 	start_input();		/* the remotes reconnect while the disc is read */
 	mount_data();
 	LOG("data folder: %s\n", data_dir[0] ? data_dir : "none");
-	if (data_dir[0]) {
+	if (data_dir[0] && log_wanted) {
 		snprintf(log_file, sizeof(log_file), "%s/dvdplayer.log", data_dir);
 		log_console_set_file(log_file, log_sync);
 	}
