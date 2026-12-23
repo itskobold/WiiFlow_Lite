@@ -114,7 +114,7 @@ void CMenu::_hideConfigMain(bool instant)
 
 void CMenu::_showConfigMain()
 {
-	_setBg(m_configBg, m_configBg);
+	_setBg("CONFIG/BG");
 	m_btnMgr.show(m_configLblTitle);
 	m_btnMgr.show(m_configBtnBack);
 	for(u8 i = 0; i < ARRAY_SIZE(m_configLblUser); ++i)
@@ -986,7 +986,6 @@ void CMenu::_configMain(void)
 
 void CMenu::_initConfigMenu()
 {
-	m_configBg = _bgTexture("CONFIG/BG");
 
 	_addUserLabels(m_configLblUser, ARRAY_SIZE(m_configLblUser), "CONFIG");
 	m_configLblTitle = _addLabel("CONFIG/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

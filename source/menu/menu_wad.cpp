@@ -37,7 +37,6 @@ struct _hdr {
 	u32 footer_len;
 } ATTRIBUTE_PACKED hdr;
 
-TexData m_wadBg;
 bool mios = false;
 char ISFS_Path[ISFS_MAXPATH];
 
@@ -547,7 +546,7 @@ static inline int loopNum(int i, int s)
 
 void CMenu::_showWad()
 {
-	_setBg(m_wadBg, m_wadBg);
+	_setBg("WAD/BG");
 	m_btnMgr.show(m_wadBtnInstall);
 	m_btnMgr.show(m_wadLblTitle);
 	m_btnMgr.show(m_wadLblDialog);
@@ -762,7 +761,6 @@ void CMenu::_initWad()
 {
 	_addUserLabels(m_wadLblUser, ARRAY_SIZE(m_wadLblUser), "WAD");
 
-	m_wadBg = _bgTexture("WAD/BG");
 	m_wadLblTitle = _addLabel("WAD/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 	m_wadLblDialog = _addLabel("WAD/DIALOG", theme.lblFont, L"", 20, 75, 600, 200, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
 	m_wadLblNandSelect = _addLabel("WAD/NAND_SELECT", theme.lblFont, L"", 20, 245, 385, 56, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);

@@ -192,20 +192,13 @@ private:
 
 // Background image stuff
 	TexData m_curBg;
+	TexData m_screenBg[2];// the last two screens' backgrounds, see _setBg
+	string m_screenBgName[2];
 	const TexData *m_prevBg;
 	const TexData *m_nextBg;
 	const TexData *m_lqBg;
 	u8 m_bgCrossFade;
 // Background textures
-	TexData m_errorBg;
-	TexData m_configBg;
-	TexData m_cheatBg;
-	TexData m_downloadBg;
-	TexData m_codeBg;
-	TexData m_aboutBg;
-	TexData m_wbfsBg;
-	TexData m_gameSettingsBg;
-	TexData m_promptBg;
 	TexData m_gameBg;
 	TexData m_gameBgLQ;
 	TexData m_mainBg;
@@ -889,7 +882,7 @@ private:
 //source menu
 	void _setSrcOptions(void);
 	void _updateSourceBtns(void);
-	void _loadSourceImg(TexData &tex, const char *name);
+	void _loadSourceImg(TexData &tex, const char *name, const char *button);
 	void _buildSourceBtnList(void);
 	void _selectSourceBtn(void);
 	void _saveSourceSel(void);
@@ -1093,8 +1086,10 @@ private:
 	
 //background handling functions
 	void _getCustomBgTex(void);
+	bool _composeFlowBg(TexData &bg, const string &name);
 	void _setMainBg(void);
 	void _setBg(const TexData &bgTex, const TexData &bglqTex);
+	void _setBg(const char *domain, const char *defDomain = NULL);
 	void _updateBg(void);
 	void _drawBg(void);
 

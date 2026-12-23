@@ -253,7 +253,7 @@ void CMenu::_showConfigGame()
 	if(GameHdr->type == TYPE_PLUGIN)
 		strncpy(m_plugin.PluginMagicWord, fmt("%08x", GameHdr->settings[0]), 8);
 	
-	_setBg(m_gameSettingsBg, m_gameSettingsBg);
+	_setBg("GAME_SETTINGS/BG");
 	for(i = 0; i < ARRAY_SIZE(m_gameSettingsLblUser); ++i)
 		if(m_gameSettingsLblUser[i] != -1)
 			m_btnMgr.show(m_gameSettingsLblUser[i]);
@@ -944,7 +944,6 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 void CMenu::_initConfigGameMenu()
 {
 	_addUserLabels(m_gameSettingsLblUser, ARRAY_SIZE(m_gameSettingsLblUser), "GAME_SETTINGS");
-	m_gameSettingsBg = _bgTexture("GAME_SETTINGS/BG");
 	m_gameSettingsLblTitle = _addLabel("GAME_SETTINGS/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 	m_gameSettingsLblPage = _addLabel("GAME_SETTINGS/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 	m_gameSettingsBtnPageM = _addPicButton("GAME_SETTINGS/PAGE_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 20, 400, 48, 48);

@@ -88,7 +88,7 @@ void CMenu::_showDownload(void)
 {
 	_hideDownload();
 	
-	_setBg(m_downloadBg, m_downloadBg);
+	_setBg("DOWNLOAD/BG");
 	//m_btnMgr.show(m_downloadLblGameTDB);
 	m_btnMgr.show(m_downloadLblTitle);
 	m_btnMgr.show(m_downloadBtnBack);
@@ -574,7 +574,6 @@ void CMenu::_download(string gameId, int dl_type)
 
 void CMenu::_initDownloadMenu()
 {
-	m_downloadBg = _bgTexture("DOWNLOAD/BG");
 
 	_addUserLabels(m_downloadLblUser, ARRAY_SIZE(m_downloadLblUser), "DOWNLOAD");
 	m_downloadLblTitle = _addLabel("DOWNLOAD/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

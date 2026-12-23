@@ -507,7 +507,9 @@ bool CMenu::init(bool usb_mounted)
 	if(m_themeFolder || !m_theme.load(fmt("%s.ini", m_themeDataDir.c_str())))
 	{
 		m_theme.load(fmt("%s/layout.ini", m_imgsDir.c_str()));
-		if(m_themeFolder)
+		if(!m_themeFolder)// no theme: all from imgs, looked up the same way
+			m_themeFolder = true;
+		else
 			m_theme.merge(fmt("%s/theme.ini", m_themeDataDir.c_str()));
 	}
 	m_coverflow.load(fmt("%s/%s.ini", m_coverflowsDir.c_str(), m_themeName.c_str()));
@@ -592,6 +594,8 @@ void CMenu::_Theme_Cleanup(void)
 	m_lqBg = NULL;
 	TexHandle.Cleanup(m_mainCustomBg[0]);
 	TexHandle.Cleanup(m_mainCustomBg[1]);
+	TexHandle.Cleanup(m_screenBg[0]);
+	TexHandle.Cleanup(m_screenBg[1]);
 	/* plugin game snapshot and overlay */
 	TexHandle.Cleanup(m_game_snap);
 	TexHandle.Cleanup(m_game_overlay);
@@ -1656,6 +1660,34 @@ void CMenu::_setBg(const TexData &bgTex, const TexData &bglqTex)
 		m_prevBg = m_nextBg;
 	m_nextBg = &bgTex;
 	m_bgCrossFade = 0xFF;
+}
+
+/* A screen's background, the image its [domain] names (or defDomain's, for themes without the
+   first). Loaded when the screen opens; the last two are kept: the one shown, and the one it fades
+   from or goes back to. The wallpaper when there's none. */
+void CMenu::_setBg(const char *domain, const char *defDomain)
+{
+	string name = m_theme.getString(domain, "texture");
+	if(name.empty() && defDomain != NULL)
+		name = m_theme.getString(defDomain, "texture");
+	if(name.empty() || name == m_theme.getString("MAIN/BG", "texture"))
+	{
+		_setBg(m_mainBg, m_mainBg);
+		return;
+	}
+	for(u8 i = 0; i < 2; ++i)
+		if(m_screenBg[i].data != NULL && m_screenBgName[i] == name)
+		{
+			_setBg(m_screenBg[i], m_screenBg[i]);
+			return;
+		}
+	/* not the one on the screen, nor, if it can be, the one still fading out */
+	const u8 i = m_nextBg == &m_screenBg[0] || (m_nextBg != &m_screenBg[1] && m_prevBg == &m_screenBg[0]) ? 1 : 0;
+	m_screenBgName[i] = name;
+	if(TexHandle.fromImageFile(m_screenBg[i], _themePath(name).c_str()) == TE_OK)
+		_setBg(m_screenBg[i], m_screenBg[i]);
+	else
+		_setBg(m_mainBg, m_mainBg);
 }
 
 void CMenu::_updateBg(void)

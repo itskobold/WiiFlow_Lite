@@ -236,7 +236,7 @@ void CMenu::_ThemeMenu(void)
 
 void CMenu::_showThemeMenu(void)
 {
-	_setBg(m_configBg, m_configBg);
+	_setBg("CONFIG/BG");
 	m_btnMgr.show(lblTitle);
 	m_btnMgr.show(btnBack);
 	m_btnMgr.setText(lblSpinVal[SPIN_THEME], wstringEx(m_themeName));

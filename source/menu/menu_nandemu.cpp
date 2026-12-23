@@ -24,7 +24,6 @@ s16 m_nandemuLblDialog;
 s16 m_nandfilePBar;
 s16 m_nandemuPBar;
 
-TexData m_nandemuBg;
 
 int nandemuPage = 1;
 int curEmuNand = 0;
@@ -57,7 +56,7 @@ void CMenu::_hideNandEmu(bool instant)
 
 void CMenu::_showNandEmu(void)
 {
-	_setBg(m_nandemuBg, m_nandemuBg);
+	_setBg("NANDEMU/BG");
 	m_btnMgr.setText(m_nandemuLblTitle, _t("cfgne10", L"NAND Emulation Settings"));
 	m_btnMgr.show(m_nandemuLblTitle);
 	m_btnMgr.show(m_nandemuBtnBack);
@@ -399,7 +398,6 @@ int CMenu::_NandEmuCfg(void)
 
 void CMenu::_initNandEmuMenu()
 {
-	m_nandemuBg = _bgTexture("NANDEMU/BG");
 	
 	_addUserLabels(m_nandemuLblUser, ARRAY_SIZE(m_nandemuLblUser), "NANDEMU");
 	m_nandemuLblTitle = _addLabel("NANDEMU/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

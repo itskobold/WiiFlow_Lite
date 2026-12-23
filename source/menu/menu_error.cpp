@@ -16,7 +16,7 @@ void CMenu::_hideError(bool instant)
 
 void CMenu::_showError(void)
 {
-	_setBg(m_errorBg, m_errorBg);
+	_setBg("ERROR/BG");
 	m_btnMgr.show(m_errorLblMessage);
 	m_btnMgr.show(m_errorLblIcon);
 	for(u8 i = 0; i < ARRAY_SIZE(m_errorLblUser); ++i)
@@ -55,7 +55,6 @@ void CMenu::_error(const wstringEx &msg)
 void CMenu::_initErrorMenu()
 {
 	_addUserLabels(m_errorLblUser, ARRAY_SIZE(m_errorLblUser), "ERROR");
-	m_errorBg = _bgTexture("ERROR/BG");
 	m_errorLblMessage = _addLabel("ERROR/MESSAGE", theme.lblFont, L"", 112, 20, 500, 440, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
 	m_errorLblIcon = _addLabel("ERROR/ICON", theme.lblFont, L"", 40, 200, 64, 64, theme.lblFontColor, 0, _img("error.png"));
 	// 

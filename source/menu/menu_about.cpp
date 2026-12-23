@@ -88,7 +88,7 @@ void CMenu::_hideAbout(bool instant)
 
 void CMenu::_showAbout(void)
 {
-	_setBg(m_aboutBg, m_aboutBg);
+	_setBg("ABOUT/BG");
 	m_btnMgr.show(m_aboutLblTitle);
 	if(m_txt_view == false && !showHelp)
 		m_btnMgr.show(m_aboutLblIOS);
@@ -101,7 +101,6 @@ void CMenu::_showAbout(void)
 void CMenu::_initAboutMenu()
 {
 	_addUserLabels(m_aboutLblUser, 0, 2, "ABOUT");// user labels 1 and 2 below everything.
-	m_aboutBg = _bgTexture("ABOUT/BG");
 	m_aboutLblInfo = _addLabel("ABOUT/INFO", theme.txtFont, L"", 40, 80, 560, 300, theme.txtFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_TOP);
 	_addUserLabels(m_aboutLblUser, 2, 2, "ABOUT");// user labels 3 and 4 above the scrolling text.
 	m_aboutLblTitle = _addLabel("ABOUT/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

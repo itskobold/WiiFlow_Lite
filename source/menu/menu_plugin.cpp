@@ -16,7 +16,6 @@ s16 m_pluginBtnBack;
 s16 m_pluginLblTitle;
 s16 m_pluginBtnAll;
 s16 m_pluginLblUser[4];
-TexData m_pluginBg;
 
 void CMenu::_hidePluginSettings(bool instant)
 {
@@ -39,7 +38,7 @@ void CMenu::_hidePluginSettings(bool instant)
 
 void CMenu::_showPluginSettings(void)
 {
-	_setBg(m_pluginBg, m_pluginBg);
+	_setBg("PLUGIN/BG");
 	for(u8 i = 0; i < ARRAY_SIZE(m_pluginLblUser); ++i)
 		if(m_pluginLblUser[i] != -1)
 			m_btnMgr.show(m_pluginLblUser[i]);
@@ -211,7 +210,6 @@ void CMenu::_PluginSettings()
 void CMenu::_initPluginSettingsMenu()
 {
 	_addUserLabels(m_pluginLblUser, ARRAY_SIZE(m_pluginLblUser), "PLUGIN");
-	m_pluginBg = _bgTexture("PLUGIN/BG");
 	m_pluginLblTitle = _addLabel("PLUGIN/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 	m_pluginBtnBack = _addButton("PLUGIN/BACK_BTN", theme.btnFont, L"", 420, 400, 200, 48, theme.btnFontColor);
 	m_pluginLblPage = _addLabel("PLUGIN/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);

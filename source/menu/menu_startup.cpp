@@ -152,7 +152,7 @@ void CMenu::_welcome(void)
 		pages.push_back(_t("welcome0", L"Welcome to WiiFlow Lite!"));
 	SetupInput();
 	_hideWaitMessage();
-	_setBg(m_errorBg, m_errorBg);
+	_setBg("WELCOME/BG", "ERROR/BG");
 	m_btnMgr.show(m_errorLblMessage);
 	size_t page = 0;
 	bool update = true;

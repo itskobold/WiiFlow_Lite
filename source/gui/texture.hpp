@@ -30,6 +30,9 @@ class STexture
 public:
 	void Cleanup(TexData &tex);
 	bool CopyTexture(const TexData &src, TexData &dest);
+	/* Draws src over dest with its top left corner at x, y (may be partly outside). dest: RGB565 or
+	   RGBA8, src: RGBA8 (an image with transparency) or RGB565. No mipmaps. */
+	bool Blend(TexData &dest, const TexData &src, int x, int y);
 	// Get from PNG, if not found from JPG
 	TexErr fromImageFile(TexData &dest, const char *filename, u8 f = -1, u32 minMipSize = 0, u32 maxMipSize = 0);
 	// This function doesn't use MEM2 if the PNG is loaded from memory and there's no mip mapping

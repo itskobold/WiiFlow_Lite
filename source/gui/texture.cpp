@@ -4,6 +4,7 @@
 #include <ogcsys.h>
 #include <malloc.h>
 #include <cmath>
+#include <algorithm>
 
 #include "texture.hpp"
 #include "coverflow.hpp"
@@ -11,6 +12,9 @@
 #include "memory/mem2.hpp"
 #include "pngu.h"
 #include "gcvid.h"
+
+using std::min;
+using std::max;
 
 STexture TexHandle;
 
@@ -217,6 +221,73 @@ bool STexture::CopyTexture(const TexData &src, TexData &dest)
 	dest.height = src.height;
 	dest.format = src.format;
 	dest.maxLOD = src.maxLOD;
+	return true;
+}
+
+static inline void getTexel(const TexData &tex, u32 x, u32 y, u8 *c)
+{
+	if(tex.format == GX_TF_RGBA8)
+	{
+		const u8 *p = tex.data + coordsRGBA8(x, y, tex.width);
+		c[0] = p[1];
+		c[1] = p[32];
+		c[2] = p[33];
+		c[3] = p[0];
+	}
+	else
+	{
+		const u16 p = ((const u16 *)tex.data)[coordsRGB565(x, y, tex.width)];
+		c[0] = ((p >> 8) & 0xF8) | (p >> 13);
+		c[1] = ((p >> 3) & 0xFC) | ((p >> 9) & 3);
+		c[2] = ((p << 3) & 0xF8) | ((p >> 2) & 7);
+		c[3] = 0xFF;
+	}
+}
+
+static inline void setTexel(TexData &tex, u32 x, u32 y, u8 *c)
+{
+	if(tex.format == GX_TF_RGBA8)
+	{
+		u8 *p = tex.data + coordsRGBA8(x, y, tex.width);
+		p[1] = c[0];
+		p[32] = c[1];
+		p[33] = c[2];
+		p[0] = c[3];
+	}
+	else
+		((u16 *)tex.data)[coordsRGB565(x, y, tex.width)] = rgb8ToRGB565(c);
+}
+
+bool STexture::Blend(TexData &dest, const TexData &src, int x, int y)
+{
+	if(dest.data == NULL || src.data == NULL || dest.maxLOD > 0
+		|| (dest.format != GX_TF_RGBA8 && dest.format != GX_TF_RGB565)
+		|| (src.format != GX_TF_RGBA8 && src.format != GX_TF_RGB565))
+		return false;
+	const int x0 = max(0, -x), x1 = min((int)src.width, (int)dest.width - x);
+	const int y0 = max(0, -y), y1 = min((int)src.height, (int)dest.height - y);
+	for(int j = y0; j < y1; ++j)
+		for(int i = x0; i < x1; ++i)
+		{
+			u8 s[4];
+			getTexel(src, i, j, s);
+			if(s[3] == 0)
+				continue;
+			if(s[3] < 0xFF)
+			{
+				u8 d[4];
+				getTexel(dest, x + i, y + j, d);
+				/* the weights of the two, and the alpha of the result, all * 255 */
+				const u32 ws = s[3] * 255;
+				const u32 wd = d[3] * (255 - s[3]);
+				const u32 a = ws + wd;
+				for(int k = 0; k < 3; ++k)
+					s[k] = (s[k] * ws + d[k] * wd + a / 2) / a;
+				s[3] = (a + 127) / 255;
+			}
+			setTexel(dest, x + i, y + j, s);
+		}
+	DCFlushRange(dest.data, dest.dataSize);
 	return true;
 }
 

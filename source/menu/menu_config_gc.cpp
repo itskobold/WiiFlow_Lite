@@ -1,7 +1,6 @@
 
 #include "menu.hpp"
 
-TexData m_configGCBg;
 
 s16 m_configGCLblTitle;
 s16 m_configGCBtnBack;
@@ -33,7 +32,7 @@ void CMenu::_hideConfigGC(bool instant)
 
 void CMenu::_showConfigGC(void)
 {
-	_setBg(m_configGCBg, m_configGCBg);
+	_setBg("CONFIGGC/BG");
 	m_btnMgr.show(m_configGCLblTitle);
 	m_btnMgr.show(m_configGCBtnBack);
 	for(u8 i = 0; i < ARRAY_SIZE(m_configGCLblUser); ++i)
@@ -203,7 +202,6 @@ void CMenu::_configGC(void)
 
 void CMenu::_initConfigGCMenu(void)
 {
-	m_configGCBg = _bgTexture("CONFIGGC/BG");
 
 	_addUserLabels(m_configGCLblUser, ARRAY_SIZE(m_configGCLblUser), "CONFIGGC");
 	m_configGCLblTitle = _addLabel("CONFIGGC/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

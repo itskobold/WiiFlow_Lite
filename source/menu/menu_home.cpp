@@ -53,7 +53,6 @@ s16 m_shutdownBtnFull;
 s16 m_shutdownBtnStandby;
 s16 m_shutdownBtnCancel;
 
-TexData m_homeBg;
 static const wstringEx PLAYER_BATTERY_LABEL("P1 %003.f%% | P2 %003.f%% | P3 %003.f%% | P4 %003.f%%");
 
 /* Home pressed in a menu. Call it with that menu hidden. Inside the Home menu (one of its
@@ -335,7 +334,7 @@ void CMenu::_Shutdown(void)
 
 void CMenu::_showHome(void)
 {
-	_setBg(m_homeBg, m_homeBg);
+	_setBg("HOME/BG");
 	m_btnMgr.show(m_homeLblTitle);
 
 	if(!m_locked)
@@ -359,7 +358,7 @@ void CMenu::_showHome(void)
 
 void CMenu::_showExitTo(void)
 {
-	_setBg(m_homeBg, m_homeBg);
+	_setBg("EXIT_TO/BG", "HOME/BG");
 	m_btnMgr.show(m_exittoLblTitle);
 
 	m_btnMgr.show(m_homeBtnExitToHBC);
@@ -376,7 +375,7 @@ void CMenu::_showExitTo(void)
 
 void CMenu::_showShutdown(void)
 {
-	_setBg(m_homeBg, m_homeBg);
+	_setBg("SHUTDOWN/BG", "HOME/BG");
 
 	m_btnMgr.show(m_shutdownLblQuestion);
 	m_btnMgr.show(m_shutdownBtnFull);
@@ -429,7 +428,6 @@ void CMenu::_hideShutdown(bool instant)
 
 void CMenu::_initHomeAndExitToMenu()
 {
-	m_homeBg = _bgTexture("HOME/BG");
 	
 	//Home Menu
 	_addUserLabels(m_homeLblUser, ARRAY_SIZE(m_homeLblUser), "HOME");

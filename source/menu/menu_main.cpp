@@ -50,6 +50,34 @@ void CMenu::_hideMain(bool instant)
 			m_btnMgr.hide(m_mainLblUser[i], instant);
 }
 
+/* A flow's background: the wallpaper, and over it the photo of the console, the header strip and
+   the console's logo. All of them can be missing, false when they all are. The photo and the logo
+   go in the middle of the boxes [FLOW/PHOTO] and [FLOW/LOGO]; [FLOW] console_photo=no for none. */
+bool CMenu::_composeFlowBg(TexData &bg, const string &name)
+{
+	if(!TexHandle.CopyTexture(m_mainBg, bg))
+		return false;
+	bool any = false;
+	auto add = [&](const string &file, const char *box) {
+		TexData tex;
+		if(TexHandle.fromImageFile(tex, _themePath(file).c_str()) != TE_OK)
+			return;
+		int x = 0, y = 0;
+		if(box != NULL)
+		{
+			x = m_theme.getInt(box, "x", 0) + (m_theme.getInt(box, "width", 640) - (int)tex.width) / 2;
+			y = m_theme.getInt(box, "y", 0) + (m_theme.getInt(box, "height", 480) - (int)tex.height) / 2;
+		}
+		any |= TexHandle.Blend(bg, tex, x, y);
+		TexHandle.Cleanup(tex);
+	};
+	if(m_theme.getBool("FLOW", "console_photo", true))
+		add("consoles/" + name + ".png", "FLOW/PHOTO");
+	add("flow/header.png", NULL);
+	add("logos/flow/" + name + ".png", "FLOW/LOGO");
+	return any;
+}
+
 void CMenu::_getCustomBgTex()
 {
 	curCustBg = loopNum(curCustBg + 1, 2);
@@ -87,18 +115,17 @@ void CMenu::_getCustomBgTex()
 	}
 	if(fn.length() > 0)
 	{
-		/* the theme's own, else those in the backgrounds folder: for the theme, then for any */
-		const string files[] = {
-			sfmt("%s/flow/%s.png", m_themeDataDir.c_str(), fn.c_str()),
-			sfmt("%s/%s/%s.png", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str()),
-			sfmt("%s/%s/%s.jpg", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str()),
-			sfmt("%s/%s.png", m_bckgrndsDir.c_str(), fn.c_str()),
-			sfmt("%s/%s.jpg", m_bckgrndsDir.c_str(), fn.c_str())
-		};
-		u32 f = 0;
-		while(f < ARRAY_SIZE(files) && TexHandle.fromImageFile(m_mainCustomBg[curCustBg], files[f].c_str()) != TE_OK)
-			++f;
-		if(f == ARRAY_SIZE(files))
+		/* A whole image of the theme's own, else one composed from the theme's parts. Themes in the
+		   older layout: from the backgrounds folder, for the theme, then for any. */
+		TexData &bg = m_mainCustomBg[curCustBg];
+		bool found = false;
+		if(m_themeFolder)
+			found = TexHandle.fromImageFile(bg, sfmt("%s/flow/%s.png", m_themeDataDir.c_str(), fn.c_str()).c_str()) == TE_OK
+				|| _composeFlowBg(bg, fn);
+		else// (looks for a .jpg too)
+			found = TexHandle.fromImageFile(bg, sfmt("%s/%s/%s.png", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str()).c_str()) == TE_OK
+				|| TexHandle.fromImageFile(bg, sfmt("%s/%s.png", m_bckgrndsDir.c_str(), fn.c_str()).c_str()) == TE_OK;
+		if(!found)
 		{
 			curCustBg = loopNum(curCustBg + 1, 2);// reset it
 			customBg = false;

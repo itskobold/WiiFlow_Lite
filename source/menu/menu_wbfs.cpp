@@ -23,7 +23,7 @@ void CMenu::_hideWBFS(bool instant)
 
 void CMenu::_showWBFS(CMenu::WBFS_OP op)
 {
-	_setBg(m_wbfsBg, m_wbfsBg);
+	_setBg("WBFS/BG");
 	switch (op)
 	{
 		case WO_ADD_GAME:
@@ -546,7 +546,6 @@ bool CMenu::_wbfsOp(CMenu::WBFS_OP op)
 void CMenu::_initWBFSMenu()
 {
 	_addUserLabels(m_wbfsLblUser, ARRAY_SIZE(m_wbfsLblUser), "WBFS");
-	m_wbfsBg = _bgTexture("WBFS/BG");
 	m_wbfsLblTitle = _addLabel("WBFS/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 	m_wbfsLblDialog = _addLabel("WBFS/DIALOG", theme.lblFont, L"", 40, 75, 600, 200, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
 	m_wbfsLblMessage = _addLabel("WBFS/MESSAGE", theme.lblFont, L"", 40, 300, 600, 100, theme.lblFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_TOP);
