@@ -495,7 +495,9 @@ bool CMenu::init(bool usb_mounted)
 
 	/* Load theme and coverflow files */
 	m_themeName = m_cfg.getString("GENERAL", "theme", "default");
-	if(!_themeExists(m_themeName))
+	if(m_themeName == RANDOM_THEME)
+		m_themeName = _randomTheme(m_cfg.getString("GENERAL", "random_theme"));// not the last start's
+	else if(!_themeExists(m_themeName))
 	{
 		/* not there (or never set): the first theme there is; "default", WiiFlow's built-in look,
 		   only when there's none */
@@ -1648,7 +1650,7 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 	m_vid.prepare();
 	m_vid.setup2DProjection(false, true);
 	
-	/* a banner not zoomed is drawn as a preview, behind the box like a screenshot (_drawPreview):
+	/* a banner not zoomed is drawn as a preview, in front of the box like a screenshot (_drawPreview):
 	   rendered into a texture first, before anything else uses the screen this frame */
 	m_bannerTexReady = false;
 	if(withCF && m_gameSelected && !m_fa.isLoaded() && !m_video_playing && !m_soundThrdBusy
@@ -1675,7 +1677,6 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			m_vid.setup2DProjection(false, true);
 			_drawBg();
 			CoverFlow.drawEffect();
-			_drawPreview();
 			CoverFlow.draw();
 			CoverFlow.drawMirror();
 			/* titles in the theme's title area are 2D */
@@ -1693,10 +1694,8 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 		_drawBg();
 		if(withCF)
 		{
-			/* the background, the shadows and blurred reflections, the game menu's preview, then
-			   the covers, blended over all of it (a see-through box shows the preview behind it) */
+			/* the background, the shadows and blurred reflections, then the covers over them */
 			CoverFlow.drawEffect();
-			_drawPreview();
 			CoverFlow.draw();
 			CoverFlow.drawMirror();
 			/* titles in the theme's title area are 2D */
@@ -1706,6 +1705,13 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 		}
 	}
 	
+	/* the game menu's preview, in front of the covers */
+	if(withCF)
+	{
+		m_vid.setup2DProjection();
+		_drawPreview();
+	}
+	
 	/* game video or banner drawing */
 	if(m_gameSelected)
 	{
@@ -1713,7 +1719,7 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			m_fa.draw();
 		else if(m_video_playing)
 		{
-			/* drawn behind the box by _drawPreview, or behind the game's settings or controller menu */
+			/* drawn by _drawPreview, or behind the game's settings or controller menu */
 			if(movie.Frame != NULL)
 			{
 				if(m_banner.GetInGameSettings() && m_bnr_settings)
@@ -1722,7 +1728,7 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			}
 		}
 		else if(m_bannerTexReady)
-			;// drawn behind the box by _drawPreview
+			;// drawn by _drawPreview
 		/* a plugin game's screenshot or boot screen behind its settings or controller menu, as a
 		   banner is (only plugin games have no banner but a picture) */
 		else if(m_banner.GetInGameSettings() && m_bnr_settings && !m_banner.GetSelectedGame()
@@ -1883,8 +1889,17 @@ bool CMenu::_setScreenBg(const string &name)
 	/* not the one on the screen, nor, if it can be, the one still fading out */
 	const u8 i = m_nextBg == &m_screenBg[0] || (m_nextBg != &m_screenBg[1] && m_prevBg == &m_screenBg[0]) ? 1 : 0;
 	m_screenBgName[i] = name;
-	if(TexHandle.fromImageFile(m_screenBg[i], _themePath(name).c_str()) != TE_OK)
+	TexErr err = TexHandle.fromImageFile(m_screenBg[i], _themePath(name).c_str());
+	if(err != TE_OK && MEM2_largestFree() < 1536 * 1024 && CoverFlow.coverLoaderOn())
 	{
+		/* the covers took the memory: they make room for it, and load again behind the menu */
+		CoverFlow.stopCoverLoader(true);
+		err = TexHandle.fromImageFile(m_screenBg[i], _themePath(name).c_str());
+		CoverFlow.startCoverLoader();
+	}
+	if(err != TE_OK)
+	{
+		gprintf("No background %s, MEM2 %u free (%u in one piece)\n", name.c_str(), MEM2_freesize(), MEM2_largestFree());
 		m_screenBgName[i].clear();
 		return false;
 	}

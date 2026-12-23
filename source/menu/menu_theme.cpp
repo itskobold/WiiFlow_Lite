@@ -1,6 +1,7 @@
 /* The Theme menu, opened from the Home menu: the theme, the music's volume, the soundscape (the sound
    looped under the music) and its volume. One page, laid out as the settings pages: it uses the
    theme's CONFIG places, so it fits every theme. */
+#include <ogc/lwp_watchdog.h>
 #include "menu.hpp"
 
 #define VOLUME_MAX	255
@@ -53,7 +54,7 @@ static int dragChan = 0;
 static int dragGrab = 0;// where on the knob
 
 static vector<string> themeNames;
-static int curTheme = 0;
+static int curTheme = 0;// 0: a random one, then themeNames from 1
 
 /* the spinner's theme, shown by this menu alone: its images are loaded a few a frame, once the
    spinner has been still for a moment */
@@ -234,19 +235,38 @@ void CMenu::_themePreview(bool now)
 	previewIni = false;
 }
 
+/* one of the themes, another than not_this if there is one; kept for the next start */
+string CMenu::_randomTheme(const string &not_this)
+{
+	vector<string> themes;
+	listThemes(m_themeDir.c_str(), themes);
+	const u32 now = (u32)gettime();
+	u32 t = (((now ^ now >> 15) * 2654435761u) >> 8) % themes.size();
+	if(themes[t] == not_this)// one of the others, each as likely
+		t = (t + 1 + (now >> 4) % max(themes.size() - 1, (size_t)1)) % themes.size();
+	const string name = themes[t];
+	m_cfg.setString("GENERAL", "random_theme", name);
+	gprintf("Random theme: %s\n", name.c_str());
+	return name;
+}
+
+/* the theme spinner's text */
+wstringEx CMenu::_themeLabel(void)
+{
+	return curTheme == 0 ? _t("cfg735", L"Random") : wstringEx(m_themeName);
+}
+
 /* A new theme is shown by this menu alone; the rest gets it when the menu closes (_applyTheme). A
    new soundscape is heard at once */
 void CMenu::_themeSpin(int i, int direction)
 {
 	if(i == SPIN_THEME)
 	{
-		if(themeNames.empty())
-			return;
-		int count = themeNames.size();
+		int count = themeNames.size() + 1;
 		curTheme = (curTheme + direction + count) % count;
-		m_themeName = themeNames[curTheme];
-		m_cfg.setString("GENERAL", "theme", m_themeName);
-		m_btnMgr.setText(lblSpinVal[i], wstringEx(m_themeName));
+		m_themeName = curTheme == 0 ? _randomTheme(m_themeName) : themeNames[curTheme - 1];
+		m_cfg.setString("GENERAL", "theme", curTheme == 0 ? RANDOM_THEME : m_themeName);
+		m_btnMgr.setText(lblSpinVal[i], _themeLabel());
 		/* what was being loaded isn't on the screen */
 		_freeTexSet(theme.nextSet);
 		previewIni = false;
@@ -266,12 +286,10 @@ void CMenu::_ThemeMenu(void)
 {
 	listThemes(m_themeDir.c_str(), themeNames);
 	curTheme = 0;
-	for(u32 t = 0; t < themeNames.size(); ++t)
-		if(themeNames[t] == m_themeName)
-		{
-			curTheme = t;
-			break;
-		}
+	if(m_cfg.getString("GENERAL", "theme") != RANDOM_THEME)
+		for(u32 t = 0; t < themeNames.size() && curTheme == 0; ++t)
+			if(themeNames[t] == m_themeName)
+				curTheme = t + 1;
 	for(int i = 0; i < SLIDER_COUNT; ++i)
 	{
 		sliderVal[i] = min(max(m_cfg.getInt("GENERAL", sliderCfg[i].key, sliderCfg[i].def), 0), VOLUME_MAX);
@@ -334,7 +352,7 @@ void CMenu::_showThemeMenu(void)
 	_setBg("CONFIG/BG");
 	m_btnMgr.show(lblTitle);
 	m_btnMgr.show(btnBack);
-	m_btnMgr.setText(lblSpinVal[SPIN_THEME], wstringEx(m_themeName));
+	m_btnMgr.setText(lblSpinVal[SPIN_THEME], _themeLabel());
 	m_btnMgr.setText(lblSpinVal[SPIN_SOUNDSCAPE], soundscapes[curSoundscape(m_cfg)].name);
 	for(int i = 0; i < SPIN_COUNT; ++i)
 	{
