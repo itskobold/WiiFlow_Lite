@@ -41,6 +41,9 @@ using std::min;
 namespace ctl { struct Scheme; }
 struct FakemoteMaps;
 
+/* [GENERAL] theme when every start, and every time it's chosen, gets one of the themes */
+#define RANDOM_THEME	"Random"
+
 class CMenu
 {
 public: // functions called from outside CMenu
@@ -134,7 +137,7 @@ private:
 	s16 m_showtimer;
 	s16 m_musicTimer;
 	string m_curLanguage;
-	string m_themeName;// the chosen theme
+	string m_themeName;// the chosen theme, or the one picked for RANDOM_THEME
 	string m_themeShown;// the one m_theme and the Theme menu's looks are of
 	string m_themeLoaded;// the one everything else is of
 
@@ -644,6 +647,8 @@ private:
 	TexSet *m_texSet;// the one _img looks in and loads to: texSet but in the Theme menu
 	vector<string> *m_imgNames;// when set, _img notes what it's asked for
 	bool m_rebuilding;// _buildMenus is making the menus again, for another theme
+	wstringEx _themeLabel(void);
+	string _randomTheme(const string &not_this);
 	void _loadThemeIni(void);
 	void _loadThemeDefaults(void);// its colours and images for elements without their own
 	void _loadCursors(void);

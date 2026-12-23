@@ -80,6 +80,7 @@ bool CMenu::_Home(void)
 {
 	m_homeDepth++;
 	m_homeClose = false;
+	_showHome();// its background gets its memory before the stream does
 	_prepareStream();
 	bool fromStream = false;// opened with HOME from a stream: HOME goes back to it
 	/* HOME closes this menu. false: it's still open */
@@ -96,7 +97,6 @@ bool CMenu::_Home(void)
 		return false;
 	};
 	SetupInput();
-	_showHome();
 	/* start on Shutdown */
 	m_btnMgr.deselect();
 	if(!m_locked)

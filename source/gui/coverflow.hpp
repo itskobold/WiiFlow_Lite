@@ -53,6 +53,7 @@ public:
 	bool start(const std::string &m_imgsDir);
 	void stopCoverLoader(bool empty = false);
 	void startCoverLoader(void);
+	bool coverLoaderOn(void) const { return m_loadingCovers; }
 	u32 _currentPos(void) const;
 	void _setCurPos(u32 index);
 	/* variant: 0 for a game itself, else the settings[0] magic of an entry that shares its ID

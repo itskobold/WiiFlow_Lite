@@ -558,7 +558,7 @@ void CMenu::_game(bool launch)
 					m_btnMgr.hide(m_gameBtnToggle);
 					m_btnMgr.hide(m_gameLblBannerFrame);
 					
-					/* drawn behind the box (_drawPreview), without the theme's frame and background */
+					/* drawn in front of the box (_drawPreview), without the theme's frame and background */
 					showPreview = true;
 				}
 				if(!m_banner_loaded && !m_snapshot_loaded && !m_soundThrdBusy)
@@ -688,7 +688,8 @@ void CMenu::_layoutGameButtons(int slots[3][4])
 	}
 }
 
-/* srcW x srcH fitted into the preview area, centred, keeping its shape */
+/* srcW x srcH in the preview area, keeping its shape: as wide as the area, which is as wide as the
+   buttons under it, unless it's too tall for that, and always down at its bottom edge */
 void CMenu::_fitPreview(int srcW, int srcH, int &x, int &y, int &w, int &h)
 {
 	w = m_previewW;
@@ -700,12 +701,10 @@ void CMenu::_fitPreview(int srcW, int srcH, int &x, int &y, int &w, int &h)
 		h = (int)((float)srcH * scale + 0.5f);
 	}
 	x = m_previewX + (m_previewW - w) / 2;
-	y = m_previewY + (m_previewH - h) / 2;
+	y = m_previewY + m_previewH - h;
 }
 
-/* The game menu's trailer, banner or screenshot / boot screen, drawn over the background (and the
-   coverflow's shadows) before the covers, so the boxes are drawn over it and blend with it
-   where they're see-through. */
+/* The game menu's trailer, banner or screenshot / boot screen, drawn in front of the covers */
 void CMenu::_drawPreview(void)
 {
 	if(!m_gameSelected || m_fa.isLoaded())
@@ -789,7 +788,24 @@ void CMenu::_initGameMenu()
 	_makeSettingsIcon(settings, settingsSel);
 	m_gameBtnBackFull = _addButton("GAME/BACK_FULL_BTN", theme.btnFont, L"", 100, 390, 200, 56, theme.btnFontColor);
 	m_gameBtnPlayFull = _addButton("GAME/PLAY_FULL_BTN", theme.btnFont, L"", 340, 390, 200, 56, theme.btnFontColor);
-	m_gameBtnToggle = _addPicButton("GAME/TOOGLE_BTN", "blank.png", "blank.png", 385, 31, 246, 135);
+	/* the preview (screenshot, boot screen, trailer, or a Wii, channel or GameCube banner): the
+	   theme's snapshot area, without its frame; a theme can place it with [GAME/PREVIEW] x, y,
+	   width, height */
+	snapbg_x = m_theme.getInt("GAME/SNAP_BG", "x", 385);
+	snapbg_y = m_theme.getInt("GAME/SNAP_BG", "y", 31);
+	snapbg_w = m_theme.getInt("GAME/SNAP_BG", "width", 246);
+	snapbg_h = m_theme.getInt("GAME/SNAP_BG", "height", 170);
+	m_previewX = m_theme.has("GAME/PREVIEW", "x") ? m_theme.getInt("GAME/PREVIEW", "x") : snapbg_x;
+	m_previewY = m_theme.has("GAME/PREVIEW", "y") ? m_theme.getInt("GAME/PREVIEW", "y") : snapbg_y;
+	m_previewW = m_theme.has("GAME/PREVIEW", "width") ? m_theme.getInt("GAME/PREVIEW", "width") : snapbg_w;
+	m_previewH = m_theme.has("GAME/PREVIEW", "height") ? m_theme.getInt("GAME/PREVIEW", "height") : snapbg_h;
+	/* the banner when not zoomed is a preview like a screenshot (_drawPreview): the zoom animates
+	   from and to that place, and it's where a click zooms it */
+	int bnrX, bnrY, bnrW, bnrH;
+	_fitPreview(BANNER_PREVIEW_W, BANNER_PREVIEW_H, bnrX, bnrY, bnrW, bnrH);
+	m_banner.SetSmallRect(bnrX, bnrY, bnrW, bnrH);
+	TexData blank = _img("blank.png");
+	m_gameBtnToggle = m_btnMgr.addPicButton(blank, blank, bnrX, bnrY, bnrW, bnrH, theme.clickSound, NULL);
 	m_gameBtnToggleFull = _addPicButton("GAME/TOOGLE_FULL_BTN", "blank.png", "blank.png", 20, 12, 608, 344);
 	m_gameLblSnapBg = _addLabel("GAME/SNAP_BG", theme.txtFont, L"", 385, 31, 246, 170, theme.txtFontColor, 0, _img("blank.png"));
 	m_gameLblSnap = _addLabel("GAME/SNAP", theme.txtFont, L"", 385, 31, 100, 100, theme.txtFontColor, 0, m_game_snap);
@@ -822,30 +838,8 @@ void CMenu::_initGameMenu()
 	
 	_hideGame(true);
 	_textGame();
-	snapbg_x = m_theme.getInt("GAME/SNAP_BG", "x", 385);
-	snapbg_y = m_theme.getInt("GAME/SNAP_BG", "y", 31);
-	snapbg_w = m_theme.getInt("GAME/SNAP_BG", "width", 246);
-	snapbg_h = m_theme.getInt("GAME/SNAP_BG", "height", 170);
-	/* the preview (screenshot, boot screen, trailer, or a Wii, channel or GameCube banner): the
-	   theme's snapshot area, without its frame; a theme can place it with [GAME/PREVIEW] x, y,
-	   width, height */
-	m_previewW = snapbg_w;
-	m_previewH = snapbg_h;
-	m_previewX = snapbg_x;
-	m_previewY = snapbg_y;
-	if(m_theme.has("GAME/PREVIEW", "x")) m_previewX = m_theme.getInt("GAME/PREVIEW", "x", m_previewX);
-	if(m_theme.has("GAME/PREVIEW", "y")) m_previewY = m_theme.getInt("GAME/PREVIEW", "y", m_previewY);
-	if(m_theme.has("GAME/PREVIEW", "width")) m_previewW = m_theme.getInt("GAME/PREVIEW", "width", m_previewW);
-	if(m_theme.has("GAME/PREVIEW", "height")) m_previewH = m_theme.getInt("GAME/PREVIEW", "height", m_previewH);
 	m_previewShown = false;
 	m_previewAlpha = 0;
-	/* the banner when not zoomed is a preview like a screenshot (_drawPreview): the zoom animates
-	   from and to that place */
-	{
-		int bx, by, bw, bh;
-		_fitPreview(BANNER_PREVIEW_W, BANNER_PREVIEW_H, bx, by, bw, bh);
-		m_banner.SetSmallRect(bx, by, bw, bh);
-	}
 	m_bannerTexReady = false;
 	
 	/* gc disc prompt menu */

@@ -1188,16 +1188,15 @@ void CMenu::_initSourceMenu()
 	SFont gamesFont = theme.lblFont;
 	gamesFont.lineSpacing = gamesFont.fSize;
 
-	/* the tiles fill the space between the title bar and the Read Disc and Settings buttons: from
-	   Read Disc's left edge to Settings' right edge, less the scroll bar there */
+	/* the tiles and the scroll bar right of them fill the frame of Select Console's background,
+	   which ends 10 above Read Disc, with the same space around them inside it */
 	int discX = m_theme.getInt("SOURCE/DISC_BTN", "x", 100);
 	int discY = m_theme.getInt("SOURCE/DISC_BTN", "y", 400);
-	int right = m_theme.getInt("SOURCE/CONFIG_BTN", "x", 340) + m_theme.getInt("SOURCE/CONFIG_BTN", "width", 220);
-	const int top = 92, gap = 12;
+	const int top = 105, gap = 10;
 	trackW = 36;
-	trackX = right - trackW;
+	trackX = 640 - discX - trackW;
 	trackY = top;
-	trackH = discY - gap - top;
+	trackH = discY - 25 - top;
 	int tileW = trackX - gap - discX;
 	int tileH = (trackH - gap * (SERIES_TILES - 1)) / SERIES_TILES;
 	/* a tile is [SOURCE/SERIES_TILE]'s picture (texture, texture_selected), like the console
