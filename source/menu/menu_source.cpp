@@ -597,7 +597,7 @@ void CMenu::_updateSeriesTiles(void)
 	/* the scroll bar, when there's more than fits: the thumb's size is the part shown */
 	if(n > SERIES_TILES)
 	{
-		thumbH = max(48, trackH * SERIES_TILES / (int)n);
+		thumbH = max(m_seriesThumb.capY > 0 ? 2 * m_seriesThumb.capY : 48, trackH * SERIES_TILES / (int)n);// at least its two caps
 		thumbY = trackY + (trackH - thumbH) * (int)seriesTop / (int)(n - SERIES_TILES);
 		m_btnMgr.setTexture(m_sourceLblSeriesThumb, thumbHot ? m_seriesThumbS : m_seriesThumb, trackX, thumbY, trackW, thumbH);
 		m_btnMgr.show(m_sourceLblSeriesTrack);

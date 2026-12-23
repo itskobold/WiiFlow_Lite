@@ -13,7 +13,7 @@ enum TexErr
 
 struct TexData
 {
-	TexData() : data(NULL), dataSize(0), width(0), height(0), format(-1), maxLOD(0), thread(false), srcWidth(0), srcHeight(0) { }
+	TexData() : data(NULL), dataSize(0), width(0), height(0), format(-1), maxLOD(0), thread(false), srcWidth(0), srcHeight(0), capX(0), capY(0) { }
 	u8 *data;
 	u32 dataSize;
 	u32 width;
@@ -23,6 +23,8 @@ struct TexData
 	bool thread;
 	u16 srcWidth;// size of the image the texture was made from, before resizing for mipmaps (0 = unknown)
 	u16 srcHeight;
+	u8 capX;// a frame's: the width and height of its corners, which are never stretched (0 = not a frame)
+	u8 capY;
 } ATTRIBUTE_PACKED;
 
 class STexture

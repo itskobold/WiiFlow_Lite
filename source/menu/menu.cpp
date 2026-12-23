@@ -1391,6 +1391,13 @@ TexData CMenu::_img(const string &name)
 		if(TexHandle.fromImageFile(img.tex, sfmt("%s/%s", m_imgsDir.c_str(), name.c_str()).c_str()) != TE_OK)
 			return TexData();
 	}
+	/* a frame, or a scroll bar's handle: drawn in pieces at any size (gui.cpp, drawFrame) */
+	int capX = 0, capY = 0;
+	if(sscanf(m_theme.getString("FRAMES", name).c_str(), "%d,%d", &capX, &capY) == 2)
+	{
+		img.tex.capX = min(max(capX, 0), min(255, (int)img.tex.width / 2));
+		img.tex.capY = min(max(capY, 0), min(255, (int)img.tex.height / 2));
+	}
 	(*m_texSet)[name] = img;
 	return img.tex;
 }
