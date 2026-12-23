@@ -1323,6 +1323,81 @@ inline int innerToOuter(int i, int range)
 	return loopNum((i & 1) != 0 ? range / 2 - (i + 1) / 2 : range / 2 + i / 2, range);
 }
 
+/* A cover's box: its middle, and its three directions with half its size along each */
+struct CoverBounds
+{
+	Vector3D mid;
+	Vector3D dir[3];
+	float half[3];
+	CoverBounds(const Vector3D &pos, const Vector3D &angle, const Vector3D &scale)
+	{
+		const float x = DegToRad(angle.x), y = DegToRad(angle.y), z = DegToRad(angle.z);
+		const float sx = sinf(x), cx = cosf(x), sy = sinf(y), cy = cosf(y), sz = sinf(z), cz = cosf(z);
+		dir[0] = Vector3D(cy * cz + sy * sx * sz, cx * sz, -sy * cz + cy * sx * sz);
+		dir[1] = Vector3D(-cy * sz + sy * sx * cz, cx * cz, sy * sz + cy * sx * cz);
+		dir[2] = Vector3D(sy * cx, -sx, cy * cx);
+		half[0] = g_boxHalfWidth * fabsf(scale.x);
+		half[1] = (g_boxTopY - g_boxBottomY) * 0.5f * fabsf(scale.y);
+		half[2] = 0.08f * fabsf(scale.z);
+		mid = pos + dir[2] * -half[2];
+	}
+	float extent(const Vector3D &axis) const
+	{
+		return fabsf(dir[0].dot(axis)) * half[0] + fabsf(dir[1].dot(axis)) * half[1] + fabsf(dir[2].dot(axis)) * half[2];
+	}
+};
+
+/* b is in front of a, seen from eye: the plane that parts them best has b and the eye on one side.
+   (Which one is nearer says nothing: an outer cover can be further away and still be in front.) */
+bool CCoverFlow::_coverInFront(const CCover &a, const CCover &b, const Vector3D &eye) const
+{
+	const CoverBounds ba(a.pos, a.angle, a.scale);
+	const CoverBounds bb(b.pos, b.angle, b.scale);
+	float best = -1e6f;
+	bool front = false;
+	for(int k = 0; k < 6; ++k)
+	{
+		const Vector3D &axis = k < 3 ? ba.dir[k] : bb.dir[k - 3];
+		const float pa = ba.mid.dot(axis), pb = bb.mid.dot(axis);
+		const float ea = ba.extent(axis), eb = bb.extent(axis);
+		const float gap = fabsf(pb - pa) - ea - eb;
+		if(gap <= best)
+			continue;
+		best = gap;
+		const float plane = pb > pa ? (pa + ea + pb - eb) * 0.5f : (pa - ea + pb + eb) * 0.5f;
+		front = (eye.dot(axis) > plane) == (pb > pa);
+	}
+	return front;
+}
+
+/* The covers of a single row, each after the neighbours it's in front of. So they can be see-through,
+   and pass each other on their way without cutting into each other. */
+void CCoverFlow::_drawRow(bool mirror, CCoverFlow::DrawMode dm, const Vector3D &eye)
+{
+	static vector<u8> rightFront;// column x + 1 is in front of column x
+	static vector<u8> drawn;
+	const int n = m_columns;
+	rightFront.assign(n, 0);
+	drawn.assign(n, 0);
+	for(int x = 0; x + 1 < n; ++x)
+		rightFront[x] = _coverInFront(m_covers[x], m_covers[x + 1], eye);
+	for(int count = 0; count < n; ++count)
+	{
+		int next = -1;
+		for(int x = 0; x < n; ++x)
+		{
+			if(drawn[x] || (x > 0 && !drawn[x - 1] && rightFront[x - 1]) || (x + 1 < n && !drawn[x + 1] && !rightFront[x]))
+				continue;// drawn, or one behind it isn't yet
+			if(next < 0 || abs(x - n / 2) > abs(next - n / 2))
+				next = x;// the outermost first, the centre cover last
+		}
+		if(next < 0)
+			break;
+		drawn[next] = 1;
+		_drawCover(next, mirror, dm);
+	}
+}
+
 void CCoverFlow::_draw(DrawMode dm, bool mirror, bool blend)
 {
 	LockMutex lock(m_mutex);
@@ -1389,6 +1464,13 @@ void CCoverFlow::_draw(DrawMode dm, bool mirror, bool blend)
 			else
 				_drawCover(xx, mirror, dm);
 		}
+	}
+	else if (m_rows < 3)
+	{
+		/* in the right order, so only the reflections (behind the covers drawn before) need the depth */
+		GX_SetZMode(GX_ENABLE, mirror ? GX_LEQUAL : GX_ALWAYS, GX_TRUE);
+		_drawRow(mirror, dm, pos - Vector3D(0.f, g_coverYCenter, 0.f));
+		_coverTev(false);// one stage, nothing swapped: what the rest expects
 	}
 	else
 	{

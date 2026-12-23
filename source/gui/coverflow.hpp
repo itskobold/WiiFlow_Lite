@@ -362,6 +362,8 @@ private:
 	void _drawTitles2D(void);
 	void _titleFrame(CCover &cvr, float width, u16 style, bool ignoreNewlines, bool instant);
 	void _drawCover(int i, bool mirror, CCoverFlow::DrawMode dm);
+	bool _coverInFront(const CCover &a, const CCover &b, const Vector3D &eye) const;
+	void _drawRow(bool mirror, CCoverFlow::DrawMode dm, const Vector3D &eye);
 	void _coverTev(bool mix);
 	CoverTint _setCoverColor(int i, const CColor &color);
 	void _setCoverTexture(const TexData *tex, int item, CoverTint tint, bool mirror);
