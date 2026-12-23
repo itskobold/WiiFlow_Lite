@@ -105,7 +105,7 @@ void CMenu::_getCustomBgTex()
 				if(m_plugin.PluginExist(i))
 					strncpy(m_plugin.PluginMagicWord, fmt("%08x", m_plugin.GetPluginMagic(i)), 8);
 				else if(m_cfg.getBool(PLUGIN_DOMAIN, "software_channels", false))// a channels-only button
-					strncpy(m_plugin.PluginMagicWord, (m_cfg.getInt(CHANNEL_DOMAIN, "channels_type") & CHANNELS_REAL) ? NAND_PMAGIC : ENAND_PMAGIC, 9);
+					strncpy(m_plugin.PluginMagicWord, NAND_PMAGIC, 9);// Wii Channels, also when they're on the emuNAND (WiiWare has that one's)
 				break;
 			default:// wii
 				strncpy(m_plugin.PluginMagicWord, WII_PMAGIC, 9);
