@@ -390,8 +390,6 @@ void CMenu::_loadSourceImg(TexData &tex, const char *name, const char *button)
 		{
 			if(glassTiles)
 			{
-				memset(logo.data, 0, logo.dataSize);// TEMPORARY: logos hidden, to see the glass alone
-				DCFlushRange(logo.data, logo.dataSize);
 				tex = logo;
 				return;
 			}
