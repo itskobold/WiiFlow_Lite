@@ -35,22 +35,30 @@ static bool thumbHot = false;// showing the thumb's selected texture
 
 /* Themes with buttons/source_bead.png and series_bead.png have the tiles of both menus in the
    backgrounds, as drops of glass. The buttons are only the logos then, and under the selected one's
-   lies a bead of glass: there at once, gone from the one before in a short fade. */
+   lies a bead of glass: there at once, gone from the one before in a short fade. As far as the bead
+   shows, its logo has its own colours instead of the theme's (logos/colour/source and series: the
+   same shapes), like the covers in and out of focus. */
 static bool glassTiles = false;
 s16 m_sourceLblBead[12];
 s16 m_sourceLblSeriesBead[SERIES_TILES];
 static u32 beadTop = 0;// seriesTop when the beads were last put
 
-/* Series logos: <data dir>/series_logos/<name>.png, <name> the series name folded to lower case
-   ASCII with every run of anything but a-z and 0-9 made one "_" (favorites.png for Favorites).
-   ~/Wii/tools/make_series_logos.py makes them: LOGO_H tall, at most LOGO_W wide, a multiple of 4,
-   on the tile's flat inside colour rather than transparent. Loaded as tiles show them, kept until
-   the source menu closes. */
+/* Series logos: the theme's logos/series/<name>.png, <name> the series name folded to lower case
+   ASCII with every run of anything but a-z and 0-9 made one "_" (favorites.png for Favorites):
+   LOGO_H tall, at most LOGO_W wide, a multiple of 4, transparent. Themes without glass tiles can have
+   them in <data dir>/series_logos instead, on the tile's flat inside colour. Loaded as tiles show
+   them, kept until the source menu closes. */
 #define LOGO_X		32// from the tile's left
 #define LOGO_W		180
 #define LOGO_H		60
 #define LOGO_TEXT_X	(LOGO_X + LOGO_W + 16)// the name and count are centred right of the logos
-static std::map<string, TexData> seriesLogos;// series -> its logo, no data when it has none
+struct SeriesLogo
+{
+	TexData theme;// no data when it has none
+	TexData own;// in its own colours
+};
+static std::map<string, SeriesLogo> seriesLogos;// by series
+#define LOGOS_KEPT	24
 static int logoX, logoY[SERIES_TILES];// where the logos go
 
 /* a series' name in file and section names: its letters and digits, "_" between words */
@@ -70,26 +78,41 @@ string CMenu::_seriesKey(const string &series)
 	return name;
 }
 
-static TexData &seriesLogo(const string &dataDir, const string &series, const string &file)
+static void loadLogo(TexData &tex, const string &path)
 {
-	std::map<string, TexData>::iterator l = seriesLogos.find(series);
-	if(l != seriesLogos.end())
-		return l->second;
-	TexData &tex = seriesLogos[series];
-	string path = sfmt("%s/series_logos/%s.png", dataDir.c_str(), file.c_str());
 	if(fsop_FileExist(path.c_str()) && TexHandle.fromImageFile(tex, path.c_str()) != TE_OK)
 	{
 		TexHandle.Cleanup(tex);
 		tex = TexData();
 	}
-	return tex;
+}
+
+static SeriesLogo &seriesLogo(const string &series, const string &path, const string &ownPath)
+{
+	std::map<string, SeriesLogo>::iterator l = seriesLogos.find(series);
+	if(l != seriesLogos.end())
+		return l->second;
+	SeriesLogo &logo = seriesLogos[series];
+	loadLogo(logo.theme, path);
+	if(glassTiles && logo.theme.data != NULL)
+		loadLogo(logo.own, ownPath);
+	return logo;
 }
 
 static void freeSeriesLogos(void)
 {
-	for(std::map<string, TexData>::iterator l = seriesLogos.begin(); l != seriesLogos.end(); ++l)
-		if(l->second.data != NULL)
-			TexHandle.Cleanup(l->second);
+	const TexData none;// nothing left pointing at them
+	for(int t = 0; t < SERIES_TILES; ++t)
+	{
+		TexData bg;
+		m_btnMgr.setTexture(m_sourceLblSeriesLogo[t], bg);
+		m_btnMgr.setMixTexture(m_sourceLblSeriesLogo[t], none);
+	}
+	for(std::map<string, SeriesLogo>::iterator l = seriesLogos.begin(); l != seriesLogos.end(); ++l)
+	{
+		TexHandle.Cleanup(l->second.theme);
+		TexHandle.Cleanup(l->second.own);
+	}
 	seriesLogos.clear();
 }
 
@@ -267,6 +290,7 @@ void CMenu::_updateSourceBeads(void)
 			m_btnMgr.show(bead, true);
 		else
 			m_btnMgr.hide(bead, series != seriesMenu);
+		m_btnMgr.setMix(series ? m_sourceLblSeriesLogo[b - 12] : m_sourceBtnSource[b], m_btnMgr.getAlpha(bead));
 	}
 	m_btnMgr.noClick();
 }
@@ -379,8 +403,9 @@ void CMenu::_launchDisc(void)
 /* A source button's image: a whole one of the theme's own (source/<name>), else the theme's blank
    button with the logo (logos/source/<name>) in the middle; themes in the older layout: from the
    source menu's folder. Not _img: the button frees it when the menu closes or turns the page. */
-void CMenu::_loadSourceImg(TexData &tex, const char *name, const char *button)
+void CMenu::_loadSourceImg(TexData &tex, const char *name, bool selected)
 {
+	const char *button = selected ? "buttons/source_s.png" : "buttons/source.png";
 	if(m_themeFolder)
 	{
 		if(TexHandle.fromImageFile(tex, sfmt("%s/source/%s", m_themeDataDir.c_str(), name).c_str()) == TE_OK)
@@ -390,7 +415,10 @@ void CMenu::_loadSourceImg(TexData &tex, const char *name, const char *button)
 		{
 			if(glassTiles)
 			{
-				tex = logo;
+				if(selected && TexHandle.fromImageFile(tex, _themePath(sfmt("logos/colour/source/%s", name)).c_str()) == TE_OK)
+					TexHandle.Cleanup(logo);
+				else
+					tex = logo;
 				return;
 			}
 			TexData blank = _img(button);
@@ -468,8 +496,8 @@ void CMenu::_updateSourceBtns(void)
 			
 			TexData texConsoleImg;
 			TexData texConsoleImgs;
-			_loadSourceImg(texConsoleImg, btn_image, "buttons/source.png");
-			_loadSourceImg(texConsoleImgs, btn_image_s, "buttons/source_s.png");
+			_loadSourceImg(texConsoleImg, btn_image, false);
+			_loadSourceImg(texConsoleImgs, btn_image_s, true);
 			m_btnMgr.setBtnTexture(m_sourceBtnSource[i], texConsoleImg, texConsoleImgs);
 			m_btnMgr.show(m_sourceBtnSource[i]);
 		}
@@ -570,10 +598,15 @@ void CMenu::_updateSeriesTiles(void)
 			m_btnMgr.show(m_sourceBtnSeries[i]);
 			m_btnMgr.show(m_sourceLblSeriesName[i]);
 			m_btnMgr.show(m_sourceLblSeriesGames[i]);
-			TexData &logo = seriesLogo(m_dataDir, m_seriesList[idx].name, _seriesKey(m_seriesList[idx].name));
-			if(logo.data != NULL && !glassTiles)// TEMPORARY: logos hidden
+			string file = _seriesKey(m_seriesList[idx].name) + ".png";
+			string path = _themePath("logos/series/" + file);
+			if(!glassTiles && !fsop_FileExist(path.c_str()))
+				path = m_dataDir + "/series_logos/" + file;
+			SeriesLogo &logo = seriesLogo(m_seriesList[idx].name, path, _themePath("logos/colour/series/" + file));
+			if(logo.theme.data != NULL)
 			{
-				m_btnMgr.setTexture(m_sourceLblSeriesLogo[i], logo, logoX, logoY[i], min((int)logo.width, LOGO_W), LOGO_H);
+				m_btnMgr.setTexture(m_sourceLblSeriesLogo[i], logo.theme, logoX, logoY[i], min((int)logo.theme.width, LOGO_W), LOGO_H);
+				m_btnMgr.setMixTexture(m_sourceLblSeriesLogo[i], logo.own);
 				m_btnMgr.show(m_sourceLblSeriesLogo[i]);
 			}
 			else
@@ -586,6 +619,16 @@ void CMenu::_updateSeriesTiles(void)
 			m_btnMgr.hide(m_sourceLblSeriesName[i], true);
 			m_btnMgr.hide(m_sourceLblSeriesGames[i], true);
 		}
+	}
+	/* not all of them in memory at once: those far up or down the list go */
+	for(u32 s = 0; s < n && seriesLogos.size() > LOGOS_KEPT; ++s)
+	{
+		std::map<string, SeriesLogo>::iterator l = seriesLogos.find(m_seriesList[s].name);
+		if(l == seriesLogos.end() || (s + LOGOS_KEPT / 3 > seriesTop && s < seriesTop + SERIES_TILES + LOGOS_KEPT / 3))
+			continue;
+		TexHandle.Cleanup(l->second.theme);
+		TexHandle.Cleanup(l->second.own);
+		seriesLogos.erase(l);
 	}
 	if(n == 0)
 	{
@@ -755,6 +798,7 @@ bool CMenu::_Source()
 				m_seriesGamesSig.clear();// and Select Series' counts with them
 				newSource = true;// in case no source is selected and they return via B button
 			}
+			freeSeriesLogos();// there may be another theme now
 			_buildSourceBtnList();// parental lock may have changed
 			if(seriesMenu)
 				_buildSeriesList();
@@ -1090,9 +1134,6 @@ bool CMenu::_Source()
 	}
 	m_cfg.setInt(CHANNEL_DOMAIN, "channels_type", channels_type);
 	_hideSource(true);
-	TexData none;
-	for(i = 0; i < SERIES_TILES; ++i)
-		m_btnMgr.setTexture(m_sourceLblSeriesLogo[i], none);// nothing left pointing at them
 	freeSeriesLogos();
 	return newSource;
 }

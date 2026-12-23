@@ -940,6 +940,40 @@ void CButtonsMgr::SElement::tick(void)
 	pos += (targetPos - pos) * 0.1f;
 }
 
+void CButtonsMgr::setMixTexture(s16 id, const TexData &tex)
+{
+	if(id >= 0 && id < (s32)m_elts.size() && m_elts[id]->t == GUIELT_LABEL)
+		((SLabel*)m_elts[id])->texMix = tex;
+}
+
+/* The next quads show the texture in GX_TEXMAP0 (its alpha is the one that counts) with the second
+   one mixed in: colour = first * (1 - mix) + second * mix. false: nothing to mix */
+bool CButtonsMgr::_beginMix(const SElement &e, const TexData &second)
+{
+	if(e.mix <= 0 || second.data == NULL)
+		return false;
+	GXTexObj texObj;
+	GX_InitTexObj(&texObj, second.data, second.width, second.height, second.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+	GX_LoadTexObj(&texObj, GX_TEXMAP1);
+	const u8 k = e.mix;
+	GX_SetTevKColor(GX_KCOLOR0, CColor(k, k, k, 0xFF));
+	GX_SetTevDirect(GX_TEVSTAGE1);
+	GX_SetTevSwapMode(GX_TEVSTAGE1, GX_TEV_SWAP0, GX_TEV_SWAP0);
+	GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD0, GX_TEXMAP1, GX_COLORNULL);
+	GX_SetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K0);
+	GX_SetTevColorIn(GX_TEVSTAGE1, GX_CC_CPREV, GX_CC_TEXC, GX_CC_KONST, GX_CC_ZERO);
+	GX_SetTevAlphaIn(GX_TEVSTAGE1, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
+	GX_SetTevColorOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+	GX_SetTevAlphaOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+	GX_SetNumTevStages(2);
+	return true;
+}
+
+void CButtonsMgr::_endMix(void)
+{
+	GX_SetNumTevStages(1);
+}
+
 void CButtonsMgr::_drawBtn(CButtonsMgr::SButton &b, bool selected, bool click)
 {
 	GXTexObj texObjLeft;
@@ -1024,13 +1058,14 @@ void CButtonsMgr::_drawBtn(CButtonsMgr::SButton &b, bool selected, bool click)
 	}
 	else if (!!b.tex.center.data && !!b.tex.centerSel.data)
 	{
-		if (selected)
+		if (selected && b.mix < 0)
 			GX_InitTexObj(&texObjLeft, b.tex.centerSel.data, b.tex.centerSel.width, b.tex.centerSel.height, b.tex.centerSel.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
 		else
 			GX_InitTexObj(&texObjLeft, b.tex.center.data, b.tex.center.width, b.tex.center.height, b.tex.center.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
 		w = (float)(b.w / 2) * scaleX;
 		h = (float)(b.h / 2) * scaleY;
 		GX_LoadTexObj(&texObjLeft, GX_TEXMAP0);
+		const bool mixed = _beginMix(b, b.tex.centerSel);
 		GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
 		GX_Position3f32(-w, -h, 0.f);
 		GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
@@ -1045,6 +1080,8 @@ void CButtonsMgr::_drawBtn(CButtonsMgr::SButton &b, bool selected, bool click)
 		GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
 		GX_TexCoord2f32(0.f, 1.f);
 		GX_End();
+		if (mixed)
+			_endMix();
 	}
 	if (!b.font.font) return;
 	b.font.font->reset();
@@ -1138,6 +1175,7 @@ void CButtonsMgr::_drawLbl(CButtonsMgr::SLabel &b)
 			drawFrame(b.texBg, (float)(b.w / 2 * 2), (float)(b.h / 2 * 2), scaleX, scaleY, alpha);
 		else
 		{
+			const bool mixed = _beginMix(b, b.texMix);
 			GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
 			GX_Position3f32(-w, -h, 0.f);
 			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
@@ -1152,6 +1190,8 @@ void CButtonsMgr::_drawLbl(CButtonsMgr::SLabel &b)
 			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
 			GX_TexCoord2f32(0.f, 1.f);
 			GX_End();
+			if (mixed)
+				_endMix();
 		}
 	}
 
