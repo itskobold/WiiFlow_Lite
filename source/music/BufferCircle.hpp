@@ -87,7 +87,7 @@ protected:
 	u32 BufferBlockSize;
 	std::vector<u8 *> SoundBuffer;
 	std::vector<u32> BufferSize;
-	std::vector<bool> BufferReady;
+	std::vector<u8> BufferReady;// not bool: that packs them in one word, which the audio interrupt and the sound thread both change
 };
 
 #endif

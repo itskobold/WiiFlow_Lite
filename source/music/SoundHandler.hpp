@@ -37,6 +37,9 @@ class SoundHandler
 public:
 	void Init();
 	void Cleanup();
+	/* the thread alone, around an IOS reload: the decoders stay */
+	void StopThread();
+	void StartThread();
 
 	void AddDecoder(int voice, const char *filepath);
 	void AddDecoder(int voice, const u8 *snd, int len);
@@ -45,6 +48,12 @@ public:
 
 	SoundDecoder *Decoder(int i) { return ((i < 0 || i >= MAX_DECODERS) ? NULL : DecoderList[i]); };
 	void ThreadSignal() { LWP_ThreadSignal(ThreadQueue); };
+	/* held while a decoder reads, seeks or is taken off the list: the sound thread can be in the
+	   middle of a read, waiting for the drive. Never from SoundCallback (an interrupt) */
+	void Lock();
+	void Unlock();
+	/* only for the sound thread, between two blocks: is another thread waiting? */
+	bool LockWanted() { return LockWaiters > 0 && LWP_GetSelf() == SoundThread; };
 	bool IsDecoding() { return Decoding; };
 private: //thread stack
 	static u8 SoundStack[32768];
@@ -58,11 +67,22 @@ protected:
 
 	lwp_t SoundThread;
 	lwpq_t ThreadQueue;
+	mutex_t DecoderLock;
+	bool LockReady;
+	bool ThreadRunning;
+	volatile u32 LockWaiters;
 	bool Decoding;
 	bool ExitRequested;
 
 	SoundDecoder *DecoderList[MAX_DECODERS];
 };
 extern SoundHandler SoundHandle;
+
+class SoundLock
+{
+public:
+	SoundLock() { SoundHandle.Lock(); };
+	~SoundLock() { SoundHandle.Unlock(); };
+};
 
 #endif

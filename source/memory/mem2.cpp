@@ -48,8 +48,20 @@ extern __typeof(memalign) __real_memalign;
 extern __typeof(free) __real_free;
 extern __typeof(malloc_usable_size) __real_malloc_usable_size;
 
+/* the lists of used blocks are kept in MEM1: IOS sets MEM2 up again each time it reloads, and one
+   wrong byte in a list means a block handed out twice */
+static u8 *_blockList(u32 size, u8 *mem2list)
+{
+	u8 *list = (u8 *)__real_memalign(32, size / 128 + 32);// a byte per 128 byte block, and the end mark
+	return list != NULL ? list : mem2list;
+}
+
 void MEM_init()
 {
+	MEM1_lo_list = _blockList((u32)(MEM1_lo_end-MEM1_lo_start), MEM1_lo_list);
+	MEM2_lo_list = _blockList((u32)(MEM2_lo_end-MEM2_lo_start), MEM2_lo_list);
+	MEM2_list = _blockList((u32)(MEM2_end-MEM2_start), MEM2_list);
+
 	g_mem1lo.Init(MEM1_lo_start, MEM1_lo_list, (u32)(MEM1_lo_end-MEM1_lo_start)); //about 6mb
 	g_mem1lo.ClearMem();
 

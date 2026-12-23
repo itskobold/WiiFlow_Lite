@@ -11,6 +11,7 @@ extern "C"
 			^ (octet)) & 0xff] ^ ((crc) >> 8))
 
 u32 crc32file(const char *name);
+u32 crc32buffer(const u8 *buffer, const u32 len, u32 oldcrc32);
 
 #ifdef __cplusplus
 }

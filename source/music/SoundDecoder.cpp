@@ -31,6 +31,7 @@
 #include <unistd.h>
 #include "SoundDecoder.hpp"
 #include "MusicPlayer.hpp"
+#include "SoundHandler.hpp"
 
 static const u32 FixedPointShift = 15;
 static const u32 FixedPointScale = 1 << FixedPointShift;
@@ -238,7 +239,8 @@ void SoundDecoder::Decode()
 		return;
 	}
 
-	if(!SoundBuffer.IsBufferReady((newWhich+1) % SoundBuffer.Size()))
+	/* another thread waiting for the decoders goes first: the rest comes with the next signal */
+	if(!SoundHandle.LockWanted() && !SoundBuffer.IsBufferReady((newWhich+1) % SoundBuffer.Size()))
 		Decode();
 
 	Decoding = false;

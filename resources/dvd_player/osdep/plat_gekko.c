@@ -37,6 +37,7 @@
 #include <ogcsys.h>
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
+#include <ogc/machine/processor.h>
 #include <ogc/usbstorage.h>
 #include <ogc/dvd.h>
 #include <sdcard/wiisd_io.h>
@@ -111,7 +112,7 @@ static u64 dvd_lasttick = 0;	/* the last read; 0: the disc must be mounted */
 #define WATCH_STACKSIZE (8 * 1024)
 static u8 watch_stack[WATCH_STACKSIZE] ATTRIBUTE_ALIGN(32);
 static lwp_t watch_thread = LWP_THREAD_NULL;
-static volatile bool watch_exit = false;
+static volatile bool watch_exit = false, watch_done = false;
 
 /* Stops the motor when the disc hasn't been read for a minute (a long pause),
    and notices a disc taken out. */
@@ -132,16 +133,22 @@ static void *watch_loop(void *arg)
 		for (int i = 0; i < 20 && !watch_exit; i++)
 			usleep(100 * 1000);
 	}
+	watch_done = true;
 	return NULL;
 }
 
-static void stop_watch(void)
+/* At most 3 seconds (it looks every 100 ms) */
+static bool stop_watch(void)
 {
 	watch_exit = true;
-	if (watch_thread != LWP_THREAD_NULL) {
+	if (watch_thread == LWP_THREAD_NULL)
+		return true;
+	for (int i = 0; i < 300 && !watch_done; i++)
+		usleep(10 * 1000);
+	if (watch_done)
 		LWP_JoinThread(watch_thread, NULL);
-		watch_thread = LWP_THREAD_NULL;
-	}
+	watch_thread = LWP_THREAD_NULL;
+	return watch_done;
 }
 
 void DVDGekkoTick(bool silent)
@@ -288,24 +295,81 @@ static int poll_buttons(void)
 	return 0;
 }
 
+/* WPAD is never shut down, the controllers are only turned off (controllers_off). libogc's WPAD_Shutdown() has waits without a
+   limit (for its thread that saves the pairings, IOS and the Bluetooth adapter), and
+   leaving hung in it: a black screen instead of WiiFlow. WiiFlow's return stub
+   launches a title, which restarts IOS, and that ends the Bluetooth connection too.
+   exit() would call it as well, through the function WPAD_Init() registers for a
+   reset, so that one isn't registered (Makefile: --wrap). */
+extern void __real_SYS_RegisterResetFunc(sys_resetinfo *info);
+static bool wpad_starting = false;
+
+void __wrap_SYS_RegisterResetFunc(sys_resetinfo *info)
+{
+	if (!wpad_starting)
+		__real_SYS_RegisterResetFunc(info);
+}
+
 static bool wpad_started = false;
 
 /* WPAD must only be started once: it can't be restarted after a shutdown. */
 static void start_input(void)
 {
 	if (!wpad_started) {
+		wpad_starting = true;
 		WPAD_Init();
+		wpad_starting = false;
 		PAD_Init();
 		wpad_started = true;
 	}
 }
 
-static void stop_input(void)
+/* libbte's, not in the public headers: the active Bluetooth links (the fields used
+   here; the rest of struct hci_link follows) and the HCI Disconnect command */
+struct link_addr { u8 addr[6]; };
+struct link { struct link *next; struct link_addr bdaddr; };
+extern struct link *hci_active_links;
+extern s8 hci_disconnect(struct link_addr *bdaddr, u8 reason);
+#define USER_ENDED 0x13
+
+static bool link_active(const struct link_addr *addr)
 {
-	if (wpad_started) {
-		WPAD_Disconnect(WPAD_CHAN_ALL);
-		WPAD_Shutdown();
-		wpad_started = false;
+	bool found = false;
+	u32 level;
+
+	_CPU_ISR_Disable(level);
+	for (struct link *l = hci_active_links; l && !found; l = l->next)
+		found = !memcmp(l->bdaddr.addr, addr->addr, 6);
+	_CPU_ISR_Restore(level);
+	return found;
+}
+
+/* Turn the controllers off, as WiiFlow does (Sys_TurnOffControllers): end each
+   Bluetooth link, one at a time and at most 1 second each. Otherwise they stay on
+   until they notice that the Wii is gone. */
+static void controllers_off(void)
+{
+	struct link_addr addrs[8];
+	int count = 0;
+	u32 level;
+
+	if (!wpad_started)
+		return;
+	_CPU_ISR_Disable(level);
+	for (struct link *l = hci_active_links; l && count < 8; l = l->next)
+		addrs[count++] = l->bdaddr;
+	_CPU_ISR_Restore(level);
+	for (int i = 0; i < count; i++) {
+		int waited = 0;
+		s8 ret;
+
+		_CPU_ISR_Disable(level);
+		ret = hci_disconnect(&addrs[i], USER_ENDED);
+		_CPU_ISR_Restore(level);
+		for (; ret == 0 && waited < 100 && link_active(&addrs[i]); waited++)
+			usleep(10 * 1000);
+		LOG("controller %d of %d off: %s (%d ms)\n", i + 1, count, ret ? "command failed" :
+			link_active(&addrs[i]) ? "no reply" : "yes", waited * 10);
 	}
 }
 
@@ -339,20 +403,34 @@ void plat_frame_shown(void)
 
 static char log_file[sizeof(data_dir) + 16];
 
+/* Still here 10 seconds after leaving began: something in the way out is stuck.
+   Restart the console, which Priiloader starts WiiFlow on again. */
+static void leave_stuck(syswd_t alarm, void *arg)
+{
+	*(vu32 *)0xCD800194 &= ~1;	/* HW_RESETS, the system's */
+}
+
 static void leave(const char *why)
 {
+	static syswd_t alarm;
+	struct timespec limit = { 10, 0 };
+
+	if (SYS_CreateAlarm(&alarm) >= 0)
+		SYS_SetAlarm(alarm, &limit, leave_stuck, NULL);
 	/* from here line by line: a hang below must not lose the log */
 	if (log_file[0] && !log_sync)
 		log_console_set_file(log_file, true);
 	LOG("%s: power=%d reset=%d\n", why, power_pressed, reset_pressed);
-	stop_watch();
-	stop_input();
+	LOG("drive watch stopped: %s\n", stop_watch() ? "yes" : "no");
+	controllers_off();
 	LOG("stopping the disc\n");
 	/* The drive keeps its power in standby with the yellow light (and in
 	 * WiiFlow), so the disc would spin on. WiiFlow resets the drive before it
 	 * reads a disc, which starts it again. */
 	int ret = DI_StopMotor();
 	LOG("disc stopped: %s (%d)\n", ret == 0 ? "yes" : "no", ret);
+	DI_Close();
+	LOG("drive closed, next: the card, then %s\n", power_pressed ? "power off" : "WiiFlow");
 	log_console_close_file();
 	shutdown_devices();
 

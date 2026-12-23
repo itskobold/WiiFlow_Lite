@@ -440,6 +440,8 @@ void CMenu::_launchRiivolutionMod(dir_discHdr *hdr)
 	arguments.push_back(string((const char *)&cfg, sizeof(cfg)));// argv[1], NUL bytes and all
 	/* a DS4 starts the mod the way it starts its game (fakemote's launch hint) */
 	NandHandle.Init_ISFS();
-	FakemoteHint_ForGame(hdr->id);
+	FakemoteMaps maps;
+	_savedWiiMaps(hdr, maps);
+	FakemoteHint_ForGame(hdr->id, maps);
 	_launchHomebrew(boot.c_str(), arguments, true);
 }

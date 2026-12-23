@@ -456,6 +456,75 @@ int gameClassicMap(uint8_t out[3 * DS4_MAP_MAX])
 	return layoutClassicMap(ds4VcSwap, out);
 }
 
+int wiiClassicMap(const Scheme &s, const Assign *vals, uint8_t out[3 * DS4_MAP_MAX])
+{
+	/* the pages' inputs are named after the Classic Controller's buttons */
+	static const struct { char key[6]; uint8_t b; } names[] = {
+		{ "a", C_A }, { "b", C_B }, { "x", C_X }, { "y", C_Y }, { "l", C_L }, { "r", C_R }, { "zl", C_ZL }, { "zr", C_ZR },
+		{ "plus", C_PLUS }, { "minus", C_MINUS }, { "home", C_HOME },
+		{ "up", C_UP }, { "down", C_DOWN }, { "left", C_LEFT }, { "right", C_RIGHT },
+	};
+	Assign classic[MAX_INPUTS];
+	for(int i = 0; i < s.count; ++i)
+	{
+		classic[i].b[0] = classic[i].b[1] = NONE;
+		classic[i].combo = false;
+		for(unsigned k = 0; k < sizeof(names) / sizeof(names[0]); ++k)
+			if(strcmp(s.inputs[i].key, names[k].key) == 0)
+				classic[i].b[0] = names[k].b;
+	}
+	int n = ds4ClassicMap(vals, classic, s.count, out);
+	/* the N64 page has no Minus: it stays on Share, as in fakemote's layout, unless Share is used */
+	const int share = ds4Egc(D_SHARE);
+	bool free = strcmp(s.key, "ds4_n64") == 0 && n < DS4_MAP_MAX;
+	for(int i = 0; i < n; ++i)
+		free = free && out[3 * i] != share;
+	if(free)
+	{
+		out[3 * n] = share;
+		out[3 * n + 1] = (uint8_t)(classicBits(C_MINUS) >> 8);
+		out[3 * n + 2] = (uint8_t)classicBits(C_MINUS);
+		++n;
+	}
+	return n;
+}
+
+const Scheme *wiiMapScheme(int which)
+{
+	return &wiiSchemeList[which == WII_MAP_NUNCHUK ? 1 : which == WII_MAP_SIDEWAYS ? 2 : 0];
+}
+
+void wiiButtonMap(int which, const Assign *vals, uint8_t out[WII_MAP_BUTTONS])
+{
+	/* 1 + the bit of WIIMOTE_BUTTON_* (fakemote's wiimote.h) */
+	static const struct { char key[6]; uint8_t press, side; } names[] = {
+		{ "2", 1, 1 }, { "1", 2, 2 }, { "b", 3, 3 }, { "a", 4, 4 }, { "minus", 5, 5 }, { "home", 8, 8 }, { "plus", 13, 13 },
+		{ "z", 6, 6 }, { "c", 7, 7 },
+		/* sideways, the page's d-pad is as the Remote is held: its own is a quarter round */
+		{ "left", 9, 12 }, { "right", 10, 11 }, { "down", 11, 9 }, { "up", 12, 10 },
+	};
+	const Scheme &s = *wiiMapScheme(which);
+	memset(out, 0, WII_MAP_BUTTONS);
+	for(int i = 0; i < s.count; ++i)
+	{
+		if(vals[i].combo && vals[i].b[1] != NONE)
+			continue;
+		uint8_t press = 0;
+		for(unsigned k = 0; k < sizeof(names) / sizeof(names[0]); ++k)
+			if(strcmp(s.inputs[i].key, names[k].key) == 0)
+				press = which == WII_MAP_SIDEWAYS ? names[k].side : names[k].press;
+		for(int k = 0; k < 2; ++k)
+		{
+			int e = ds4Egc(vals[i].b[k]);
+			if(e >= 0 && e < WII_MAP_BUTTONS)
+				out[e] = press;
+		}
+	}
+	/* the touchpad's click is A unless it has an input of its own, as fakemote has it */
+	if(out[20] == 0)
+		out[20] = 4;
+}
+
 Assign defaultAssign(const Scheme &s, int input)
 {
 	Assign a = s.inputs[input].def;

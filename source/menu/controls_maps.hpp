@@ -13,7 +13,8 @@
    - Virtual Console: the same DS4 layouts as the emulators (vcClassicMap, the N64's in fakemote)
    - Wii games: the DS4 as the controller the game reads (Wii Remote upright or sideways, with a
      Nunchuk), by fakemote's maps (input_device.c), as a Classic Controller with OK on Cross
-     (gameClassicMap), and the N64 layout of N64 VC titles
+     (gameClassicMap), and the N64 layout of N64 VC titles. A game's saved pages go to fakemote
+     in its launch hint (wiiClassicMap, wiiButtonMap)
 
    Saved in settings/controls.ini: [<the game's key>] <scheme>.<input>=<button>, a whole scheme
    at a time once any of its inputs is changed. The game's key is its ID, or for a plugin game
@@ -119,6 +120,21 @@ int vcClassicMap(char platform, uint8_t out[3 * DS4_MAP_MAX]);
 
 /* The same for a Wii game or WiiWare title: a (OK) on Cross, b (back) on Circle */
 int gameClassicMap(uint8_t out[3 * DS4_MAP_MAX]);
+
+/* The same for one of wiiSchemes' Classic Controller pages (ds4_classic, ds4_n64), as assigned */
+int wiiClassicMap(const Scheme &s, const Assign *vals, uint8_t out[3 * DS4_MAP_MAX]);
+
+/* fakemote's launch hint version 3: the Wii Remote's own maps, one for each way the DS4 stands in
+   for it, of WII_MAP_BUTTONS bytes, one for each DS4 button as fakemote numbers them: 0 nothing,
+   1 + the bit of the Wii Remote's button, or 6 for Z and 7 for C */
+enum { WII_MAP_UPRIGHT, WII_MAP_SIDEWAYS, WII_MAP_NUNCHUK, WII_MAPS, WII_MAP_BUTTONS = 21 };
+
+/* wiiSchemes' page for one of these maps, whether or not the game has it: its inputs are the
+   page's defaults, which are fakemote's own */
+const Scheme *wiiMapScheme(int which);
+
+/* One of these maps from the page's inputs, as assigned */
+void wiiButtonMap(int which, const Assign *vals, uint8_t out[WII_MAP_BUTTONS]);
 
 }
 

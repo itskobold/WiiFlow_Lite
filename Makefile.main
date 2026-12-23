@@ -179,6 +179,10 @@ $(OUTPUT).elf: $(OFILES)
 LWBT_OFILES	:=	bte.o btmemb.o btmemr.o btpbuf.o hci.o l2cap.o physbusif.o
 WIIUSE_OFILES	:=	classic.o dynamics.o events.o guitar_hero_3.o io.o io_wii.o ir.o motion_plus.o \
 				nunchuk.o speaker.o wiiboard.o wiiuse.o wpad.o
+# The settings pages are long and run once per button press: built for size (the dol has to end
+# below 0x80A80000 or so to start from Priiloader)
+menu_config_game.o menu_config_gc_game.o menu_config_controls.o menu_game_apps.o: CXXFLAGS += -Os
+
 $(LWBT_OFILES) $(WIIUSE_OFILES): CFLAGS += -fno-strict-aliasing -Wno-unused-parameter -Wno-sign-compare -Wno-empty-body -Wno-implicit-fallthrough \
 	-I$(PROJECTDIR)/source/bte -I$(PROJECTDIR)/source/lwbt -I$(PROJECTDIR)/source/wiiuse \
 	-I$(LIBOGC_INC)/ogc -I$(LIBOGC_INC)/ogc/machine

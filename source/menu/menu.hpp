@@ -39,6 +39,7 @@ using std::vector;
 using std::min;
 
 namespace ctl { struct Scheme; }
+struct FakemoteMaps;
 
 class CMenu
 {
@@ -854,6 +855,7 @@ private:
 	/* a plugin game's saved mappings for the emulator it starts, if it has any: the argument
 	   (wfctl.h in the emulators) and the DS4's map for fakemote's launch hint */
 	bool _launchControls(const dir_discHdr *hdr, string &arg, u8 *ds4Map, u8 &ds4Count);
+	void _savedWiiMaps(const dir_discHdr *hdr, FakemoteMaps &maps);// a Wii game's, for the launch hint
 	s16 m_ctrlLbl[16];// the page's inputs, in two columns
 	s16 m_ctrlBtn[16];// and the button each is on
 	Config m_ctrlCfg;// settings/controls.ini
@@ -1102,6 +1104,9 @@ private:
 	string m_appCard;// its virtual SD card's folder
 	string m_appNand;// its own saves emuNAND's name
 	string _gameAppCodes(const GameAppEntry *app);
+	string _ctgprConfigFile(const GameAppEntry *app);
+	void _showConfigCtgpr(const string &conf, const GameKeys &keys);
+	void _configCtgpr(const dir_discHdr *hdr);
 	string _savesNandName(void);
 	void _addGameApps(size_t firstGame);
 	const GameAppEntry *_gameApp(const dir_discHdr *hdr);
@@ -1155,6 +1160,7 @@ private:
 	void _Theme_Cleanup();
 	void _stopSounds(void);
 	void TempLoadIOS(int IOS = 0);
+	void _freeForLaunch();
 	void exitHandler(int ExitTo);
 	const char *_domainFromView(void);
 	void _showWaitMessage();

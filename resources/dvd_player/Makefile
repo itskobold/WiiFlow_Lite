@@ -27,7 +27,7 @@ CFLAGS	:= -std=gnu99 -fpermissive -fcommon -w -g $(MACHDEP) $(OPT) -DGEKKO \
 	   -DFF_API_MAX_STREAMS=0 -I. -Iffmpeg -Ilibdvdread4 \
 	   -I$(PORTLIBS)/include -I$(PORTLIBS)/include/freetype2 \
 	   -I$(DEVKITPRO)/libogc/include
-LDFLAGS	:= -mrvl -static -Wl,--gc-sections -Wl,-Map,$(BUILD)/$(TARGET).map \
+LDFLAGS	:= -mrvl -static -Wl,--gc-sections -Wl,--wrap=SYS_RegisterResetFunc -Wl,-Map,$(BUILD)/$(TARGET).map \
 	   -L$(DEVKITPRO)/libogc/lib/wii -L$(PORTLIBS)/lib
 LIBS	:= -lfreetype -lpng -lbrotlidec -lbrotlicommon -lbz2 -lz \
 	   -laesnd -lwiiuse -lbte -lfat -logc -lm

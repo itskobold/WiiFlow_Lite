@@ -2202,6 +2202,8 @@ void CMenu::_gameKeys(const dir_discHdr *hdr, GameKeys &k)
 	{
 		string section, parent;
 		_titleKey(hdr, section, k.favKey, parent);
+		if(hdr->settings[0] == GAME_APP_MAGIC)// its settings, mappings and counts are apart from its game's
+			k.key = k.favKey;
 	}
 }
 

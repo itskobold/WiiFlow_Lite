@@ -18,7 +18,10 @@
      a Classic Controller (L2 + R2 + L3 + R3) shows L2 and R2 as ZL and ZR, so a Classic
      Controller's buttons count on the DS4's pages too, read the same way.
 
-   Greyed out (no schemes): homebrew (and game apps, which start one), GameCube games, the
+   A Wii game's saved pages go to fakemote in its launch hint (_savedWiiMaps), a plugin game's to
+   its emulator (_launchControls). A game app (menu_game_apps.cpp) has mappings of its own.
+
+   Greyed out (no schemes): homebrew, GameCube games, the
    Homebrew Channel, plugins that aren't one of the six emulators, and the Wii games fakemote
    can't stand in for (a guitar or MotionPlus is required). */
 
@@ -60,11 +63,11 @@ static const char *const lockedWiiGames[] = {
 
 int CMenu::_controlSchemes(const dir_discHdr *hdr, const Scheme **out)
 {
-	if(hdr == NULL || _gameApp(hdr) != NULL)// a game app starts a homebrew app
+	if(hdr == NULL)
 		return 0;
 	switch(hdr->type)
 	{
-		case TYPE_WII_GAME:// a Riivolution mod has its game's ID
+		case TYPE_WII_GAME:// a Riivolution mod or game app has its game's ID
 			for(u8 i = 0; i < ARRAY_SIZE(lockedWiiGames); ++i)
 				if(strncmp(hdr->id, lockedWiiGames[i], 3) == 0)
 					return 0;
@@ -579,6 +582,49 @@ bool CMenu::_launchControls(const dir_discHdr *hdr, string &arg, u8 *ds4Map, u8 
 		ds4Count = ds4ClassicMap(ds4, classic, ds4Scheme->count, ds4Map);
 	gprintf("controls for %s: %s, %u DS4 buttons\n", domain.c_str(), saved ? arg.c_str() : "default", ds4Count);
 	return saved;
+}
+
+/* The pages of a Wii game, mod, game app or channel that have been saved, for fakemote's launch
+   hint. The Wii Remote's go together: those not saved are the defaults, fakemote's own. */
+void CMenu::_savedWiiMaps(const dir_discHdr *hdr, FakemoteMaps &maps)
+{
+	memset(&maps, 0, sizeof(maps));
+	const Scheme *schemes[MAX_SCHEMES];
+	int count = _controlSchemes(hdr, schemes);
+	if(count == 0 || hdr->type == TYPE_PLUGIN)
+		return;
+	GameKeys keys;
+	_gameKeys(hdr, keys);
+	string domain = controlsDomain(keys.key);
+	m_ctrlCfg.load(fmt("%s/" CTRL_FILENAME, m_settingsDir.c_str()));
+	if(!m_ctrlCfg.hasDomain(upperCase(domain)))
+		return;
+	Assign vals[MAX_INPUTS];
+	for(int k = 0; k < count; ++k)
+	{
+		const Scheme &s = *schemes[k];
+		if(!m_ctrlCfg.has(domain, sfmt("%s.%s", s.key, s.inputs[0].key)))
+			continue;// a page is saved whole, or not at all
+		bool wii = false;
+		for(int m = 0; m < WII_MAPS; ++m)
+			wii = wii || wiiMapScheme(m) == &s;
+		if(wii)
+		{
+			maps.hasWii = true;
+			continue;
+		}
+		for(int i = 0; i < s.count; ++i)
+			vals[i] = savedAssign(m_ctrlCfg, domain, s, i);
+		maps.classicCount = wiiClassicMap(s, vals, maps.classic);
+	}
+	for(int m = 0; maps.hasWii && m < WII_MAPS; ++m)
+	{
+		const Scheme &s = *wiiMapScheme(m);
+		for(int i = 0; i < s.count; ++i)
+			vals[i] = savedAssign(m_ctrlCfg, domain, s, i);
+		wiiButtonMap(m, vals, maps.wii + m * WII_MAP_BUTTONS);
+	}
+	gprintf("controls for %s: %u DS4 buttons as a Classic Controller, Wii Remote maps %s\n", domain.c_str(), maps.classicCount, maps.hasWii ? "saved" : "default");
 }
 
 void CMenu::_configControls(const dir_discHdr *hdr)

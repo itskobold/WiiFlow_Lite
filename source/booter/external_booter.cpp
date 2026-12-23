@@ -63,7 +63,39 @@ extern u32 *gameconf;
 u8 *booter_ptr = NULL;
 u32 booter_size = 0;
 
+/* their sums as read from the SD card */
+static u32 extldr_crc = 0;
+static u32 booter_crc = 0;
+
 void shutdownTrace(const char *fmt, ...);
+
+/* copies to MEM2 and reads it back from there */
+static bool copyChecked(u8 *dst, const u8 *src, u32 size, u32 crc)
+{
+	for(int i = 0; i < 3; ++i)
+	{
+		memcpy(dst, src, size);
+		DCFlushRange(dst, size);// out of the cache: read back from the memory itself
+		if(crc32buffer(dst, size, 0xFFFFFFFF) == crc)
+			return true;
+	}
+	return false;
+}
+
+/* a file into MEM1, as it is kept while IOS reloads (which sets MEM2 up again) */
+static u8 *readToMem1(const char *path, u32 *size, u32 *crc)
+{
+	u8 *file = fsop_ReadFile(path, size);
+	if(file == NULL || *size == 0)
+		return NULL;
+	*crc = crc32buffer(file, *size, 0xFFFFFFFF);
+	u8 *mem1 = (u8 *)MEM1_memalign(32, *size);
+	if(mem1 == NULL)
+		return file;
+	memcpy(mem1, file, *size);
+	free(file);
+	return mem1;
+}
 
 void WiiFlow_ExternalBooter(u8 vidMode, bool vipatch, bool countryString, u8 patchVidMode, s8 aspectRatio, u8 private_server, const char *server_addr, 
 							u8 videoWidth, bool patchFix480p, u8 deflicker, u32 returnTo, u8 BootType, bool use_led)
@@ -98,18 +130,19 @@ void WiiFlow_ExternalBooter(u8 vidMode, bool vipatch, bool countryString, u8 pat
 	DCFlushRange(&normalCFG, sizeof(the_CFG));
 	the_CFG *lowCFG = (the_CFG*)MEM1_lo_alloc(sizeof(the_CFG));
 	memcpy(lowCFG, &normalCFG, sizeof(the_CFG));
-	DCFlushRange(&lowCFG, sizeof(the_CFG));
+	DCFlushRange(lowCFG, sizeof(the_CFG));
 	*EXT_ADDR_CFG = ((u32)lowCFG);
+	DCFlushRange((void *)EXT_ADDR_CFG, 4);
 	/* Unmount devices etc */
 	ShutdownBeforeExit();// before launching wii game or channel via external booter
 	/* Set proper time */
 	settime(secs_to_ticks(time(NULL) - 946684800));
 	/* Copy in booter */
-	memcpy(EXT_ADDR, booter_ptr, booter_size);
-	DCFlushRange(EXT_ADDR, booter_size);
+	bool copied = copyChecked(EXT_ADDR, booter_ptr, booter_size, booter_crc);
 	/* Loader just for the booter */
-	memcpy(LDR_ADDR, extldr_ptr, extldr_size);
-	DCFlushRange(LDR_ADDR, extldr_size);
+	copied = copyChecked(LDR_ADDR, extldr_ptr, extldr_size, extldr_crc) && copied;
+	if(!copied)// a damaged booter only crashes: back to the loader instead
+		Sys_Exit();
 	if(normalCFG.launchTrace)
 	{
 		ISFS_Initialize();
@@ -123,15 +156,15 @@ void WiiFlow_ExternalBooter(u8 vidMode, bool vipatch, bool countryString, u8 pat
 
 bool ExternalBooter_LoadBins(const char *binDir)
 {
-	extldr_ptr = fsop_ReadFile(fmt("%s/ext_loader.bin", binDir), &extldr_size);
+	extldr_ptr = readToMem1(fmt("%s/ext_loader.bin", binDir), &extldr_size, &extldr_crc);
 	if(extldr_size == 0 || extldr_ptr == NULL)
 		return false;
 
-	booter_ptr = fsop_ReadFile(fmt("%s/ext_booter.bin", binDir), &booter_size);
+	booter_ptr = readToMem1(fmt("%s/ext_booter.bin", binDir), &booter_size, &booter_crc);
 	if(booter_size > 0 && booter_ptr != NULL)
 		return true;
 
-	MEM2_free(extldr_ptr);
+	free(extldr_ptr);
 	extldr_ptr = NULL;
 	extldr_size = 0;
 	return false;

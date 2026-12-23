@@ -158,6 +158,11 @@ void CVideo::init(void)
 
 	m_fifo = MEM1_memalign(32, DEFAULT_FIFO_SIZE);
 	memset(m_fifo, 0, DEFAULT_FIFO_SIZE);
+	/* what the CPU's cache still holds of these must not be written over what the GPU's pipe and the
+	   screen copies put there later */
+	DCFlushRange(m_fifo, DEFAULT_FIFO_SIZE);
+	DCFlushRange(MEM_K1_TO_K0(m_frameBuf[0]), VIDEO_GetFrameBufferSize(m_rmode));
+	DCFlushRange(MEM_K1_TO_K0(m_frameBuf[1]), VIDEO_GetFrameBufferSize(m_rmode));
 	
 	GX_Init(m_fifo, DEFAULT_FIFO_SIZE);
 	GX_SetCopyClear(CColor(0), 0x00FFFFFF);
@@ -543,6 +548,20 @@ void CVideo::waitMessage(float delay)// set wait images from custom or internal
 		}
 		
 	}
+	/* in MEM1: they are shown while IOS reloads, which sets MEM2 up again */
+	for(u32 i = 0; i < m_defaultWaitMessages.size(); ++i)
+	{
+		TexData &t = m_defaultWaitMessages[i];
+		if(t.data == NULL || ((u32)t.data & 0x10000000) == 0)
+			continue;
+		u8 *mem1 = (u8 *)MEM1_memalign(32, t.dataSize);
+		if(mem1 == NULL)
+			break;
+		memcpy(mem1, t.data, t.dataSize);
+		DCFlushRange(mem1, t.dataSize);
+		free(t.data);
+		t.data = mem1;
+	}
 	waitMessage(m_defaultWaitMessages, delay);
 }
 
@@ -652,6 +671,15 @@ void CVideo::waitMessage(const TexData &tex)
 	Mtx modelViewMtx;
 	GXTexObj texObj;
 
+	/* all it needs, whatever was drawn before (banners, covers and streams use more stages) */
+	GX_SetNumTevStages(1);
+	GX_SetNumIndStages(0);
+	GX_SetTevDirect(GX_TEVSTAGE0);
+	GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+	GX_SetTevSwapModeTable(GX_TEV_SWAP0, GX_CH_RED, GX_CH_GREEN, GX_CH_BLUE, GX_CH_ALPHA);
+	GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+	GX_SetColorUpdate(GX_TRUE);
+	GX_SetCurrentMtx(GX_PNMTX0);
 	GX_ClearVtxDesc();
 	GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
 	GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);

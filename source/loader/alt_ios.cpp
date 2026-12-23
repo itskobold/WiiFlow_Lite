@@ -16,6 +16,7 @@
 #include "gecko/gecko.hpp"
 #include "memory/mem2.hpp"
 #include "memory/memory.h"
+#include "music/SoundHandler.hpp"
 #include "types.h"
 
 // mload from uloader by Hermes
@@ -57,6 +58,7 @@ static bool loadIOS_(int ios, bool MountDevices, bool force)
 	if((ios != CurIOS || force) && IOS_GetType(ios) != IOS_TYPE_STUB)
 	{
 		gprintf("Reloading into IOS %i from %i...\n", ios, CurIOS);
+		SoundHandle.StopThread();// it reads from the drives
 		ShutdownBeforeExit();// unmount all, close inputs and dvd drive, deinit ISFS, and close network
 		NandHandle.Patch_AHB(); //apply a patch so the new IOS will also have AHBPROT disabled
 		ret = IOS_ReloadIOS(ios) == 0;// convert ret value to true or false
@@ -73,6 +75,7 @@ static bool loadIOS_(int ios, bool MountDevices, bool force)
 	DeviceHandle.SetModes();
 	if(MountDevices && (ios != CurIOS || force))// remount sd and USB if desired
 		DeviceHandle.MountAll();
+	SoundHandle.StartThread();// after the drives are back
 
 	return ret;
 }

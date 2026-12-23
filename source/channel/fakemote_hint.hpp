@@ -31,9 +31,20 @@ enum {
    title: the full title ID, or only its lower half (the game ID) with the upper half 0, or 0 for any title on that IOS.
    classicMap: the game's own Classic Controller buttons for a controller shown as one (version 2
    of the hint), classicCount entries of 3 bytes (ctl::ds4ClassicMap), at most FMHINT_MAP_MAX.
+   wiiMaps: its own Wii Remote buttons (version 3, which a fakemote before v59 refuses, so only
+   given when the game has any saved), ctl::WII_MAPS maps, or NULL.
    ISFS must be up and NAND emulation off. True if the hint is on the NAND now. */
 enum { FMHINT_MAP_MAX = 32 };
-bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title, const u8 *classicMap = 0, u8 classicCount = 0);
+bool FakemoteHint_Set(u8 start, u8 hold, u8 ios, u64 title, const u8 *classicMap = 0, u8 classicCount = 0, const u8 *wiiMaps = 0);
+
+/* A game's own mappings (its pages of the controller menu that have been saved), for the hint */
+struct FakemoteMaps
+{
+	u8 classic[3 * FMHINT_MAP_MAX];// a Classic Controller's buttons, as FakemoteHint_Set takes them
+	u8 classicCount;// 0: not saved, the title's default
+	bool hasWii;// a Wii Remote page was saved: wii has all of them
+	u8 wii[3 * 21];// ctl::WII_MAPS maps of ctl::WII_MAP_BUTTONS (ctl::wiiButtonMap)
+};
 
 /* Deletes the hint, if there is one */
 void FakemoteHint_Clear(void);
@@ -41,12 +52,13 @@ void FakemoteHint_Clear(void);
 /* The default for a Wii disc game, WiiWare title, VC title or channel, by its game ID
    (first 4 characters; any region), with the DS4's Cross on a Classic Controller's a and Circle
    on b: writes it and returns true, or deletes the hint
-   and returns false for a title that keeps fakemote's own choice */
-bool FakemoteHint_ForGame(const char *id);
+   and returns false for a title that keeps fakemote's own choice. maps: the game's saved
+   mappings, which any title can have */
+bool FakemoteHint_ForGame(const char *id, const FakemoteMaps &maps);
 
 /* The same for any Virtual Console title: a Classic Controller, an N64 title's laid out as an
    N64 pad, the others' by classicMap (ctl::vcClassicMap) */
-bool FakemoteHint_ForVC(const char *id, const u8 *classicMap, u8 classicCount);
+bool FakemoteHint_ForVC(const char *id, const u8 *classicMap, u8 classicCount, const FakemoteMaps &maps);
 
 /* The emulators WiiFlow knows, by their plugin dol */
 enum {
