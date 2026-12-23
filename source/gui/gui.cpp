@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "gui.hpp"
 #include <algorithm>
 
@@ -1055,6 +1056,65 @@ void CButtonsMgr::_drawBtn(CButtonsMgr::SButton &b, bool selected, bool click)
 	b.text.draw();
 }
 
+/* One direction of a frame: where its pieces are and which part of the picture each shows. The caps
+   at both ends keep their size, the middle's part of the picture is repeated between them. */
+struct FramePiece
+{
+	float p0, p1;// on the screen
+	float t0, t1;// in the picture, 0 to 1
+};
+static void framePieces(vector<FramePiece> &out, float size, float tex, float cap, float scale)
+{
+	out.clear();
+	const float c = cap * scale;
+	const float mid = tex - 2.f * cap;
+	const float start = -size / 2.f;
+	const float end = size / 2.f;
+	if(c > 0.f)
+		out.push_back({ start, start + c, 0.f, cap / tex });
+	if(size - 2.f * c > 0.01f)
+	{
+		if(mid < 4.f)// hardly a middle: its centre line, stretched
+			out.push_back({ start + c, end - c, 0.5f, 0.5f });
+		else
+			for(float p = start + c; p < end - c - 0.01f; p += mid * scale)
+			{
+				const float len = std::min(mid * scale, end - c - p);
+				out.push_back({ p, p + len, cap / tex, (cap + len / scale) / tex });
+			}
+	}
+	if(c > 0.f)
+		out.push_back({ end - c, end, 1.f - cap / tex, 1.f });
+}
+
+/* A frame of w x h: the corners as they are, the border and the inside repeated, nothing stretched.
+   All of it is smaller only when the corners wouldn't fit. */
+static void drawFrame(const TexData &tex, float w, float h, float scaleX, float scaleY, u8 alpha)
+{
+	static vector<FramePiece> cols, rows;// kept: no memory asked for in every frame
+	const float scale = std::min(1.f, std::min(w / (2.f * std::max((int)tex.capX, 1)), h / (2.f * std::max((int)tex.capY, 1))));
+	framePieces(cols, w, tex.width, tex.capX, scale);
+	framePieces(rows, h, tex.height, tex.capY, scale);
+	GX_Begin(GX_QUADS, GX_VTXFMT0, cols.size() * rows.size() * 4);
+	for(const FramePiece &r : rows)
+		for(const FramePiece &c : cols)
+		{
+			GX_Position3f32(c.p0 * scaleX, r.p0 * scaleY, 0.f);
+			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+			GX_TexCoord2f32(c.t0, r.t0);
+			GX_Position3f32(c.p1 * scaleX, r.p0 * scaleY, 0.f);
+			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+			GX_TexCoord2f32(c.t1, r.t0);
+			GX_Position3f32(c.p1 * scaleX, r.p1 * scaleY, 0.f);
+			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+			GX_TexCoord2f32(c.t1, r.t1);
+			GX_Position3f32(c.p0 * scaleX, r.p1 * scaleY, 0.f);
+			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+			GX_TexCoord2f32(c.t0, r.t1);
+		}
+	GX_End();
+}
+
 void CButtonsMgr::_drawLbl(CButtonsMgr::SLabel &b)
 {
 	GXTexObj texObj;
@@ -1074,20 +1134,25 @@ void CButtonsMgr::_drawLbl(CButtonsMgr::SLabel &b)
 	{
 		GX_InitTexObj(&texObj, b.texBg.data, b.texBg.width, b.texBg.height, b.texBg.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
 		GX_LoadTexObj(&texObj, GX_TEXMAP0);
-		GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-		GX_Position3f32(-w, -h, 0.f);
-		GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
-		GX_TexCoord2f32(0.f, 0.f);
-		GX_Position3f32(w, -h, 0.f);
-		GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
-		GX_TexCoord2f32(1.f, 0.f);
-		GX_Position3f32(w, h, 0.f);
-		GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
-		GX_TexCoord2f32(1.f, 1.f);
-		GX_Position3f32(-w, h, 0.f);
-		GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
-		GX_TexCoord2f32(0.f, 1.f);
-		GX_End();
+		if(b.texBg.capX > 0 || b.texBg.capY > 0)
+			drawFrame(b.texBg, (float)(b.w / 2 * 2), (float)(b.h / 2 * 2), scaleX, scaleY, alpha);
+		else
+		{
+			GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+			GX_Position3f32(-w, -h, 0.f);
+			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+			GX_TexCoord2f32(0.f, 0.f);
+			GX_Position3f32(w, -h, 0.f);
+			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+			GX_TexCoord2f32(1.f, 0.f);
+			GX_Position3f32(w, h, 0.f);
+			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+			GX_TexCoord2f32(1.f, 1.f);
+			GX_Position3f32(-w, h, 0.f);
+			GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
+			GX_TexCoord2f32(0.f, 1.f);
+			GX_End();
+		}
 	}
 
 	if (!b.font.font) return;
