@@ -307,6 +307,7 @@ int CMenu::_NandEmuCfg(void)
 					}
 					else
 					{
+						_setBg("NANDEMU/PROGRESS_BG", "NANDEMU/BG");
 						m_btnMgr.show(m_nandemuLblTitle);
 						m_btnMgr.show(m_nandfilePBar);
 						m_btnMgr.show(m_nandemuPBar);
@@ -729,6 +730,7 @@ int CMenu::_FlashGameSave(string gameId)
 	m_nandext = false;
 	m_saveExtGameId = gameId;
 	
+	_setBg("NANDEMU/PROGRESS_BG", "NANDEMU/BG");
 	m_btnMgr.show(m_nandemuLblTitle);
 	m_btnMgr.show(m_nandfilePBar);
 	m_btnMgr.show(m_nandemuPBar);
@@ -859,6 +861,7 @@ int CMenu::_ExtractGameSave(string gameId)// called from game settings menu to e
 	bool finished = false;
 	m_nanddump = false;
 	
+	_setBg("NANDEMU/PROGRESS_BG", "NANDEMU/BG");
 	m_btnMgr.show(m_nandemuLblTitle);
 	m_btnMgr.show(m_nandfilePBar);
 	m_btnMgr.show(m_nandemuPBar);
