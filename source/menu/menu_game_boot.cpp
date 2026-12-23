@@ -1522,14 +1522,16 @@ void CMenu::_launchChannel(dir_discHdr *hdr)
 	   isn't on yet); the IOS it runs on reads it as it starts */
 	NandHandle.Init_ISFS();
 	bool fakemoteHint;
+	FakemoteMaps savedMaps;
+	_savedWiiMaps(hdr, savedMaps);
 	if(vcTitle)
 	{
 		u8 vcMap[3 * ctl::DS4_MAP_MAX];
 		int vcCount = ctl::vcClassicMap(id[0], vcMap);
-		fakemoteHint = FakemoteHint_ForVC(id.c_str(), vcMap, vcCount);
+		fakemoteHint = FakemoteHint_ForVC(id.c_str(), vcMap, vcCount, savedMaps);
 	}
 	else
-		fakemoteHint = FakemoteHint_ForGame(id.c_str());
+		fakemoteHint = FakemoteHint_ForGame(id.c_str(), savedMaps);
 
 	/* load selected cIOS if necessary */
 	if(_loadGameIOS(gameIOS, userIOS, id.c_str(), !NANDemuView, fakemoteHint) == LOAD_IOS_FAILED)
@@ -1701,40 +1703,43 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	/* clear coverflow, start wiiflow wait animation, set exit handler */	
 	_launchShutdown();
 	string id(hdr->id);
+	GameKeys keys;
+	_gameKeys(hdr, keys);
+	const string &cfg = keys.key;// its settings: its ID, or a game app's own key
 	string path(hdr->path);// empty if a dvd
-	m_gcfg1.setInt("PLAYCOUNT", id, m_gcfg1.getInt("PLAYCOUNT", id, 0) + 1);
-	m_gcfg1.setUInt("LASTPLAYED", id, time(NULL));
+	m_gcfg1.setInt("PLAYCOUNT", cfg, m_gcfg1.getInt("PLAYCOUNT", cfg, 0) + 1);
+	m_gcfg1.setUInt("LASTPLAYED", cfg, time(NULL));
 	
-	bool use_led = m_gcfg2.getBool(id, "led", false);
+	bool use_led = m_gcfg2.getBool(cfg, "led", false);
 	bool JustDanceGame = true;
 	if(!wcsstr(hdr->title, L"Just Dance"))
 		JustDanceGame = false;
 	
-	int language = min(m_gcfg2.getUInt(id, "language", 0), ARRAY_SIZE(CMenu::_languages) - 1u);
+	int language = min(m_gcfg2.getUInt(cfg, "language", 0), ARRAY_SIZE(CMenu::_languages) - 1u);
 	language = (language == 0) ? min(m_cfg.getUInt("GENERAL", "game_language", 0), ARRAY_SIZE(CMenu::_languages) - 1u) : language;
 
-	bool vipatch = m_gcfg2.getBool(id, "vipatch", false);
-	bool countryPatch = m_gcfg2.getBool(id, "country_patch", false);
+	bool vipatch = m_gcfg2.getBool(cfg, "vipatch", false);
+	bool countryPatch = m_gcfg2.getBool(cfg, "country_patch", false);
 
-	u8 videoMode = min(m_gcfg2.getUInt(id, "video_mode", 0), ARRAY_SIZE(CMenu::_VideoModes) - 1u);
+	u8 videoMode = min(m_gcfg2.getUInt(cfg, "video_mode", 0), ARRAY_SIZE(CMenu::_VideoModes) - 1u);
 	videoMode = (videoMode == 0) ? min(m_cfg.getUInt("GENERAL", "video_mode", 0), ARRAY_SIZE(CMenu::_GlobalVideoModes) - 1u) : videoMode-1;
 
-	u8 patchVidMode = min(m_gcfg2.getUInt(id, "patch_video_modes", 0), ARRAY_SIZE(CMenu::_vidModePatch) - 1u);
+	u8 patchVidMode = min(m_gcfg2.getUInt(cfg, "patch_video_modes", 0), ARRAY_SIZE(CMenu::_vidModePatch) - 1u);
 
-	s8 aspectRatio = min(m_gcfg2.getUInt(id, "aspect_ratio", 0), ARRAY_SIZE(CMenu::_AspectRatio) - 1u) - 1;
+	s8 aspectRatio = min(m_gcfg2.getUInt(cfg, "aspect_ratio", 0), ARRAY_SIZE(CMenu::_AspectRatio) - 1u) - 1;
 
-	int fix480pVal = m_gcfg2.getOptBool(id, "fix480p", 2);
+	int fix480pVal = m_gcfg2.getOptBool(cfg, "fix480p", 2);
 	bool fix480p = fix480pVal == 0 ? false : (fix480pVal == 1 ? true : m_cfg.getBool(WII_DOMAIN, "fix480p", false));
 
-	u8 wiiuWidescreen = min(m_gcfg2.getUInt(id, "widescreen_wiiu", 0), ARRAY_SIZE(CMenu::_WidescreenWiiu) - 1u);
+	u8 wiiuWidescreen = min(m_gcfg2.getUInt(cfg, "widescreen_wiiu", 0), ARRAY_SIZE(CMenu::_WidescreenWiiu) - 1u);
 
-	u8 deflicker = min(m_gcfg2.getUInt(id, "deflicker_wii", 0), ARRAY_SIZE(CMenu::_DeflickerOptions) - 1u);
+	u8 deflicker = min(m_gcfg2.getUInt(cfg, "deflicker_wii", 0), ARRAY_SIZE(CMenu::_DeflickerOptions) - 1u);
 	deflicker = (deflicker == 0) ? min(m_cfg.getUInt("GENERAL", "deflicker_wii", 0), ARRAY_SIZE(CMenu::_GlobalDeflickerOptions) - 1u) : deflicker-1;
 
-	u8 videoWidth = min(m_gcfg2.getUInt(id, "video_width", 0), ARRAY_SIZE(CMenu::_VideoWidths) - 1u);
+	u8 videoWidth = min(m_gcfg2.getUInt(cfg, "video_width", 0), ARRAY_SIZE(CMenu::_VideoWidths) - 1u);
 	videoWidth = (videoWidth == 0) ? min(m_cfg.getUInt("GENERAL", "video_width", 0), ARRAY_SIZE(CMenu::_GlobalVideoWidths) - 1u) : videoWidth-1;
 	
-	u8 private_server = m_gcfg2.getUInt(id, "private_server", 0);
+	u8 private_server = m_gcfg2.getUInt(cfg, "private_server", 0);
 	string server_addr = "";
 	if(private_server > 2)
 	{
@@ -1750,15 +1755,15 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	/* get debugger selected - 0(off), 1(gecko), 2(OSReport) */
 	/* gecko requires a hooktype */
 	/* Operating System (OS) Report patches every fwrite() in main dol to send debug info. no hooktype is needed. */
-	debuggerselect = m_gcfg2.getInt(id, "debugger", 0); // debuggerselect is defined in fst.h
+	debuggerselect = m_gcfg2.getInt(cfg, "debugger", 0); // debuggerselect is defined in fst.h
 	
 	/* not sure why we disable debugger if it's Prince of Persia: The Forgotten Sands */
 	/* there's wip patches for this game in apploader.c */
 	if((id == "RPWE41" || id == "RPWZ41" || id == "SPXP41") && debuggerselect == 1) // Prince of Persia: The Forgotten Sands
 		debuggerselect = 0;
 		
-	bool cheat = m_gcfg2.getBool(id, "cheat", false);	
-	hooktype = (u32)m_gcfg2.getInt(id, "hooktype", 0); // hooktype is defined in patchcode.h
+	bool cheat = m_gcfg2.getBool(cfg, "cheat", false);	
+	hooktype = (u32)m_gcfg2.getInt(cfg, "hooktype", 0); // hooktype is defined in patchcode.h
 	if((cheat || debuggerselect == 1) && hooktype == 0)// cheats or gecko debugger enabled, set hooktype (0)auto to (1)vbi
 		hooktype = 1;
 	else if(!cheat && debuggerselect != 1)
@@ -1790,18 +1795,18 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	if(has_enabled_providers() && _initNetwork() == 0)
 		add_game_to_card(id.c_str());
 
-	int userIOS = m_gcfg2.getInt(id, "ios", 0);
+	int userIOS = m_gcfg2.getInt(cfg, "ios", 0);
 	int gameIOS = dvd ? userIOS : GetRequestedGameIOS(hdr);
 	
 	setLanguage(language);
 
-	string gameVsdDir = appBoot ? m_appCard : !dvd ? m_gcfg2.getString(id, "virtual_sd_dir", "") : "";
-	bool vsdWanted = !dvd && (m_gcfg2.getBool(id, "virtual_sd", false) || !gameVsdDir.empty());
+	string gameVsdDir = appBoot ? m_appCard : !dvd ? m_gcfg2.getString(cfg, "virtual_sd_dir", "") : "";
+	bool vsdWanted = !dvd && (m_gcfg2.getBool(cfg, "virtual_sd", false) || !gameVsdDir.empty());
 	string vsdDir = vsdWanted ? (!gameVsdDir.empty() ? gameVsdDir : m_cfg.getString(WII_DOMAIN, "virtual_sd_dir", "")) : "";
 	bool vsdWrites = vsdWanted && m_cfg.getBool(WII_DOMAIN, "virtual_sd_writes", true);
 
 	/* emunand gamesave setup if necessary */
-	u8 emulate_mode = min(m_gcfg2.getUInt(id, "emulate_save", 0), ARRAY_SIZE(CMenu::_SaveEmu) - 1u);
+	u8 emulate_mode = min(m_gcfg2.getUInt(cfg, "emulate_save", 0), ARRAY_SIZE(CMenu::_SaveEmu) - 1u);
 	u8 gameEmuMode = emulate_mode;
 	if(emulate_mode == 0)// default then use global
 		emulate_mode = min(max(0, m_cfg.getInt(WII_DOMAIN, "save_emulation", 0)), (int)ARRAY_SIZE(CMenu::_GlobalSaveEmu) - 1);
@@ -1916,7 +1921,9 @@ void CMenu::_launchWii(dir_discHdr *hdr, bool dvd, bool disc_cfg)
 	/* how a DS4 starts this game (fakemote's launch hint, on the real NAND: NAND emulation isn't
 	   on yet); the cIOS reads it as it starts, so it is reloaded for a hint */
 	NandHandle.Init_ISFS();
-	bool fakemoteHint = FakemoteHint_ForGame(id.c_str());
+	FakemoteMaps savedMaps;
+	_savedWiiMaps(hdr, savedMaps);
+	bool fakemoteHint = FakemoteHint_ForGame(id.c_str(), savedMaps);
 
 	/* load selected cIOS if necessary */
 	if(!dvd)

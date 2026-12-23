@@ -285,8 +285,11 @@ void CMenu::_showConfigGame()
 	
 	_hideConfigButtons();
 	m_configGameMaxPgs = 6;
+	/* a game app WiiFlow starts itself (Project+) has its own cheats, virtual SD card, emuNAND and
+	   cover, so the pages and options for those are left out: 1, 3, 5 and 6 are 1 to 4 */
+	const bool app = _gameApp(GameHdr) != NULL;
 	
-	m_btnMgr.setText(m_gameSettingsLblPage, wfmt(L"%i / %i", m_configGamePage, m_configGameMaxPgs));
+	m_btnMgr.setText(m_gameSettingsLblPage, wfmt(L"%i / %i", app ? (m_configGamePage + 2) / 2 : m_configGamePage, app ? 4 : m_configGameMaxPgs));
 	m_btnMgr.show(m_gameSettingsLblPage);
 	m_btnMgr.show(m_gameSettingsBtnPageM);
 	m_btnMgr.show(m_gameSettingsBtnPageP);
@@ -324,10 +327,13 @@ void CMenu::_showConfigGame()
 		m_btnMgr.setText(m_configLbl4Val, _t(CMenu::_VideoModes[i].id, CMenu::_VideoModes[i].text));
 		m_btnMgr.setText(m_configLbl4, _t("cfgg2", L"Video mode"));
 
-		m_btnMgr.show(m_configLbl1);
-		m_btnMgr.show(m_configLbl1Val);
-		m_btnMgr.show(m_configBtn1P);
-		m_btnMgr.show(m_configBtn1M);
+		if(!app)
+		{
+			m_btnMgr.show(m_configLbl1);
+			m_btnMgr.show(m_configLbl1Val);
+			m_btnMgr.show(m_configBtn1P);
+			m_btnMgr.show(m_configBtn1M);
+		}
 		
 		m_btnMgr.show(m_configLbl2);
 		m_btnMgr.show(m_configLbl2Val);
@@ -526,11 +532,15 @@ void CMenu::_showConfigGame()
 }
 
 /* Does this title have settings of its own? Homebrew and plugin games don't (their menu only had
-   the adult only flag and the cover reload), nor does a game app, nor a mod with one option. */
+   the adult only flag and the cover reload), nor does a mod with one option, nor a game app
+   unless WiiFlow starts its game itself (Project+) or knows its settings file (CTGP-R). */
 bool CMenu::_hasGameSettings(const dir_discHdr *hdr)
 {
-	if(hdr == NULL || hdr->type == TYPE_HOMEBREW || hdr->type == TYPE_PLUGIN || _gameApp(hdr) != NULL)
+	if(hdr == NULL || hdr->type == TYPE_HOMEBREW || hdr->type == TYPE_PLUGIN)
 		return false;
+	const GameAppEntry *app = _gameApp(hdr);
+	if(app != NULL)
+		return !_gameAppCodes(app).empty() || strcasecmp(app->folder.c_str(), "ctgpr") == 0;
 	const RiivModEntry *mod = _riivMod(hdr);
 	return mod == NULL || mod->mod.options.size() > 1;
 }
@@ -546,9 +556,10 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 		m_gcfg2.save(true);
 		return;
 	}
-	if(_gameApp(hdr) != NULL)// starts a homebrew app: the game's loader settings don't apply
+	const bool app = _gameApp(hdr) != NULL;
+	if(app && _gameAppCodes(_gameApp(hdr)).empty())// starts a homebrew app: the game's loader settings don't apply
 	{
-		_error(_t("errgapp2", L"This starts a homebrew app, which has no settings here."));
+		_configCtgpr(hdr);
 		return;
 	}
 	GameKeys keys;
@@ -590,6 +601,8 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 				m_configGamePage = m_configGameMaxPgs;
 			else
 				--m_configGamePage;
+			if(app && (m_configGamePage == 2 || m_configGamePage == 4))// see _showConfigGame
+				--m_configGamePage;
 			if(BTN_LEFT_PRESSED || BTN_MINUS_PRESSED)
 				m_btnMgr.click(m_gameSettingsBtnPageM);
 			_showConfigGame();
@@ -599,6 +612,8 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 			if(m_configGamePage == m_configGameMaxPgs)
 				m_configGamePage = 1;
 			else
+				++m_configGamePage;
+			if(app && (m_configGamePage == 2 || m_configGamePage == 4))
 				++m_configGamePage;
 			if(BTN_RIGHT_PRESSED || BTN_PLUS_PRESSED)
 				m_btnMgr.click(m_gameSettingsBtnPageP);
