@@ -64,6 +64,8 @@ CCoverFlow::CCover::CCover(void)
 	targetColor = 0xFFFFFFFF;
 	shadowColor = 0x00000000;
 	targetShadowColor = 0x00000000;
+	focus = 0.f;
+	targetFocus = 0.f;
 	scale = Vector3D(1.f, 1.f, 1.f);
 	targetScale = Vector3D(1.f, 1.f, 1.f);
 }
@@ -177,6 +179,12 @@ CCoverFlow::CCoverFlow(void)
 	// 
 	m_mirrorAlpha = 0.2f;
 	m_txtMirrorAlpha = 0.2f;
+	m_tintOn = false;
+	m_tintChanged = false;
+	m_tintSharedOld = false;
+	m_tintCount = 0;
+	m_tintMap = NULL;
+	m_tevMix = false;
 	m_delay = 0;
 	/* frames per cover while scrolling: half the speed it was (5), so the covers' textures can
 	   come off the SD card in time */
@@ -536,6 +544,164 @@ void CCoverFlow::setMirrorBlur(bool blur)
 	m_mirrorBlur = blur;
 }
 
+void CCoverFlow::setTint(const CColor &dark, const CColor &mid, const CColor &light, const CColor &complement, const CColor &pop)
+{
+	const CColor c[5] = { dark, mid, light, complement, pop };
+	LockMutex lock(m_mutex);
+	for (u8 k = 0; k < 5; ++k)
+	{
+		if (c[k].r != m_tintColor[k].r || c[k].g != m_tintColor[k].g || c[k].b != m_tintColor[k].b)
+			m_tintChanged = true;
+		m_tintColor[k] = c[k];
+	}
+}
+
+/* The covers are recoloured once, when they load (_tintedCopy), and not while they're drawn: the
+   graphics chip would need eight passes over every pixel for it. */
+void CCoverFlow::setTint(bool enable)
+{
+	LockMutex lock(m_mutex);
+	if (enable == m_tintOn && !(enable && m_tintChanged))
+		return;
+	if (enable && m_tintMap == NULL)
+	{
+		m_tintMap = (u16*)MEM2_alloc(0x10000 * sizeof(u16));
+		if (m_tintMap == NULL)
+			return;
+		m_tintChanged = true;
+	}
+	m_tintOn = enable;
+	m_tintCount = m_tintCount + 1;
+	if (enable && m_tintChanged)
+	{
+		for (u32 v = 0; v < 0x10000; ++v)
+		{
+			u8 c[3] = { (u8)((v >> 11) * 255 / 31), (u8)((v >> 5 & 0x3F) * 255 / 63), (u8)((v & 0x1F) * 255 / 31) };
+			_tintRGB(c);
+			m_tintMap[v] = (c[0] >> 3) << 11 | (c[1] >> 2) << 5 | c[2] >> 3;
+		}
+		m_tintChanged = false;
+	}
+	for (u32 i = 0; i < m_items.size(); ++i)
+	{
+		TexHandle.Cleanup(m_items[i].tint);
+		m_items[i].tint = _tintedCopy(m_items[i].texture);
+	}
+	_tintSharedTextures();
+}
+
+static inline u8 mixByte(u32 a, u32 b, u32 t)
+{
+	return (a * (255 - t) + b * t) / 255;
+}
+
+/* a colour in the theme's: its brightness picks one between dark, mid and light; the greener than
+   blue it is the more it becomes complement, the redder than green the more pop */
+void CCoverFlow::_tintRGB(u8 *rgb) const
+{
+	const int r = rgb[0], g = rgb[1], b = rgb[2];
+	const int y = (r * 84 + g * 140 + b * 32) >> 8;
+	const CColor *c = m_tintColor;
+	const u32 light = max(2 * y - 255, 0);
+	const u32 mid = min(2 * y, 255);
+	const u32 complement = min(max(2 * (g - b), 0), 255);
+	const u32 pop = min(max(2 * (r - g), 0), 255);
+	rgb[0] = mixByte(mixByte(mixByte(mixByte(c[0].r, c[1].r, mid), c[2].r, light), c[3].r, complement), c[4].r, pop);
+	rgb[1] = mixByte(mixByte(mixByte(mixByte(c[0].g, c[1].g, mid), c[2].g, light), c[3].g, complement), c[4].g, pop);
+	rgb[2] = mixByte(mixByte(mixByte(mixByte(c[0].b, c[1].b, mid), c[2].b, light), c[3].b, complement), c[4].b, pop);
+}
+
+/* A copy of a cover's texture in the theme's colours, at the size the covers around the one in
+   focus are kept in. No data when the colours are off, or there's no memory: it's then drawn in its
+   own. The cover loader's thread uses this too. */
+TexData CCoverFlow::_tintedCopy(const TexData &src)
+{
+	TexData tex;
+	if (!m_tintOn || src.data == NULL || (src.format != GX_TF_CMPR && src.format != GX_TF_RGB565 && src.format != GX_TF_RGBA8))
+		return tex;
+	tex.format = src.format;
+	tex.width = src.width;
+	tex.height = src.height;
+	tex.maxLOD = src.maxLOD;
+	_calcTexLQLOD(tex);
+	const u32 srcLen = fixGX_GetTexBufferSize(src.width, src.height, src.format, src.maxLOD > 0 ? GX_TRUE : GX_FALSE, src.maxLOD);
+	const u32 len = fixGX_GetTexBufferSize(tex.width, tex.height, tex.format, tex.maxLOD > 0 ? GX_TRUE : GX_FALSE, tex.maxLOD);
+	tex.data = (u8*)MEM2_alloc(len);
+	if (tex.data == NULL)
+		return tex;
+	tex.dataSize = len;
+	const u8 *s = src.data + (srcLen - len);
+	if (tex.format == GX_TF_CMPR)
+	{
+		/* blocks of 4x4 pixels: two colours, and for each pixel which one of them, or of the
+		   colours between. The order of the two says if there are two between (first above
+		   second), or one and transparent, so it has to stay what it was. */
+		const u16 *in = (const u16*)s;
+		u16 *out = (u16*)tex.data;
+		for (u32 n = len / 8; n > 0; --n, in += 4, out += 4)
+		{
+			u16 a = m_tintMap[in[0]], b = m_tintMap[in[1]];
+			u32 pixels = *(const u32*)(in + 2);
+			if (in[0] > in[1])
+			{
+				if (a == b)
+					pixels = 0;
+				else if (a < b)
+				{
+					std::swap(a, b);
+					pixels ^= 0x55555555;
+				}
+			}
+			else if (a > b)
+			{
+				std::swap(a, b);
+				pixels ^= ~(pixels >> 1) & 0x55555555;// the one between and transparent stay
+			}
+			out[0] = a;
+			out[1] = b;
+			*(u32*)(out + 2) = pixels;
+		}
+	}
+	else if (tex.format == GX_TF_RGB565)
+	{
+		for (u32 k = 0; k < len / 2; ++k)
+			((u16*)tex.data)[k] = m_tintMap[((const u16*)s)[k]];
+	}
+	else
+	{
+		/* 4x4 pixel tiles of 64 bytes: 16 alpha-red pairs, then 16 green-blue pairs */
+		for (u32 t = 0; t + 64 <= len; t += 64)
+			for (u32 k = t; k < t + 32; k += 2)
+			{
+				u8 rgb[3] = { s[k + 1], s[k + 32], s[k + 33] };
+				_tintRGB(rgb);
+				tex.data[k] = s[k];
+				tex.data[k + 1] = rgb[0];
+				tex.data[k + 32] = rgb[1];
+				tex.data[k + 33] = rgb[2];
+			}
+	}
+	DCFlushRange(tex.data, len);
+	return tex;
+}
+
+const TexData *CCoverFlow::_sharedTexture(int k) const
+{
+	const TexData *t[TINT_SHARED] = { &m_dvdSkin, &m_dvdSkin_Red, &m_dvdSkin_Black, &m_dvdSkin_Yellow, &m_dvdSkin_GreenOne, &m_dvdSkin_GreenTwo,
+		&m_dvdSkin_Clear, &m_boxLoadingTexture, &m_boxNoCoverTexture, &m_flatLoadingTexture, &m_flatNoCoverTexture };
+	return t[k];
+}
+
+void CCoverFlow::_tintSharedTextures(void)
+{
+	m_tintSharedOld = false;
+	for (int k = 0; k < TINT_SHARED; ++k)
+	{
+		TexHandle.Cleanup(m_tintShared[k]);
+		m_tintShared[k] = _tintedCopy(*_sharedTexture(k));
+	}
+}
+
 void CCoverFlow::setShadowColors(bool selected, const CColor &centerColor, const CColor &begColor, const CColor &endColor, const CColor &offColor)
 {
 	SLayout &lo = selected ? m_loSelected : m_loNormal;
@@ -678,6 +844,7 @@ void CCoverFlow::stopCoverLoader(bool empty)
 			for(u32 i = 0; i < m_items.size(); ++i)
 			{
 				TexHandle.Cleanup(m_items[i].texture);
+				TexHandle.Cleanup(m_items[i].tint);
 				m_items[i].state = STATE_Loading;
 			}
 		}
@@ -718,7 +885,13 @@ void CCoverFlow::shutdown(void)
 	TexHandle.Cleanup(m_dvdSkin_GreenOne);
 	TexHandle.Cleanup(m_dvdSkin_GreenTwo);
 	TexHandle.Cleanup(m_dvdSkin_Clear);
+	for(int k = 0; k < TINT_SHARED; ++k)
+		TexHandle.Cleanup(m_tintShared[k]);
 	clear();
+	if(m_tintMap != NULL)
+		MEM2_free(m_tintMap);
+	m_tintMap = NULL;
+	m_tintOn = false;
 
 	/* the sounds belong to the menu's sound set */
 	m_flipSound = NULL;
@@ -1172,12 +1345,8 @@ void CCoverFlow::_draw(DrawMode dm, bool mirror, bool blend)
 		GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
 		GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
 		GX_SetNumTexGens(1);
-		GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_KONST, GX_CC_TEXC, GX_CC_ZERO);
-		GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_KONST, GX_CA_TEXA, GX_CA_ZERO);
-		GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-		GX_SetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
 		GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
-		GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+		_coverTev(false);
 	}
 	else
 	{
@@ -1192,8 +1361,11 @@ void CCoverFlow::_draw(DrawMode dm, bool mirror, bool blend)
 		GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
 	}
 	GX_SetTevKColor(GX_KCOLOR0, CColor(0xFF, 0xFF, 0xFF, 0xFF));
-	GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
-	GX_SetTevKAlphaSel(GX_TEVSTAGE0, GX_TEV_KASEL_K0_A);
+	if (dm != CCoverFlow::CFDR_NORMAL)
+	{
+		GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+		GX_SetTevKAlphaSel(GX_TEVSTAGE0, GX_TEV_KASEL_K0_A);
+	}
 	if (blend)
 		GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
 	else
@@ -1244,6 +1416,7 @@ void CCoverFlow::_draw(DrawMode dm, bool mirror, bool blend)
 				_drawCover(x * m_rows, mirror, dm);
 				_drawCover(x * m_rows + m_rows - 1, mirror, dm);
 			}
+		_coverTev(false);// one stage, nothing swapped: what the rest expects
 	}
 }
 
@@ -1461,11 +1634,86 @@ const TexData *CCoverFlow::_coverTexture(int i)
 	return &m_items[i].texture;
 }
 
+/* The covers' TEV set-up: the texture times the cover's colour, or, for a cover between the
+   theme's colours and its own, the sum of the two textures, each times its share of that colour. */
+void CCoverFlow::_coverTev(bool mix)
+{
+	m_tevMix = mix;
+	GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+	GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+	GX_SetTevKAlphaSel(GX_TEVSTAGE0, GX_TEV_KASEL_K0_A);
+	GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_KONST, GX_CC_TEXC, GX_CC_ZERO);
+	GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_KONST, GX_CA_TEXA, GX_CA_ZERO);
+	GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+	GX_SetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+	if (mix)
+	{
+		GX_SetTevDirect(GX_TEVSTAGE1);
+		GX_SetTevSwapMode(GX_TEVSTAGE1, GX_TEV_SWAP0, GX_TEV_SWAP0);
+		GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD0, GX_TEXMAP1, GX_COLORNULL);
+		GX_SetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K1);
+		GX_SetTevColorIn(GX_TEVSTAGE1, GX_CC_ZERO, GX_CC_KONST, GX_CC_TEXC, GX_CC_CPREV);
+		GX_SetTevAlphaIn(GX_TEVSTAGE1, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
+		GX_SetTevColorOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+		GX_SetTevAlphaOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+	}
+	GX_SetNumTevStages(mix ? 2 : 1);
+}
+
+/* sets the TEV up for cover slot i in that colour; returns which textures it's drawn with */
+CCoverFlow::CoverTint CCoverFlow::_setCoverColor(int i, const CColor &color)
+{
+	const u32 focus = m_tintOn ? (u32)(m_covers[i].focus * 255.f + 0.5f) : 0xFF;
+	const CoverTint tint = focus == 0xFF ? TINT_NONE : (focus == 0 ? TINT_FULL : TINT_MIX);
+
+	if ((tint == TINT_MIX) != m_tevMix)
+		_coverTev(tint == TINT_MIX);
+	if (tint == TINT_MIX)
+	{
+		const CColor own(color.r * focus / 0xFF, color.g * focus / 0xFF, color.b * focus / 0xFF, color.a);
+		GX_SetTevKColor(GX_KCOLOR0, own);
+		GX_SetTevKColor(GX_KCOLOR1, CColor(color.r - own.r, color.g - own.g, color.b - own.b, 0xFF));
+	}
+	else
+		GX_SetTevKColor(GX_KCOLOR0, color);
+	return tint;
+}
+
+/* loads what an item is drawn with next: the texture, its copy in the theme's colours, or both */
+void CCoverFlow::_setCoverTexture(const TexData *tex, int item, CoverTint tint, bool mirror)
+{
+	const TexData *copy = tex;
+	if (tint != TINT_NONE)
+	{
+		if (tex == &m_items[item].texture)
+			copy = &m_items[item].tint;
+		else
+			for (int k = 0; k < TINT_SHARED; ++k)
+				if (tex == _sharedTexture(k))
+					copy = &m_tintShared[k];
+		if (copy->data == NULL)
+			copy = tex;
+	}
+	for (int k = 0; k < (tint == TINT_MIX ? 2 : 1); ++k)
+	{
+		const TexData *t = k == 1 || tint == TINT_FULL ? copy : tex;
+		GXTexObj texObj;
+		GX_InitTexObj(&texObj, t->data, t->width, t->height, t->format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+		if (t->maxLOD > 0)
+		{
+			/* the copy that's fading in or out gets a plain, quick look */
+			GX_InitTexObjLOD(&texObj, k == 1 ? GX_LIN_MIP_NEAR : GX_LIN_MIP_LIN, GX_LINEAR, 0.f, (float)t->maxLOD, mirror ? 1.f : m_lodBias, GX_FALSE,
+				m_edgeLOD ? GX_TRUE : GX_FALSE, k == 1 ? GX_ANISO_1 : m_aniso);
+		}
+		GX_LoadTexObj(&texObj, k == 1 ? GX_TEXMAP1 : GX_TEXMAP0);
+	}
+}
+
 void CCoverFlow::_drawCoverFlat(int i, bool mirror, CCoverFlow::DrawMode dm)
 {
-	GXTexObj texObj;
 	const TexData *tex = _coverTexture(m_covers[i].index);
 	bool boxTex = m_items[m_covers[i].index].boxTexture && !!m_items[m_covers[i].index].texture.data;
+	CoverTint tint = TINT_NONE;
 
 	switch (dm)
 	{
@@ -1475,7 +1723,7 @@ void CCoverFlow::_drawCoverFlat(int i, bool mirror, CCoverFlow::DrawMode dm)
 			if (mirror)
 				color.a = (u8)((float)color.a * m_mirrorAlpha);
 			color.a = _fadeAlpha(color.a, i);
-			GX_SetTevKColor(GX_KCOLOR0, color);
+			tint = _setCoverColor(i, color);
 			break;
 		}
 		case CCoverFlow::CFDR_STENCIL:
@@ -1493,10 +1741,7 @@ void CCoverFlow::_drawCoverFlat(int i, bool mirror, CCoverFlow::DrawMode dm)
 	}
 	if(dm == CCoverFlow::CFDR_NORMAL)
 	{
-		GX_InitTexObj(&texObj, tex->data, tex->width, tex->height, tex->format, GX_CLAMP, GX_CLAMP, GX_FALSE);
-		if(tex->maxLOD > 0)
-			GX_InitTexObjLOD(&texObj, GX_LIN_MIP_LIN, GX_LINEAR, 0.f, (float)tex->maxLOD, mirror ? 1.f : m_lodBias, GX_FALSE, m_edgeLOD ? GX_TRUE : GX_FALSE, m_aniso);
-		GX_LoadTexObj(&texObj, GX_TEXMAP0);
+		_setCoverTexture(tex, m_covers[i].index, tint, mirror);
 	}
 	GX_Begin(GX_QUADS, GX_VTXFMT0, g_flatCoverMeshSize);
 	for (u32 j = 0; j < g_flatCoverMeshSize; ++j)
@@ -1541,9 +1786,9 @@ u32 CCoverFlow::InternalCoverColor(const char *ID, u32 DefCaseColor)
 void CCoverFlow::_drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm)
 {
 	CColor color;
-	GXTexObj texObj;
 	const TexData *tex = _coverTexture(m_covers[i].index);
 	bool flatTex = !m_items[m_covers[i].index].boxTexture && !!m_items[m_covers[i].index].texture.data;
+	CoverTint tint = TINT_NONE;
 
 	switch (dm)
 	{
@@ -1552,7 +1797,7 @@ void CCoverFlow::_drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm)
 			if (mirror)
 				color.a = (u8)((float)color.a * m_mirrorAlpha);
 			color.a = _fadeAlpha(color.a, i);
-			GX_SetTevKColor(GX_KCOLOR0, color);
+			tint = _setCoverColor(i, color);
 			break;
 		case CCoverFlow::CFDR_STENCIL:
 			GX_SetTevKColor(GX_KCOLOR0, CColor(i + 1, 0xFF, 0xFF, 0xFF));
@@ -1569,32 +1814,33 @@ void CCoverFlow::_drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm)
 	if(dm == CCoverFlow::CFDR_NORMAL)
 	{
 		// set dvd spine color texture, depending on game
+		const TexData *skin;
 		switch(m_items[m_covers[i].index].hdr->casecolor)
 		{
 			case 0x000000:
 			case 0x181919:
-				GX_InitTexObj(&texObj, m_dvdSkin_Black.data, m_dvdSkin_Black.width, m_dvdSkin_Black.height, m_dvdSkin_Black.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+				skin = &m_dvdSkin_Black;
 				break;
 			case 0xFF0000:
-				GX_InitTexObj(&texObj, m_dvdSkin_Red.data, m_dvdSkin_Red.width, m_dvdSkin_Red.height, m_dvdSkin_Red.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+				skin = &m_dvdSkin_Red;
 				break;
 			case 0xFCFF00:
-				GX_InitTexObj(&texObj, m_dvdSkin_Yellow.data, m_dvdSkin_Yellow.width, m_dvdSkin_Yellow.height, m_dvdSkin_Yellow.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+				skin = &m_dvdSkin_Yellow;
 				break;
 			case 0x01A300:
-				GX_InitTexObj(&texObj, m_dvdSkin_GreenOne.data, m_dvdSkin_GreenOne.width, m_dvdSkin_GreenOne.height, m_dvdSkin_GreenOne.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+				skin = &m_dvdSkin_GreenOne;
 				break;
 			case 0x00E360:
-				GX_InitTexObj(&texObj, m_dvdSkin_GreenTwo.data, m_dvdSkin_GreenTwo.width, m_dvdSkin_GreenTwo.height, m_dvdSkin_GreenTwo.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+				skin = &m_dvdSkin_GreenTwo;
 				break;
 			case 0x111111:
-				GX_InitTexObj(&texObj, m_dvdSkin_Clear.data, m_dvdSkin_Clear.width, m_dvdSkin_Clear.height, m_dvdSkin_Clear.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+				skin = &m_dvdSkin_Clear;
 				break;
 			default:
-				GX_InitTexObj(&texObj, m_dvdSkin.data, m_dvdSkin.width, m_dvdSkin.height, m_dvdSkin.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+				skin = &m_dvdSkin;
 				break;
 		}
-		GX_LoadTexObj(&texObj, GX_TEXMAP0);
+		_setCoverTexture(skin, m_covers[i].index, tint, mirror);
 	}
 	GX_Begin(GX_QUADS, GX_VTXFMT0, g_boxMeshQSize);// Quads
 	for (u32 j = 0; j < g_boxMeshQSize; ++j)
@@ -1619,10 +1865,7 @@ void CCoverFlow::_drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm)
 		/* if we have front cover texture only then draw back and spine textures using the default box no cover texture */
 		if(flatTex)
 			myTex = &m_boxNoCoverTexture;
-		GX_InitTexObj(&texObj, myTex->data, myTex->width, myTex->height, myTex->format, GX_CLAMP, GX_CLAMP, GX_FALSE);
-		if (myTex->maxLOD > 0)
-			GX_InitTexObjLOD(&texObj, GX_LIN_MIP_LIN, GX_LINEAR, 0.f, (float)myTex->maxLOD, mirror ? 1.f : m_lodBias, GX_FALSE, m_edgeLOD ? GX_TRUE : GX_FALSE, m_aniso);
-		GX_LoadTexObj(&texObj, GX_TEXMAP0);
+		_setCoverTexture(myTex, m_covers[i].index, tint, mirror);
 	}
 	GX_Begin(GX_QUADS, GX_VTXFMT0, g_boxBackCoverMeshSize);
 	for (u32 j = 0; j < g_boxBackCoverMeshSize; ++j)
@@ -1636,10 +1879,7 @@ void CCoverFlow::_drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm)
 	/* if front cover only we need to change texObj from box no cover texture to the front cover texture */
 	if (dm == CCoverFlow::CFDR_NORMAL && flatTex)
 	{
-		GX_InitTexObj(&texObj, tex->data, tex->width, tex->height, tex->format, GX_CLAMP, GX_CLAMP, GX_FALSE);
-		if (tex->maxLOD > 0)
-			GX_InitTexObjLOD(&texObj, GX_LIN_MIP_LIN, GX_LINEAR, 0.f, (float)tex->maxLOD, mirror ? 1.f : m_lodBias, GX_FALSE, m_edgeLOD ? GX_TRUE : GX_FALSE, m_aniso);
-		GX_LoadTexObj(&texObj, GX_TEXMAP0);
+		_setCoverTexture(tex, m_covers[i].index, tint, mirror);
 	}
 	GX_Begin(GX_QUADS, GX_VTXFMT0, g_boxCoverMeshSize);
 	for (u32 j = 0; j < g_boxCoverMeshSize; ++j)
@@ -1886,6 +2126,7 @@ void CCoverFlow::_updateTarget(int i, bool instant)
 	int y = i % m_rows;
 	CCover &cvr = m_covers[i];
 
+	cvr.targetFocus = x == hcenter && y == vcenter ? 1.f : 0.f;
 	// Left covers
 	if (x < hcenter)
 	{
@@ -2020,6 +2261,7 @@ void CCoverFlow::_updateTarget(int i, bool instant)
 		{
 			cvr.targetColor = 0xFFFFFFFF;
 			cvr.targetShadowColor = lo.shadowColorCenter;
+			cvr.targetFocus = 1.f;
 		}
 	// 
 	if (instant)
@@ -2035,6 +2277,7 @@ void CCoverFlow::_instantTarget(int i)
 	cvr.scale = cvr.targetScale;
 	cvr.color = cvr.targetColor;
 	cvr.shadowColor = cvr.targetShadowColor;
+	cvr.focus = cvr.targetFocus;
 	cvr.txtAngle = cvr.txtTargetAngle;
 	cvr.txtPos = cvr.txtTargetPos;
 	cvr.txtColor = cvr.txtTargetColor;
@@ -2126,6 +2369,7 @@ bool CCoverFlow::_loadDefCovers(const string &imgsDir)
 			return false;
 	}
 	m_defcovers_loaded = true;
+	m_tintSharedOld = true;
 	return true;
 }
 
@@ -2141,6 +2385,7 @@ void CCoverFlow::changeTextures(const string &loadingPic, const string &loadingP
 		return;// start() will
 	m_defcovers_loaded = false;
 	_loadDefCovers(imgsDir);// the menu's thread, which also draws them
+	_tintSharedTextures();
 }
 
 bool CCoverFlow::start(const string &m_imgsDir)
@@ -2183,10 +2428,13 @@ bool CCoverFlow::start(const string &m_imgsDir)
 		if(TexHandle.fromImageFile(m_dvdSkin_Clear, fmt("%s/dvdskin_clear.png", m_imgsDir.c_str())) != TE_OK)
 			return false;
 		m_dvdskin_loaded = true;
+		m_tintSharedOld = true;
 	}
 	/* load the no pic or loading cover images if not already done */
 	if(!m_defcovers_loaded && !_loadDefCovers(m_imgsDir))
 		return false;
+	if(m_tintSharedOld)
+		_tintSharedTextures();
 
 	/* allocate enough memory for the covers list (m_covers) based on rows * columns (m_range) */
 	if(m_covers != NULL)
@@ -2778,6 +3026,10 @@ void CCoverFlow::_coverTick(int i)
 		if (m_covers[i].shadowColor == c)	// If the interpolation doesn't do anything because of numerical approximation, force the target color
 			m_covers[i].shadowColor = m_covers[i].targetShadowColor;
 	}
+	/* its own colours come and go at the speed the covers move */
+	m_covers[i].focus += (m_covers[i].targetFocus - m_covers[i].focus) * (m_selected ? m_selected_speed : m_normal_speed);
+	if (fabsf(m_covers[i].targetFocus - m_covers[i].focus) < 0.015f)
+		m_covers[i].focus = m_covers[i].targetFocus;
 	m_covers[i].txtAngle += (m_covers[i].txtTargetAngle - m_covers[i].txtAngle) * speed;
 	m_covers[i].txtPos += (m_covers[i].txtTargetPos - m_covers[i].txtPos) * speed;
 	int colorDist = (int)m_covers[i].txtTargetColor - (int)m_covers[i].txtColor;
@@ -3241,9 +3493,18 @@ CCoverFlow::CLRet CCoverFlow::_loadCoverTex(u32 i, bool box, bool hq, bool blank
 						if(read)
 						{
 							DCFlushRange(tex.data, texLen);
+							u32 tintCount = m_tintCount;
+							TexData tint = _tintedCopy(tex);
 							LockMutex lock(m_mutex);
+							if(tintCount != m_tintCount)// other colours meanwhile
+							{
+								TexHandle.Cleanup(tint);
+								tint = _tintedCopy(tex);
+							}
 							TexHandle.Cleanup(m_items[i].texture);
+							TexHandle.Cleanup(m_items[i].tint);
 							m_items[i].texture = tex;
+							m_items[i].tint = tint;
 							m_items[i].state = STATE_Ready;
 							m_items[i].boxTexture = header.full != 0;
 							success = true;
@@ -3300,6 +3561,7 @@ void * CCoverFlow::_coverLoader(void *obj)
 			{
 				LWP_MutexLock(cf->m_mutex);
 				TexHandle.Cleanup(cf->m_items[i].texture);
+				TexHandle.Cleanup(cf->m_items[i].tint);
 				cf->m_items[i].state = STATE_Loading;
 				LWP_MutexUnlock(cf->m_mutex);
 			}

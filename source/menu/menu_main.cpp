@@ -276,6 +276,7 @@ void CMenu::_showCF(bool refreshList)
 		if(cacheCovers)
 		{
 			cacheCovers = false;
+			_setBg("DOWNLOAD/BG");// the one the texts' colours are for
 			m_btnMgr.setProgress(m_downloadPBar, 0.f, true);
 			m_btnMgr.setText(m_downloadLblMessage, L"0%");
 			m_btnMgr.setText(m_downloadLblDialog, L"");
@@ -299,6 +300,7 @@ void CMenu::_showCF(bool refreshList)
 					m_btnMgr.hide(m_downloadLblDialog);
 				}
 			}while(!m_exit && pause > 0);
+			_setMainBg();
 		}
 		
 		m_favorites = false;
@@ -372,7 +374,6 @@ int CMenu::main(void)
 	bool bUsed = false;// bused to indicate that it was actually used for something
 	bool srcBtn = false;// source button pressed - open the source menu as a B press would
 	m_reload = false;
-	CFLocked = m_cfg.getBool("GENERAL", "cf_locked", false);
 	Auto_hide_icons = m_cfg.getBool("GENERAL", "auto_hide_icons", true);
 	u32 disc_check = 0;
 
@@ -621,10 +622,6 @@ int CMenu::main(void)
 		{
 			CoverFlow.right();
 		}
-		bool cfNextPressed = wBtn_Pressed(WPAD_BUTTON_UP, WPAD_EXP_NONE) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_Y, WPAD_EXP_CLASSIC) || GBTN_1_PRESSED
-			|| wBtn_Pressed(WPAD_GUITAR_HERO_3_BUTTON_YELLOW, WPAD_EXP_GUITARHERO3);
-		bool cfPrevPressed = wBtn_Pressed(WPAD_BUTTON_DOWN, WPAD_EXP_NONE) || wBtn_Pressed(WPAD_CLASSIC_BUTTON_X, WPAD_EXP_CLASSIC) || GBTN_2_PRESSED
-			|| wBtn_Pressed(WPAD_GUITAR_HERO_3_BUTTON_BLUE, WPAD_EXP_GUITARHERO3);
 		if(!BTN_B_HELD)
 		{
 			/* move coverflow: left/right only */
@@ -636,21 +633,6 @@ int CMenu::main(void)
 				CoverFlow.pageUp();
 			else if(BTN_PLUS_PRESSED)
 				CoverFlow.pageDown();
-				
-			/* change coverflow layout/mode: Wii Remote d-pad up = next, down = previous; Classic
-			   Controller and GameCube controller Y = next, X = previous, their d-pad up/down do
-			   nothing here. A DS4 is paired as a Wii Remote, so it is its d-pad up/down. */
-			else if((cfNextPressed || cfPrevPressed) && !CFLocked && !CoverFlow.empty())
-			{
-				_shortcutClick();
-				u32 curPos = CoverFlow._currentPos();
-				s8 direction = cfNextPressed ? 1 : -1;
-				int cfVersion = 1 + loopNum((_getCFVersion() - 1) + direction, m_numCFVersions);
-				_setCFVersion(cfVersion);
-				_loadCFLayout(cfVersion);
-				CoverFlow._setCurPos(curPos);
-				CoverFlow.applySettings();
-			}
 		}
 		else // Button B Held
 		{
@@ -1026,15 +1008,10 @@ void CMenu::exitHandler(int ExitTo)
 		Sys_ExitTo(ExitTo);
 }
 
-/* The coverflow layout (changed with d-pad up/down) is shared by every source: [GENERAL] cf_mode.
+/* The coverflow layout, the same for every source: [GENERAL] cf_mode (no button changes it).
    It starts from the Wii games' layout. */
 int CMenu::_getCFVersion()
 {
 	return m_cfg.getInt("GENERAL", "cf_mode", m_cfg.getInt(WII_DOMAIN, "last_cf_mode", 1));
-}
-
-void CMenu::_setCFVersion(int version)
-{
-	m_cfg.setInt("GENERAL", "cf_mode", version);
 }
 
