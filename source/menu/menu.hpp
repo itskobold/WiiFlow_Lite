@@ -798,6 +798,7 @@ private:
 	void _showExplorer(void);
 	void _showWad(void);
 	void _showSource(void);
+	void _updateSourceBeads(void);
 	void _showPluginSettings(void);
 	void _showCheckboxesMenu(void);
 // menu main functions

@@ -33,6 +33,14 @@ static int thumbY, thumbH;// the thumb where it was last put
 static int thumbGrab = -1;// dragging the thumb: where it was grabbed, from its top; -1 when not
 static bool thumbHot = false;// showing the thumb's selected texture
 
+/* Themes with buttons/source_bead.png and series_bead.png have the tiles of both menus in the
+   backgrounds, as drops of glass. The buttons are only the logos then, and under the selected one's
+   lies a bead of glass: there at once, gone from the one before in a short fade. */
+static bool glassTiles = false;
+s16 m_sourceLblBead[12];
+s16 m_sourceLblSeriesBead[SERIES_TILES];
+static u32 beadTop = 0;// seriesTop when the beads were last put
+
 /* Series logos: <data dir>/series_logos/<name>.png, <name> the series name folded to lower case
    ASCII with every run of anything but a-z and 0-9 made one "_" (favorites.png for Favorites).
    ~/Wii/tools/make_series_logos.py makes them: LOGO_H tall, at most LOGO_W wide, a multiple of 4,
@@ -215,6 +223,10 @@ void CMenu::_hideSource(bool instant)
 	}
 	for(i = 0; i < SERIES_TILES; ++i)
 		m_btnMgr.hide(m_sourceLblSeriesLogo[i], instant);
+	for(i = 0; i < 12; ++i)
+		m_btnMgr.hide(m_sourceLblBead[i], instant);
+	for(i = 0; i < SERIES_TILES; ++i)
+		m_btnMgr.hide(m_sourceLblSeriesBead[i], instant);
 	m_btnMgr.hide(m_sourceLblSeriesTrack, instant);
 	m_btnMgr.hide(m_sourceLblSeriesThumb, instant);
 	thumbGrab = -1;
@@ -228,6 +240,35 @@ void CMenu::_hideSource(bool instant)
 		m_btnMgr.hide(m_sourceBtnSource[i], instant);
 		m_btnMgr.freeBtnTexture(m_sourceBtnSource[i]);
 	}
+}
+
+/* the glass bead under what's selected; before every frame */
+void CMenu::_updateSourceBeads(void)
+{
+	if(!glassTiles)
+		return;
+	/* the list scrolled: the fading beads go along with their series, so the cursor leaves a trail */
+	const int moved = (int)seriesTop - (int)beadTop;
+	beadTop = seriesTop;
+	if(seriesMenu && moved != 0)
+	{
+		u8 alpha[SERIES_TILES];
+		for(int t = 0; t < SERIES_TILES; ++t)
+			alpha[t] = m_btnMgr.getAlpha(m_sourceLblSeriesBead[t]);
+		for(int t = 0; t < SERIES_TILES; ++t)
+			m_btnMgr.setAlpha(m_sourceLblSeriesBead[t], t + moved >= 0 && t + moved < SERIES_TILES ? alpha[t + moved] : 0);
+	}
+	m_btnMgr.noClick(true);// only looking
+	for(u8 b = 0; b < 12 + SERIES_TILES; ++b)
+	{
+		const bool series = b >= 12;
+		const s16 bead = series ? m_sourceLblSeriesBead[b - 12] : m_sourceLblBead[b];
+		if(series == seriesMenu && m_btnMgr.selected(series ? m_sourceBtnSeries[b - 12] : m_sourceBtnSource[b]))
+			m_btnMgr.show(bead, true);
+		else
+			m_btnMgr.hide(bead, series != seriesMenu);
+	}
+	m_btnMgr.noClick();
 }
 
 void CMenu::_showSource(void)
@@ -347,6 +388,13 @@ void CMenu::_loadSourceImg(TexData &tex, const char *name, const char *button)
 		TexData logo;
 		if(TexHandle.fromImageFile(logo, _themePath(sfmt("logos/source/%s", name)).c_str()) == TE_OK)
 		{
+			if(glassTiles)
+			{
+				memset(logo.data, 0, logo.dataSize);// TEMPORARY: logos hidden, to see the glass alone
+				DCFlushRange(logo.data, logo.dataSize);
+				tex = logo;
+				return;
+			}
 			TexData blank = _img(button);
 			if(blank.data == NULL)// no other blank button for the selected one
 				blank = _img("buttons/source.png");
@@ -525,7 +573,7 @@ void CMenu::_updateSeriesTiles(void)
 			m_btnMgr.show(m_sourceLblSeriesName[i]);
 			m_btnMgr.show(m_sourceLblSeriesGames[i]);
 			TexData &logo = seriesLogo(m_dataDir, m_seriesList[idx].name, _seriesKey(m_seriesList[idx].name));
-			if(logo.data != NULL)
+			if(logo.data != NULL && !glassTiles)// TEMPORARY: logos hidden
 			{
 				m_btnMgr.setTexture(m_sourceLblSeriesLogo[i], logo, logoX, logoY[i], min((int)logo.width, LOGO_W), LOGO_H);
 				m_btnMgr.show(m_sourceLblSeriesLogo[i]);
@@ -685,6 +733,7 @@ bool CMenu::_Source()
 	/* no Back button and no B: the menu is left by picking a source (Home opens the Home menu) */
 	while(!m_exit)
 	{
+		_updateSourceBeads();
 		_mainLoopCommon();
 		_saveSourceSel();
 		if(seriesMenu && _seriesScrollBar())
@@ -780,6 +829,7 @@ bool CMenu::_Source()
 				idx = 0;
 			seriesTop = idx > (u32)row ? idx - row : 0;
 			_updateSeriesTiles();// keeps the last page full, which can move the focus down a row
+			beadTop = seriesTop;// another order, not a scroll: no trail
 			if(tile >= 0 && (int)(idx - seriesTop) != tile)
 			{
 				m_btnMgr.deselect();
@@ -1156,6 +1206,23 @@ void CMenu::_initSourceMenu()
 	setupFont.lineSpacing = setupFont.fSize;// text is centred on its line height: the text font's taller lines sit it too low
 	m_sourceBtnSetup = _addButton("SOURCE/SETUP_BTN", setupFont, L"", 540, 25, 80, 30, theme.btnFontColor);
 
+	/* the beads, under the buttons: added first */
+	TexData bead = _img("buttons/source_bead.png");
+	TexData seriesBead = _img("buttons/series_bead.png");
+	glassTiles = bead.data != NULL && seriesBead.data != NULL;
+	auto addBead = [&](const char *name, TexData &tex, int x, int y, int w, int h)// in the middle of the button at x, y
+	{
+		s16 id = _addLabel(name, theme.btnFont, L"", x + w / 2 - tex.width / 2, y + h / 2 - tex.height / 2, tex.width, tex.height, theme.btnFontColor, 0, tex);
+		_setHideAnim(id, name, 0, 0, 1.f, 1.f);
+		return id;
+	};
+	for(i = 0; i < 12; ++i)
+	{
+		string btn = sfmt("SOURCE/SOURCE_BTN_%i", i);
+		m_sourceLblBead[i] = addBead(fmt("SOURCE/BEAD_%i", i), bead, m_theme.getInt(btn, "x", 100 + 120 * (i % 4)), m_theme.getInt(btn, "y", 90 + 100 * (i / 4)),
+			m_theme.getInt(btn, "width", 100), m_theme.getInt(btn, "height", 80));
+	}
+
 	int row;
 	int col;
 	for(i = 0; i < 12; ++i)
@@ -1202,12 +1269,13 @@ void CMenu::_initSourceMenu()
 	/* a tile is [SOURCE/SERIES_TILE]'s picture (texture, texture_selected), like the console
 	   buttons, else a button in the theme's button style */
 	TexData noTex;
-	TexData tileTex = _texture("SOURCE/SERIES_TILE", "texture", noTex);
-	TexData tileTexS = _texture("SOURCE/SERIES_TILE", "texture_selected", tileTex);
+	TexData tileTex = glassTiles ? noTex : _texture("SOURCE/SERIES_TILE", "texture", noTex);
+	TexData tileTexS = glassTiles ? noTex : _texture("SOURCE/SERIES_TILE", "texture_selected", tileTex);
 	for(i = 0; i < SERIES_TILES; ++i)
 	{
 		int y = top + (tileH + gap) * i;
-		if(tileTex.data != NULL)
+		m_sourceLblSeriesBead[i] = addBead(fmt("SOURCE/SERIES_BEAD_%i", i), seriesBead, discX, y, tileW, tileH);
+		if(glassTiles || tileTex.data != NULL)
 			m_sourceBtnSeries[i] = _addPicButton(fmt("SOURCE/SERIES_BTN_%i", i), tileTex, tileTexS, discX, y, tileW, tileH);
 		else
 			m_sourceBtnSeries[i] = _addButton(fmt("SOURCE/SERIES_BTN_%i", i), theme.btnFont, L"", discX, y, tileW, tileH, theme.btnFontColor);
