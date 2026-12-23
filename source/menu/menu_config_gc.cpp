@@ -203,7 +203,7 @@ void CMenu::_configGC(void)
 
 void CMenu::_initConfigGCMenu(void)
 {
-	m_configGCBg = _texture("CONFIGGC/BG", "texture", theme.bg, false);
+	m_configGCBg = _bgTexture("CONFIGGC/BG");
 
 	_addUserLabels(m_configGCLblUser, ARRAY_SIZE(m_configGCLblUser), "CONFIGGC");
 	m_configGCLblTitle = _addLabel("CONFIGGC/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

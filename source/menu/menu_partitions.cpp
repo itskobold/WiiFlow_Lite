@@ -121,7 +121,7 @@ void CMenu::_partitionsCfg(void)
 
 void CMenu::_initPartitionsCfgMenu()
 {
-	m_partitionsBg = _texture("PARTCFG/BG", "texture", theme.bg, false);
+	m_partitionsBg = _bgTexture("PARTCFG/BG");
 	
 	_addUserLabels(m_partitionsLblUser, ARRAY_SIZE(m_partitionsLblUser), "PARTCFG");
 	m_partitionsLblTitle = _addLabel("PARTCFG/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

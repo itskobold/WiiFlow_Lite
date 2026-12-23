@@ -399,7 +399,7 @@ int CMenu::_NandEmuCfg(void)
 
 void CMenu::_initNandEmuMenu()
 {
-	m_nandemuBg = _texture("NANDEMU/BG", "texture", theme.bg, false);
+	m_nandemuBg = _bgTexture("NANDEMU/BG");
 	
 	_addUserLabels(m_nandemuLblUser, ARRAY_SIZE(m_nandemuLblUser), "NANDEMU");
 	m_nandemuLblTitle = _addLabel("NANDEMU/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

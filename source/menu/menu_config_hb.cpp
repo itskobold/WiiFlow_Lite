@@ -111,7 +111,7 @@ void CMenu::_ConfigHB(void)
 
 void CMenu::_initConfigHB(void)
 {
-	m_cfghbBg = _texture("CFG_HB/BG", "texture", theme.bg, false);
+	m_cfghbBg = _bgTexture("CFG_HB/BG");
 	
 	_addUserLabels(m_cfghbLblUser, ARRAY_SIZE(m_cfghbLblUser), "CFG_HB");
 	m_cfghbLblTitle = _addLabel("CFG_HB/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

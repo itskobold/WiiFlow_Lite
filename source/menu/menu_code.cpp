@@ -117,7 +117,7 @@ bool CMenu::_code(char code[4], bool erase)
 void CMenu::_initCodeMenu()
 {
 	_addUserLabels(m_codeLblUser, ARRAY_SIZE(m_codeLblUser), "CODE");
-	m_codeBg = _texture("CODE/BG", "texture", theme.bg, false);
+	m_codeBg = _bgTexture("CODE/BG");
 	m_codeLblTitle = _addLabel("CODE/CODE", theme.titleFont, L"_ _ _ _", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 	m_codeBtnKey[0] = _addButton("CODE/0_BTN", theme.btnFont, L"0", 270, 320, 100, 50, theme.btnFontColor);
 	m_codeBtnErase = _addButton("CODE/ERASE_BTN", theme.btnFont, L"", 20, 400, 200, 48, theme.btnFontColor);

@@ -337,6 +337,16 @@ void CMenu::_launchDisc(void)
 	_launchDiscTray(BTN_B_HELD);// what's in the drive decides (menu_startup.cpp)
 }
 
+/* A source button's image: the theme's own (source/<name>), else from the source menu's folder.
+   Not _img: the button frees it when the menu closes or turns the page. */
+void CMenu::_loadSourceImg(TexData &tex, const char *name)
+{
+	if(TexHandle.fromImageFile(tex, sfmt("%s/source/%s", m_themeDataDir.c_str(), name).c_str()) != TE_OK
+		&& TexHandle.fromImageFile(tex, sfmt("%s/%s/%s", m_sourceDir.c_str(), m_themeName.c_str(), name).c_str()) != TE_OK
+		&& TexHandle.fromImageFile(tex, sfmt("%s/%s", m_sourceDir.c_str(), name).c_str()) != TE_OK)
+		TexHandle.fromImageFile(tex, sfmt("%s/btnfavon.png", m_imgsDir.c_str()).c_str());
+}
+
 void CMenu::_updateSourceBtns(void)
 {
 	if(seriesMenu)
@@ -396,16 +406,8 @@ void CMenu::_updateSourceBtns(void)
 			
 			TexData texConsoleImg;
 			TexData texConsoleImgs;
-			if(TexHandle.fromImageFile(texConsoleImg, fmt("%s/%s/%s", m_sourceDir.c_str(), m_themeName.c_str(), btn_image)) != TE_OK)
-			{
-				if(TexHandle.fromImageFile(texConsoleImg, fmt("%s/%s", m_sourceDir.c_str(), btn_image)) != TE_OK)
-					TexHandle.fromImageFile(texConsoleImg, fmt("%s/favoriteson.png", m_imgsDir.c_str()));
-			}
-			if(TexHandle.fromImageFile(texConsoleImgs, fmt("%s/%s/%s", m_sourceDir.c_str(), m_themeName.c_str(), btn_image_s)) != TE_OK)
-			{
-				if(TexHandle.fromImageFile(texConsoleImgs, fmt("%s/%s", m_sourceDir.c_str(), btn_image_s)) != TE_OK)
-					TexHandle.fromImageFile(texConsoleImgs, fmt("%s/favoritesons.png", m_imgsDir.c_str()));
-			}
+			_loadSourceImg(texConsoleImg, btn_image);
+			_loadSourceImg(texConsoleImgs, btn_image_s);
 			m_btnMgr.setBtnTexture(m_sourceBtnSource[i], texConsoleImg, texConsoleImgs);
 			m_btnMgr.show(m_sourceBtnSource[i]);
 		}
@@ -1076,7 +1078,8 @@ void CMenu::_initSourceMenu()
 {
 	m_use_source = false;
 	
-	if(!fsop_FileExist(fmt("%s/%s/%s", m_sourceDir.c_str(), m_themeName.c_str(), SOURCE_FILENAME)))// check for source_menu/theme/source_menu.ini
+	/* themes in a folder of their own share source_menu/source_menu.ini; older ones can have their own */
+	if(m_themeFolder || !fsop_FileExist(fmt("%s/%s/%s", m_sourceDir.c_str(), m_themeName.c_str(), SOURCE_FILENAME)))// check for source_menu/theme/source_menu.ini
 	{
 		if(!fsop_FileExist(fmt("%s/%s", m_sourceDir.c_str(), SOURCE_FILENAME)))// check for source_menu/source_menu.ini
 			return;// no source_menu.ini so we dont init nor use source menu, just return.
@@ -1120,7 +1123,7 @@ void CMenu::_initSourceMenu()
 	_srcTierLoad(tiers[tiers.size() - 1]);
 
 	_addUserLabels(m_sourceLblUser, ARRAY_SIZE(m_sourceLblUser), "SOURCE");
-	m_sourceBg = _texture("SOURCE/BG", "texture", theme.bg, false);
+	m_sourceBg = _bgTexture("SOURCE/BG");
 	m_sourceLblTitle = _addLabel("SOURCE/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 	m_sourceLblPage = _addLabel("SOURCE/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 	m_sourceBtnPageM = _addPicButton("SOURCE/PAGE_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 20, 400, 48, 48);
@@ -1138,15 +1141,11 @@ void CMenu::_initSourceMenu()
 	int col;
 	for(i = 0; i < 12; ++i)
 	{
-		TexData texConsoleImg;
-		TexData texConsoleImgs;
-		// use favoriteson.png just to initialize the buttons
-		TexHandle.fromImageFile(texConsoleImg, fmt("%s/favoriteson.png", m_imgsDir.c_str()));
-		TexHandle.fromImageFile(texConsoleImgs, fmt("%s/favoritesons.png", m_imgsDir.c_str()));
+		TexData noImg;// _updateSourceBtns loads the images
 	
 		row = i / 4;
 		col = i - (row * 4);
-		m_sourceBtnSource[i] = _addPicButton(fmt("SOURCE/SOURCE_BTN_%i", i), texConsoleImg, texConsoleImgs, (100 + 120 * col), (90 + 100 * row), 100, 80);
+		m_sourceBtnSource[i] = _addPicButton(fmt("SOURCE/SOURCE_BTN_%i", i), noImg, noImg, (100 + 120 * col), (90 + 100 * row), 100, 80);
 		_setHideAnim(m_sourceBtnSource[i], fmt("SOURCE/SOURCE_BTN_%i", i), 0, 0, -2.f, 0.f);
 	}
 	/* Select Series tiles: a button with two labels on it. The name is in the button font made
@@ -1155,7 +1154,7 @@ void CMenu::_initSourceMenu()
 	SFont boldFont = theme.btnFont;
 	SFont bold;
 	string boldName = sfmt("%s (bold)", theme.btnFont.name);
-	if(bold.fromFile(fmt("%s/%s", m_themeDataDir.c_str(), theme.btnFont.name), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str())
+	if(bold.fromFile(_themePath(theme.btnFont.name).c_str(), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str())
 		|| bold.fromFile(fmt("%s/font.ttf", m_imgsDir.c_str()), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str()))
 	{
 		theme.fontSet.push_back(bold);// freed with the theme's fonts
@@ -1180,8 +1179,8 @@ void CMenu::_initSourceMenu()
 	/* a tile is [SOURCE/SERIES_TILE]'s picture (texture, texture_selected), like the console
 	   buttons, else a button in the theme's button style */
 	TexData noTex;
-	TexData tileTex = _texture("SOURCE/SERIES_TILE", "texture", noTex, false);
-	TexData tileTexS = _texture("SOURCE/SERIES_TILE", "texture_selected", tileTex, false);
+	TexData tileTex = _texture("SOURCE/SERIES_TILE", "texture", noTex);
+	TexData tileTexS = _texture("SOURCE/SERIES_TILE", "texture_selected", tileTex);
 	for(i = 0; i < SERIES_TILES; ++i)
 	{
 		int y = top + (tileH + gap) * i;
@@ -1201,10 +1200,10 @@ void CMenu::_initSourceMenu()
 		_setHideAnim(m_sourceLblSeriesName[i], fmt("SOURCE/SERIES_NAME_%i", i), 0, 0, -2.f, 0.f);
 		_setHideAnim(m_sourceLblSeriesGames[i], fmt("SOURCE/SERIES_GAMES_%i", i), 0, 0, -2.f, 0.f);
 	}
-	m_seriesBg = _texture("SOURCE/SERIES_BG", "texture", m_sourceBg, false);
-	TexData trackTex = _texture("SOURCE/SERIES_SCROLL", "texture", theme.btnTexC, false);
-	m_seriesThumb = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS, false);
-	m_seriesThumbS = _texture("SOURCE/SERIES_THUMB", "texture_selected", m_seriesThumb, false);
+	m_seriesBg = _texture("SOURCE/SERIES_BG", "texture", m_sourceBg);
+	TexData trackTex = _texture("SOURCE/SERIES_SCROLL", "texture", theme.btnTexC);
+	m_seriesThumb = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS);
+	m_seriesThumbS = _texture("SOURCE/SERIES_THUMB", "texture_selected", m_seriesThumb);
 	m_sourceLblSeriesTrack = _addLabel("SOURCE/SERIES_SCROLL", gamesFont, L"", trackX, trackY, trackW, trackH, theme.lblFontColor, 0, trackTex);
 	m_sourceLblSeriesThumb = _addLabel("SOURCE/SERIES_THUMB", gamesFont, L"", trackX, trackY, trackW, 48, theme.lblFontColor, 0, m_seriesThumb);
 	_setHideAnim(m_sourceLblSeriesTrack, "SOURCE/SERIES_SCROLL", 0, 0, 0.f, 0.f);

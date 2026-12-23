@@ -162,6 +162,7 @@ private:
 	string m_picDir;
 	string m_themeDir;
 	string m_themeDataDir;
+	bool m_themeFolder;// the theme is a folder with a theme.ini, on top of the shared imgs/layout.ini
 	string m_coverflowsDir;
 	string m_musicDir;
 	string m_videoDir;
@@ -387,7 +388,7 @@ private:
 	TexData m_bannerTex;// the banner, drawn into it each frame when not zoomed
 	bool m_bannerTexReady;
 	void _layoutGameButtons(int slots[3][4]);
-	void _makeControlsIcon(TexData &defNormal, TexData &defSelected);
+	void _makeControlsIcon(const TexData &settings, const TexData &settingsSel);
 	void _makeSettingsIcon(const TexData &normal, const TexData &selected);
 	void _updateControlsBtn(const dir_discHdr *hdr);
 	void _updateSettingsBtn(const dir_discHdr *hdr);
@@ -612,61 +613,12 @@ private:
 		CColor lblFontColor;
 		CColor txtFontColor;
 		CColor titleFontColor;
-		TexData bg;
 		TexData btnTexL;
 		TexData btnTexR;
 		TexData btnTexC;
 		TexData btnTexLS;
 		TexData btnTexRS;
 		TexData btnTexCS;
-		TexData btnAUOn;
-		TexData btnAUOns;
-		TexData btnAUOff;
-		TexData btnAUOffs;
-		TexData btnENOn;
-		TexData btnENOns;
-		TexData btnENOff;
-		TexData btnENOffs;
-		TexData btnJAOn;
-		TexData btnJAOns;
-		TexData btnJAOff;
-		TexData btnJAOffs;
-		TexData btnFROn;
-		TexData btnFROns;
-		TexData btnFROff;
-		TexData btnFROffs;
-		TexData btnDEOn;
-		TexData btnDEOns;
-		TexData btnDEOff;
-		TexData btnDEOffs;
-		TexData btnESOn;
-		TexData btnESOns;
-		TexData btnESOff;
-		TexData btnESOffs;
-		TexData btnITOn;
-		TexData btnITOns;
-		TexData btnITOff;
-		TexData btnITOffs;
-		TexData btnNLOn;
-		TexData btnNLOns;
-		TexData btnNLOff;
-		TexData btnNLOffs;
-		TexData btnPTOn;
-		TexData btnPTOns;
-		TexData btnPTOff;
-		TexData btnPTOffs;
-		TexData btnRUOn;
-		TexData btnRUOns;
-		TexData btnRUOff;
-		TexData btnRUOffs;
-		TexData btnKOOn;
-		TexData btnKOOns;
-		TexData btnKOOff;
-		TexData btnKOOffs;
-		TexData btnZHCNOn;
-		TexData btnZHCNOns;
-		TexData btnZHCNOff;
-		TexData btnZHCNOffs;
 		TexData checkboxoff;
 		TexData checkboxoffs;
 		TexData checkboxon;
@@ -690,15 +642,19 @@ private:
 	void _buildMenus(void);
 	SFont _dfltFont(u32 fontSize, u32 lineSpacing, u32 weight, u32 index, const char *genKey);
 	SFont _font(const char *domain, const char *key, SFont def_font);
-	TexData _texture(const char *domain, const char *key, TexData &def, bool freeDef = true);
-	vector<TexData> _textures(const char *domain, const char *key);
+	/* the theme's files: <theme folder>/<name>, else the shared <app folder>/imgs/<name> */
+	string _themePath(const string &name);
+	TexData _img(const string &name);
+	TexData _texture(const char *domain, const char *key, const TexData &def);
+	TexData _texture(const char *domain, const char *key, const char *defName);
+	TexData _bgTexture(const char *domain) { return _texture(domain, "texture", "background.png"); }
 	GuiSound *_sound(CMenu::SoundSet &soundSet, const char *filename, const u8 * snd, u32 len, const char *name, bool isAllocated);
-	GuiSound *_sound(CMenu::SoundSet &soundSet, const char *domain, const char *key, const char *name);
 	u16 _textStyle(const char *domain, const char *key, u16 def, bool coverflow = false);
 	s16 _addButton(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color);
-	s16 _addPicButton(const char *domain, TexData &texNormal, TexData &texSelected, int x, int y, u32 width, u32 height);
+	s16 _addPicButton(const char *domain, const TexData &texNormal, const TexData &texSelected, int x, int y, u32 width, u32 height);
+	s16 _addPicButton(const char *domain, const char *defNormal, const char *defSelected, int x, int y, u32 width, u32 height);
 	s16 _addLabel(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color, s16 style);
-	s16 _addLabel(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color, s16 style, TexData &bg);
+	s16 _addLabel(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color, s16 style, const TexData &bg);
 	s16 _addProgressBar(const char *domain, int x, int y, u32 width, u32 height);
 	void _setHideAnim(s16 id, const char *domain, int dx, int dy, float scaleX, float scaleY);
 	void _addUserLabels(s16 *ids, u32 size, const char *domain);
@@ -933,6 +889,7 @@ private:
 //source menu
 	void _setSrcOptions(void);
 	void _updateSourceBtns(void);
+	void _loadSourceImg(TexData &tex, const char *name);
 	void _buildSourceBtnList(void);
 	void _selectSourceBtn(void);
 	void _saveSourceSel(void);
@@ -1148,6 +1105,7 @@ private:
 	
 // misc functions
 	void listThemes(const char * path, vector<string> &themes);
+	bool _themeExists(const string &name);
 	void _resetGCSettings(const string &id);
 	void RemoveCover(const char *id);
 	void _setPartition(s8 direction = 0, u8 partition = 0, u8 coverflow = 0);

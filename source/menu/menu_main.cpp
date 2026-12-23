@@ -87,20 +87,22 @@ void CMenu::_getCustomBgTex()
 	}
 	if(fn.length() > 0)
 	{
-		if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s/%s.png", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str())) != TE_OK)
-		{	
-			if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s/%s.jpg", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str())) != TE_OK)
-			{
-				if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s.png", m_bckgrndsDir.c_str(), fn.c_str())) != TE_OK)
-				{
-					if(TexHandle.fromImageFile(m_mainCustomBg[curCustBg], fmt("%s/%s.jpg", m_bckgrndsDir.c_str(), fn.c_str())) != TE_OK)
-					{
-						curCustBg = loopNum(curCustBg + 1, 2);// reset it
-						customBg = false;
-						return;
-					}
-				}
-			}
+		/* the theme's own, else those in the backgrounds folder: for the theme, then for any */
+		const string files[] = {
+			sfmt("%s/flow/%s.png", m_themeDataDir.c_str(), fn.c_str()),
+			sfmt("%s/%s/%s.png", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str()),
+			sfmt("%s/%s/%s.jpg", m_bckgrndsDir.c_str(), m_themeName.c_str(), fn.c_str()),
+			sfmt("%s/%s.png", m_bckgrndsDir.c_str(), fn.c_str()),
+			sfmt("%s/%s.jpg", m_bckgrndsDir.c_str(), fn.c_str())
+		};
+		u32 f = 0;
+		while(f < ARRAY_SIZE(files) && TexHandle.fromImageFile(m_mainCustomBg[curCustBg], files[f].c_str()) != TE_OK)
+			++f;
+		if(f == ARRAY_SIZE(files))
+		{
+			curCustBg = loopNum(curCustBg + 1, 2);// reset it
+			customBg = false;
+			return;
 		}
 		customBg = true;
 	}
@@ -822,87 +824,32 @@ int CMenu::main(void)
 
 void CMenu::_initMainMenu()
 {
-	TexData texHome;
-	TexData texHomeS;
-	TexData texConfig;
-	TexData texConfigS;
-	TexData texGamecube;
-	TexData texGamecubes;
-	TexData texPlugin;
-	TexData texPlugins;
-	TexData texDVD;
-	TexData texDVDs;
-	TexData texSource;
-	TexData texSources;
-	TexData texWii;
-	TexData texWiis;
-	TexData texChannel;
-	TexData texChannels;
-	TexData texHomebrew;
-	TexData texHomebrews;
-	TexData texPrev;
-	TexData texPrevS;
-	TexData texNext;
-	TexData texNextS;
-	TexData texFavOn;
-	TexData texFavOnS;
-	TexData texFavOff;
-	TexData texFavOffS;
 	TexData bgLQ;
 	TexData emptyTex;
-	//TexData texUser1;
 
-	m_mainBg = _texture("MAIN/BG", "texture", theme.bg, false);
-	if(m_theme.loaded() && TexHandle.fromImageFile(bgLQ, fmt("%s/%s", m_themeDataDir.c_str(), m_theme.getString("MAIN/BG", "texture").c_str()), GX_TF_CMPR, 64, 64) == TE_OK)
+	m_mainBg = _bgTexture("MAIN/BG");
+	if(TexHandle.fromImageFile(bgLQ, _themePath(m_theme.getString("MAIN/BG", "texture")).c_str(), GX_TF_CMPR, 64, 64) == TE_OK)
 		m_mainBgLQ = bgLQ;
-
-	TexHandle.fromImageFile(texHome, fmt("%s/btnquit.png", m_imgsDir.c_str()));// home button
-	TexHandle.fromImageFile(texHomeS, fmt("%s/btnquits.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texConfig, fmt("%s/btnconfig.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texConfigS, fmt("%s/btnconfigs.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texDVD, fmt("%s/btndvd.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texDVDs, fmt("%s/btndvds.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texSource, fmt("%s/btnsource.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texSources, fmt("%s/btnsources.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texWii, fmt("%s/btnusb.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texWiis, fmt("%s/btnusbs.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texGamecube, fmt("%s/btndml.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texGamecubes, fmt("%s/btndmls.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texPlugin, fmt("%s/btnemu.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texPlugins, fmt("%s/btnemus.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texChannel, fmt("%s/btnchannel.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texChannels, fmt("%s/btnchannels.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texHomebrew, fmt("%s/btnhomebrew.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texHomebrews, fmt("%s/btnhomebrews.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texPrev, fmt("%s/btnprev.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texPrevS, fmt("%s/btnprevs.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texNext, fmt("%s/btnnext.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texNextS, fmt("%s/btnnexts.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texFavOn, fmt("%s/gamefavon.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texFavOnS, fmt("%s/gamefavons.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texFavOff, fmt("%s/gamefavoff.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texFavOffS, fmt("%s/gamefavoffs.png", m_imgsDir.c_str()));
-	//TexHandle.fromImageFile(texUser1, fmt("%s/mainUser1.png", m_imgsDir.c_str()));
 
 	_addUserLabels(m_mainLblUser, ARRAY_SIZE(m_mainLblUser), "MAIN");
 
-	m_mainBtnFavoritesOn = _addPicButton("MAIN/FAVORITES_ON", texFavOn, texFavOnS, 194, 400, 48, 48);
-	m_mainBtnFavoritesOff = _addPicButton("MAIN/FAVORITES_OFF", texFavOff, texFavOffS, 194, 400, 48, 48);
-	m_mainBtnConfig = _addPicButton("MAIN/CONFIG_BTN", texConfig, texConfigS, 262, 400, 48, 48);
-	m_mainBtnHome = _addPicButton("MAIN/QUIT_BTN", texHome, texHomeS, 330, 400, 48, 48);
-	m_mainBtnChannel = _addPicButton("MAIN/CHANNEL_BTN", texChannel, texChannels, 398, 400, 48, 48);
-	m_mainBtnHomebrew = _addPicButton("MAIN/HOMEBREW_BTN", texHomebrew, texHomebrews, 398, 400, 48, 48);
-	m_mainBtnWii = _addPicButton("MAIN/USB_BTN", texWii, texWiis, 398, 400, 48, 48);
-	m_mainBtnGamecube = _addPicButton("MAIN/DML_BTN", texGamecube, texGamecubes, 398, 400, 48, 48);
-	m_mainBtnPlugin = _addPicButton("MAIN/EMU_BTN", texPlugin, texPlugins, 398, 400, 48, 48);
-	m_mainBtnDVD = _addPicButton("MAIN/DVD_BTN", texDVD, texDVDs, 466, 400, 48, 48);
+	m_mainBtnFavoritesOn = _addPicButton("MAIN/FAVORITES_ON", "btnfavon.png", "btnfavons.png", 194, 400, 48, 48);
+	m_mainBtnFavoritesOff = _addPicButton("MAIN/FAVORITES_OFF", "btnfavoff.png", "buttons/btnfavoffs.png", 194, 400, 48, 48);
+	m_mainBtnConfig = _addPicButton("MAIN/CONFIG_BTN", "btnconfig.png", "buttons/btnconfigs.png", 262, 400, 48, 48);
+	m_mainBtnHome = _addPicButton("MAIN/QUIT_BTN", "btnquit.png", "btnquits.png", 330, 400, 48, 48);
+	m_mainBtnChannel = _addPicButton("MAIN/CHANNEL_BTN", "btnchannel.png", "buttons/btnchannels.png", 398, 400, 48, 48);
+	m_mainBtnHomebrew = _addPicButton("MAIN/HOMEBREW_BTN", "btnhb.png", "buttons/btnhbs.png", 398, 400, 48, 48);
+	m_mainBtnWii = _addPicButton("MAIN/USB_BTN", "btnusb.png", "buttons/btnusbs.png", 398, 400, 48, 48);
+	m_mainBtnGamecube = _addPicButton("MAIN/DML_BTN", "btndml.png", "buttons/btndmls.png", 398, 400, 48, 48);
+	m_mainBtnPlugin = _addPicButton("MAIN/EMU_BTN", "btnemu.png", "buttons/btnemus.png", 398, 400, 48, 48);
+	m_mainBtnDVD = _addPicButton("MAIN/DVD_BTN", "btndvd.png", "buttons/btndvds.png", 466, 400, 48, 48);
 	/* source menu button - placed where the theme puts the view buttons unless it sets MAIN/SOURCE_BTN */
-	m_mainBtnSource = _addPicButton("MAIN/SOURCE_BTN", texSource, texSources,
+	m_mainBtnSource = _addPicButton("MAIN/SOURCE_BTN", "btnsource.png", "buttons/btnsources.png",
 		m_theme.getInt("MAIN/USB_BTN", "x", 398), m_theme.getInt("MAIN/USB_BTN", "y", 400),
 		m_theme.getInt("MAIN/USB_BTN", "width", 48), m_theme.getInt("MAIN/USB_BTN", "height", 48));
 	
-	m_mainBtnNext = _addPicButton("MAIN/NEXT_BTN", texNext, texNextS, 540, 146, 80, 80);
-	m_mainBtnPrev = _addPicButton("MAIN/PREV_BTN", texPrev, texPrevS, 20, 146, 80, 80);
+	m_mainBtnNext = _addPicButton("MAIN/NEXT_BTN", "btnnext.png", "buttons/btnnexts.png", 540, 146, 80, 80);
+	m_mainBtnPrev = _addPicButton("MAIN/PREV_BTN", "btnprev.png", "buttons/btnprevs.png", 20, 146, 80, 80);
 
 	m_mainLblMessage = _addLabel("MAIN/MESSAGE", theme.lblFont, L"", 40, 40, 560, 140, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
 	m_mainLblLetter = _addLabel("MAIN/LETTER", theme.titleFont, L"", 540, 40, 80, 80, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, emptyTex);

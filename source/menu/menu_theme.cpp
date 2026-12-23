@@ -301,8 +301,8 @@ void CMenu::_initThemeMenu(void)
 
 	/* the sliders, as wide as the settings' spinners there. The knob is the scroll bar's
 	   thumb from Select Series */
-	knobTex = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS, false);
-	knobTexS = _texture("SOURCE/SERIES_THUMB", "texture_selected", knobTex, false);
+	knobTex = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS);
+	knobTexS = _texture("SOURCE/SERIES_THUMB", "texture_selected", knobTex);
 	for(int i = 0; i < SLIDER_COUNT; ++i)
 	{
 		int y = 70 + 60 * sliderRow[i];

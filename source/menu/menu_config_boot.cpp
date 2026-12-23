@@ -157,7 +157,7 @@ void CMenu::_Boot(void)
 
 void CMenu::_initBoot(void)
 {
-	m_bootBg = _texture("BOOT/BG", "texture", theme.bg, false);
+	m_bootBg = _bgTexture("BOOT/BG");
 	
 	_addUserLabels(m_bootLblUser, ARRAY_SIZE(m_bootLblUser), "BOOT");
 	m_bootLblTitle = _addLabel("BOOT/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

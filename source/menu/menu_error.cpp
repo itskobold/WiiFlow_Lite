@@ -55,11 +55,9 @@ void CMenu::_error(const wstringEx &msg)
 void CMenu::_initErrorMenu()
 {
 	_addUserLabels(m_errorLblUser, ARRAY_SIZE(m_errorLblUser), "ERROR");
-	m_errorBg = _texture("ERROR/BG", "texture", theme.bg, false);
+	m_errorBg = _bgTexture("ERROR/BG");
 	m_errorLblMessage = _addLabel("ERROR/MESSAGE", theme.lblFont, L"", 112, 20, 500, 440, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
-	TexData texIcon;
-	TexHandle.fromImageFile(texIcon, fmt("%s/error.png", m_imgsDir.c_str()));
-	m_errorLblIcon = _addLabel("ERROR/ICON", theme.lblFont, L"", 40, 200, 64, 64, theme.lblFontColor, 0, texIcon);
+	m_errorLblIcon = _addLabel("ERROR/ICON", theme.lblFont, L"", 40, 200, 64, 64, theme.lblFontColor, 0, _img("error.png"));
 	// 
 	_setHideAnim(m_errorLblMessage, "ERROR/MESSAGE", 0, 0, 0.f, 0.f);
 	_setHideAnim(m_errorLblIcon, "ERROR/ICON", -50, 0, 0.f, 0.f);

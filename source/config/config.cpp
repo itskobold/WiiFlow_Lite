@@ -1,5 +1,6 @@
 
 #include <fstream>
+#include <set>
 #include <sstream>
 
 #include "config.hpp"
@@ -164,22 +165,36 @@ bool Config::load(const char *filename)
 	if(m_loaded)
 		return true;
 	//if (m_loaded && m_changed) save();
-	
+
+	m_changed = false;
+	m_filename = filename;
+	std::ifstream file(filename, std::ios::in | std::ios::binary);
+	if (!file.is_open()) return m_loaded;
+	file.close();
+	m_domains.clear();
+	m_loaded = _read(filename);
+	return m_loaded;
+}
+
+bool Config::merge(const char *filename)
+{
+	if (!_read(filename)) return false;
+	m_loaded = true;
+	return true;
+}
+
+bool Config::_read(const char *filename)
+{
 	std::ifstream file(filename, std::ios::in | std::ios::binary);
 	std::string line;
 	std::string domain("");
+	std::set<std::string> seen;// a section that comes twice in a file: only its first counts
 
-	m_changed = false;
-	m_loaded = false;
-	m_filename = filename;
-	u32 n = 0;
-	if (!file.is_open()) return m_loaded;
-	m_domains.clear();
+	if (!file.is_open()) return false;
 	while (file.good())
 	{
 		line.clear();
 		std::getline(file, line, '\n');
-		++n;
 		if (!file.bad() && !file.fail())
 		{
 			line = trimEnd(line);
@@ -190,7 +205,8 @@ bool Config::load(const char *filename)
 				if (i != std::string::npos && i > 1)
 				{
 					domain = upperCase(line.substr(1, i - 1));
-					if (m_domains.find(domain) != m_domains.end())
+					/* seen: sections with keys (an empty one, listed again later, isn't a repeat) */
+					if (seen.find(domain) != seen.end())
 						domain.clear();
 				}
 			}
@@ -199,13 +215,15 @@ bool Config::load(const char *filename)
 				{
 					std::string::size_type i = line.find_first_of('=');
 					if (i != std::string::npos && i > 0)
+					{
 						m_domains[domain][lowerCase(trim(line.substr(0, i)))] = unescNewlines(trim(line.substr(i + 1)));
+						seen.insert(domain);
+					}
 				}
 		}
 	}
 	file.close(); /* not sure if needed */
-	m_loaded = true;
-	return m_loaded;
+	return true;
 }
 
 void Config::unload(void)

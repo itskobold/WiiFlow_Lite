@@ -684,7 +684,7 @@ void CMenu::_layoutGameButtons(int slots[3][4])
 		if(h < lh)
 		{
 			TexData none;
-			TexData tex = _texture(dom.c_str(), "background_texture", none, false);
+			TexData tex = _texture(dom.c_str(), "background_texture", none);
 			m_btnMgr.setTexture(m_gameLblUser[i], tex, lx, top - pad, lw, h);
 		}
 		break;
@@ -762,31 +762,6 @@ void CMenu::_drawFullPreview(const TexData &tex)
 void CMenu::_initGameMenu()
 {
 	//CColor fontColor(0xD0BFDFFF);
-	TexData texGameFavOn;
-	TexData texGameFavOnSel;
-	TexData texGameFavOff;
-	TexData texGameFavOffSel;
-	TexData texSettings;
-	TexData texSettingsSel;
-	TexData texToggleBanner;
-	TexData texSnapShotBg;
-	TexData texSnapShotFrame;
-	TexData texBannerFrame;
-	TexData bgLQ;
-
-	TexHandle.fromImageFile(texGameFavOn, fmt("%s/gamefavon.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texGameFavOnSel, fmt("%s/gamefavons.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texGameFavOff, fmt("%s/gamefavoff.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texGameFavOffSel, fmt("%s/gamefavoffs.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texSettings, fmt("%s/btnconfig.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texSettingsSel, fmt("%s/btnconfigs.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texToggleBanner, fmt("%s/blank.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texSnapShotBg, fmt("%s/blank.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texSnapShotFrame, fmt("%s/blank.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texBannerFrame, fmt("%s/blank.png", m_imgsDir.c_str()));
-
-	_makeControlsIcon(texSettings, texSettingsSel);
-
 	_addUserLabels(m_gameLblUser, ARRAY_SIZE(m_gameLblUser), "GAME");
 	/* the game info screen is gone, so its hint ("+ : Game info", game_user_info.png) isn't shown */
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
@@ -795,8 +770,11 @@ void CMenu::_initGameMenu()
 			m_btnMgr.hide(m_gameLblUser[i], true);
 			m_gameLblUser[i] = -1;
 		}
-	m_gameBg = _texture("GAME/BG", "texture", theme.bg, false);
-	if(m_theme.loaded() && TexHandle.fromImageFile(bgLQ, fmt("%s/%s", m_themeDataDir.c_str(), m_theme.getString("GAME/BG", "texture").c_str()), GX_TF_CMPR, 64, 64) == TE_OK)
+	m_gameBg = _bgTexture("GAME/BG");
+	TexData bgLQ;
+	if(m_theme.getString("GAME/BG", "texture") == m_theme.getString("MAIN/BG", "texture"))
+		m_gameBgLQ = m_mainBgLQ;// loaded already
+	else if(TexHandle.fromImageFile(bgLQ, _themePath(m_theme.getString("GAME/BG", "texture")).c_str(), GX_TF_CMPR, 64, 64) == TE_OK)
 		m_gameBgLQ = bgLQ;
 
 	m_gameBtnPlay = _addButton("GAME/PLAY_BTN", theme.btnFont, L"", 420, 344, 200, 48, theme.btnFontColor);
@@ -806,12 +784,13 @@ void CMenu::_initGameMenu()
 	   the colours of the theme's settings button, so the theme is unchanged. */
 	int slots[3][4];
 	_layoutGameButtons(slots);
-	TexData favOn = _texture("GAME/FAVORITE_ON", "texture_normal", texGameFavOn, false);
-	TexData favOnSel = _texture("GAME/FAVORITE_ON", "texture_selected", texGameFavOnSel, false);
-	TexData favOff = _texture("GAME/FAVORITE_OFF", "texture_normal", texGameFavOff, false);
-	TexData favOffSel = _texture("GAME/FAVORITE_OFF", "texture_selected", texGameFavOffSel, false);
-	TexData settings = _texture("GAME/SETTINGS_BTN", "texture_normal", texSettings, false);
-	TexData settingsSel = _texture("GAME/SETTINGS_BTN", "texture_selected", texSettingsSel, false);
+	TexData favOn = _texture("GAME/FAVORITE_ON", "texture_normal", "game_favoritesons.png");
+	TexData favOnSel = _texture("GAME/FAVORITE_ON", "texture_selected", "game_favoriteson.png");
+	TexData favOff = _texture("GAME/FAVORITE_OFF", "texture_normal", "game_favoritesoff.png");
+	TexData favOffSel = _texture("GAME/FAVORITE_OFF", "texture_selected", "buttons/game_favoritesoffs.png");
+	TexData settings = _texture("GAME/SETTINGS_BTN", "texture_normal", "game_btnconfig.png");
+	TexData settingsSel = _texture("GAME/SETTINGS_BTN", "texture_selected", "buttons/game_btnconfigs.png");
+	_makeControlsIcon(settings, settingsSel);
 	m_gameBtnFavoriteOn = m_btnMgr.addPicButton(favOn, favOnSel, slots[0][0], slots[0][1], slots[0][2], slots[0][3], theme.clickSound, NULL);
 	m_gameBtnFavoriteOff = m_btnMgr.addPicButton(favOff, favOffSel, slots[0][0], slots[0][1], slots[0][2], slots[0][3], theme.clickSound, NULL);
 	m_gameBtnControls = m_btnMgr.addPicButton(m_gameCtrlTex[0], m_gameCtrlTex[1], slots[1][0], slots[1][1], slots[1][2], slots[1][3], theme.clickSound, NULL);
@@ -820,14 +799,14 @@ void CMenu::_initGameMenu()
 	_makeSettingsIcon(settings, settingsSel);
 	m_gameBtnBackFull = _addButton("GAME/BACK_FULL_BTN", theme.btnFont, L"", 100, 390, 200, 56, theme.btnFontColor);
 	m_gameBtnPlayFull = _addButton("GAME/PLAY_FULL_BTN", theme.btnFont, L"", 340, 390, 200, 56, theme.btnFontColor);
-	m_gameBtnToggle = _addPicButton("GAME/TOOGLE_BTN", texToggleBanner, texToggleBanner, 385, 31, 246, 135);
-	m_gameBtnToggleFull = _addPicButton("GAME/TOOGLE_FULL_BTN", texToggleBanner, texToggleBanner, 20, 12, 608, 344);
-	m_gameLblSnapBg = _addLabel("GAME/SNAP_BG", theme.txtFont, L"", 385, 31, 246, 170, theme.txtFontColor, 0, texSnapShotBg);
+	m_gameBtnToggle = _addPicButton("GAME/TOOGLE_BTN", "blank.png", "blank.png", 385, 31, 246, 135);
+	m_gameBtnToggleFull = _addPicButton("GAME/TOOGLE_FULL_BTN", "blank.png", "blank.png", 20, 12, 608, 344);
+	m_gameLblSnapBg = _addLabel("GAME/SNAP_BG", theme.txtFont, L"", 385, 31, 246, 170, theme.txtFontColor, 0, _img("blank.png"));
 	m_gameLblSnap = _addLabel("GAME/SNAP", theme.txtFont, L"", 385, 31, 100, 100, theme.txtFontColor, 0, m_game_snap);
 	m_gameLblOverlay = _addLabel("GAME/OVERLAY", theme.txtFont, L"", 385, 31, 100, 100, theme.txtFontColor, 0, m_game_overlay);
 	// 8 pixel width frames
-	m_gameLblSnapFrame = _addLabel("GAME/SNAP_FRAME", theme.txtFont, L"", 377, 23, 262, 186, theme.txtFontColor, 0, texSnapShotFrame);
-	m_gameLblBannerFrame = _addLabel("GAME/BANNER_FRAME", theme.txtFont, L"", 377, 23, 262, 151, theme.txtFontColor, 0, texBannerFrame);
+	m_gameLblSnapFrame = _addLabel("GAME/SNAP_FRAME", theme.txtFont, L"", 377, 23, 262, 186, theme.txtFontColor, 0, _img("blank.png"));
+	m_gameLblBannerFrame = _addLabel("GAME/BANNER_FRAME", theme.txtFont, L"", 377, 23, 262, 151, theme.txtFontColor, 0, _img("blank.png"));
 
 	m_gameButtonsZone.x = m_theme.getInt("GAME/ZONES", "buttons_x", 380);
 	m_gameButtonsZone.y = m_theme.getInt("GAME/ZONES", "buttons_y", 0);
@@ -864,8 +843,6 @@ void CMenu::_initGameMenu()
 	m_previewH = snapbg_h;
 	m_previewX = snapbg_x;
 	m_previewY = snapbg_y;
-	/* has() first: a get would add the keys to the theme, and saving the theme (1 in the Home
-	   menu) would write them to its ini */
 	if(m_theme.has("GAME/PREVIEW", "x")) m_previewX = m_theme.getInt("GAME/PREVIEW", "x", m_previewX);
 	if(m_theme.has("GAME/PREVIEW", "y")) m_previewY = m_theme.getInt("GAME/PREVIEW", "y", m_previewY);
 	if(m_theme.has("GAME/PREVIEW", "width")) m_previewW = m_theme.getInt("GAME/PREVIEW", "width", m_previewW);
@@ -882,7 +859,7 @@ void CMenu::_initGameMenu()
 	m_bannerTexReady = false;
 	
 	/* gc disc prompt menu */
-	m_promptBg = _texture("PROMPT/BG", "texture", theme.bg, false);
+	m_promptBg = _bgTexture("PROMPT/BG");
 	m_promptLblQuestion = _addLabel("PROMPT/QUESTION", theme.lblFont, L"", 112, 0, 500, 420, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
 	m_promptBtnChoice1 = _addButton("PROMPT/CHOICE1", theme.btnFont, L"", 112, 320, 200, 48, theme.btnFontColor);
 	m_promptBtnChoice2 = _addButton("PROMPT/CHOICE2", theme.btnFont, L"", 332, 320, 200, 48, theme.btnFontColor);

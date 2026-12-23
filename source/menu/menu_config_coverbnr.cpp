@@ -117,7 +117,7 @@ void CMenu::_CoverBanner(void)
 
 void CMenu::_initCoverBanner()
 {
-	m_coverbnrBg = _texture("COVERBNR/BG", "texture", theme.bg, false);
+	m_coverbnrBg = _bgTexture("COVERBNR/BG");
 	
 	_addUserLabels(m_coverbnrLblUser, ARRAY_SIZE(m_coverbnrLblUser), "COVERBNR");
 	m_coverbnrLblTitle = _addLabel("COVERBNR/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

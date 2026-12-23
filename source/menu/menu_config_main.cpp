@@ -21,8 +21,15 @@ void AddLanguage(char *Path)
 	languages_available.push_back(lng);
 }
 
-/* the themes to choose from: every <name>.ini in the themes folder but default.ini; "default"
-   (WiiFlow's built-in look) only when there's no other */
+/* a theme is a folder with a theme.ini, or in the older layout <name>.ini */
+bool CMenu::_themeExists(const string &name)
+{
+	return fsop_FileExist(fmt("%s/%s/theme.ini", m_themeDir.c_str(), name.c_str()))
+		|| fsop_FileExist(fmt("%s/%s.ini", m_themeDir.c_str(), name.c_str()));
+}
+
+/* the themes to choose from: every folder with a theme.ini, and every <name>.ini but default.ini,
+   in the themes folder; "default" (WiiFlow's built-in look) only when there's no other */
 void CMenu::listThemes(const char * path, vector<string> &themes)
 {
 	DIR *d;
@@ -39,6 +46,8 @@ void CMenu::listThemes(const char * path, vector<string> &themes)
 			if(fileName.size() > 4 && fileName.substr(fileName.size() - 4, 4) == ".ini" && upperCase(fileName) != "DEFAULT.INI"
 				&& fileName[0] != '.')// not macOS's ._ files either
 				themes.push_back(fileName.substr(0, fileName.size() - 4));
+			else if(fileName[0] != '.' && fsop_FileExist(fmt("%s/%s/theme.ini", path, fileName.c_str())))
+				themes.push_back(fileName);
 			dir = readdir(d);
 		}
 		closedir(d);
@@ -46,6 +55,7 @@ void CMenu::listThemes(const char * path, vector<string> &themes)
 	if(themes.empty())
 		themes.push_back("default");
 	sort(themes.begin(), themes.end());
+	themes.erase(unique(themes.begin(), themes.end()), themes.end());// one in both layouts
 }
 
 /* page 4 stuff */
@@ -976,7 +986,7 @@ void CMenu::_configMain(void)
 
 void CMenu::_initConfigMenu()
 {
-	m_configBg = _texture("CONFIG/BG", "texture", theme.bg, false);
+	m_configBg = _bgTexture("CONFIG/BG");
 
 	_addUserLabels(m_configLblUser, ARRAY_SIZE(m_configLblUser), "CONFIG");
 	m_configLblTitle = _addLabel("CONFIG/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
