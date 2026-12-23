@@ -418,23 +418,39 @@ void BTE_Close(void)
 	_CPU_ISR_Restore(level);
 }
 
+/* The adapter didn't answer the reset in time: go on without it (WiiFlow) */
+static void bt_shutdown_timeout(syswd_t alarm,void *cbarg)
+{
+	btstate.hci_inited = 0;// nothing to shut down a second time
+	btstate.hci_cmddone = 1;
+	LWP_ThreadBroadcast(btstate.hci_cmdq);
+}
+
 void BTE_Shutdown(void)
 {
 	u32 level;
+	struct timespec tb;
 
 	if(btstate.hci_inited==0) return;
 
 	LOG("BTE_Shutdown()\n");
 
 	_CPU_ISR_Disable(level);
-	SYS_RemoveAlarm(btstate.timer_svc);
+	SYS_CancelAlarm(btstate.timer_svc);
 	btstate.cb = NULL;
 	btstate.usrdata = NULL;
 	btstate.hci_cmddone = 0;
 	hci_arg(&btstate);
 	hci_cmd_complete(__bte_shutdown_finished);
 	hci_reset();
+	/* at most 2 seconds: libogc waits for good, a black screen at a launch or exit
+	   when the answer is lost */
+	tb.tv_sec = 2;
+	tb.tv_nsec = 0;
+	SYS_SetAlarm(btstate.timer_svc,&tb,bt_shutdown_timeout,NULL);
 	__bte_waitcmdfinish(&btstate);
+	SYS_RemoveAlarm(btstate.timer_svc);
+	hci_cmd_complete(NULL);
 	LWP_CloseQueue(btstate.hci_cmdq);
 	_CPU_ISR_Restore(level);
 
