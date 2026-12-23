@@ -6,7 +6,6 @@ Controls :
 -- B+A					Launch game immediately
 -- B+Home				Reload Wiiflow
 -- Home					Exit
--- 1 / 2				Previous / next coverflow mode
 -- B+Left / B+Right		Change Song
 -- B+UP / B+DOWN		Alphabetic search
 -- B+Minus				Switch Partition

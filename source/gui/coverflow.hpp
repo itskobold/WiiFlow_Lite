@@ -124,6 +124,11 @@ public:
 	void setShadowPos(float scale, float x, float y);
 	void setMirrorAlpha(float cover, float title);
 	void setMirrorBlur(bool blur);
+	/* the covers that aren't in focus in the theme's colours: from dark to light through mid by
+	   their brightness, what's yellow or green in complement, what's red in pop. The colours count
+	   from the next setTint(bool); off = all in their own */
+	void setTint(const CColor &dark, const CColor &mid, const CColor &light, const CColor &complement, const CColor &pop);
+	void setTint(bool enable);
 	void setRowSpacers(bool selected, const Vector3D &top, const Vector3D &bottom);
 	void setRowDeltaAngles(bool selected, const Vector3D &top, const Vector3D &bottom);
 	void setRowAngles(bool selected, const Vector3D &top, const Vector3D &bottom);
@@ -218,6 +223,7 @@ private:
 		int playcount;
 		unsigned int lastPlayed;
 		TexData texture;
+		TexData tint;// its copy in the theme's colours; no data: there's none
 		volatile bool boxTexture;
 		volatile enum TexState state;
 		u8 fade;// 0 while the texture loads: not drawn; then fades in to 0xFF
@@ -242,6 +248,8 @@ private:
 		CText title;
 		CColor shadowColor;
 		CColor targetShadowColor;
+		float focus;// 1 = its own colours, 0 = the theme's
+		float targetFocus;
 		// 
 		CCover(void);
 	};
@@ -310,6 +318,16 @@ private:
 	bool m_deletePicsAfterCaching;
 	bool m_mirrorBlur;
 	float m_mirrorAlpha;
+	bool m_tintOn;
+	bool m_tintChanged;// the colours, since the copies were made
+	bool m_tintSharedOld;// the shared textures were loaded since theirs were
+	volatile u32 m_tintCount;// goes up when the colours change
+	CColor m_tintColor[5];// dark, mid, light, complement, pop
+	u16 *m_tintMap;// every RGB565 colour in the theme's colours
+	enum { TINT_SHARED = 11 };
+	TexData m_tintShared[TINT_SHARED];// of the skins, and the loading and missing covers
+	enum CoverTint { TINT_NONE, TINT_FULL, TINT_MIX };
+	bool m_tevMix;// the TEV is set up to mix two textures
 	float m_txtMirrorAlpha;
 	float m_shadowScale;
 	float m_shadowX;
@@ -343,6 +361,13 @@ private:
 	void _drawTitles2D(void);
 	void _titleFrame(CCover &cvr, float width, u16 style, bool ignoreNewlines, bool instant);
 	void _drawCover(int i, bool mirror, CCoverFlow::DrawMode dm);
+	void _coverTev(bool mix);
+	CoverTint _setCoverColor(int i, const CColor &color);
+	void _setCoverTexture(const TexData *tex, int item, CoverTint tint, bool mirror);
+	const TexData *_sharedTexture(int k) const;
+	void _tintRGB(u8 *rgb) const;
+	TexData _tintedCopy(const TexData &src);
+	void _tintSharedTextures(void);
 	void _drawCoverFlat(int i, bool mirror, CCoverFlow::DrawMode dm);
 	void _drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm);
 	void _updateTarget(int i, bool instant = false);

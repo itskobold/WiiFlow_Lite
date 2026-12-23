@@ -792,6 +792,13 @@ void CMenu::_loadCFCfg()
 		CoverFlow.changeTextures(texLoading, texLoadingFlat, texNoCover, texNoCoverFlat, m_imgsDir);
 	else
 		CoverFlow.setTextures(texLoading, texLoadingFlat, texNoCover, texNoCoverFlat);
+	/* the theme's colours for the covers that aren't in focus; without them they keep their own */
+	const bool tint = m_theme.has(domain, "cover_tint_dark") && m_theme.has(domain, "cover_tint_mid") && m_theme.has(domain, "cover_tint_light")
+		&& m_theme.has(domain, "cover_tint_complement") && m_theme.has(domain, "cover_tint_pop");
+	if(tint)
+		CoverFlow.setTint(m_theme.getColor(domain, "cover_tint_dark"), m_theme.getColor(domain, "cover_tint_mid"), m_theme.getColor(domain, "cover_tint_light"),
+			m_theme.getColor(domain, "cover_tint_complement"), m_theme.getColor(domain, "cover_tint_pop"));
+	CoverFlow.setTint(tint && m_cfg.getBool("GENERAL", "cover_tint", true));
 	// Font
 	CoverFlow.setFont(_font(domain, "font", theme.titleFont), m_theme.getColor(domain, "font_color", CColor(0xFFFFFFFF)));
 	/* the box (640x480 screen coordinates) the title stays in, e.g. the backgrounds' header bar;

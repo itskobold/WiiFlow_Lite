@@ -136,8 +136,12 @@ static bool mainColour(const TexData &tex, u8 rgb[3])
 	return true;
 }
 
-/* Every pixel of an RGBA8 texture made this colour, its alpha scaled by alpha / 255 */
-static void tint(TexData &tex, const u8 rgb[3], u8 alpha)
+/* A button that does nothing for this title keeps the theme's colour, faded to this alpha */
+static const u8 OFF_ALPHA = 0x60;
+
+/* Every pixel of an RGBA8 texture made this colour (NULL: left in its own), its alpha scaled by
+   alpha / 255 */
+static void tint(TexData &tex, const u8 *rgb, u8 alpha)
 {
 	if(tex.data == NULL || tex.format != GX_TF_RGBA8)
 		return;
@@ -148,6 +152,8 @@ static void tint(TexData &tex, const u8 rgb[3], u8 alpha)
 		for(u8 k = 0; k < 16; ++k)
 		{
 			d[2 * k] = (u8)(d[2 * k] * alpha / 255);
+			if(rgb == NULL)
+				continue;
 			d[2 * k + 1] = rgb[0];
 			d[32 + 2 * k] = rgb[1];
 			d[33 + 2 * k] = rgb[2];
@@ -156,28 +162,8 @@ static void tint(TexData &tex, const u8 rgb[3], u8 alpha)
 	DCFlushRange(tex.data, tex.dataSize);
 }
 
-/* Every pixel of an RGBA8 texture made grey, half as bright, its alpha scaled by alpha / 255: a
-   white icon looks as the greyed-out controller icon does, and one with a frame keeps its shape */
-static void greyOut(TexData &tex, u8 alpha)
-{
-	if(tex.data == NULL || tex.format != GX_TF_RGBA8)
-		return;
-	u32 tiles = (tex.width / 4) * (tex.height / 4);
-	for(u32 t = 0; t < tiles; ++t)
-	{
-		u8 *d = tex.data + t * 64;
-		for(u8 k = 0; k < 16; ++k)
-		{
-			u32 luma = (d[2 * k + 1] * 77 + d[32 + 2 * k] * 150 + d[33 + 2 * k] * 29) >> 8;
-			d[2 * k] = (u8)(d[2 * k] * alpha / 255);
-			d[2 * k + 1] = d[32 + 2 * k] = d[33 + 2 * k] = (u8)(luma * 0x80 / 255);
-		}
-	}
-	DCFlushRange(tex.data, tex.dataSize);
-}
-
 /* The controller icon in the colours of the theme's settings button (white, and its accent when
-   selected), and grey for a title with nothing to remap. */
+   selected), and faded for a title with nothing to remap. */
 void CMenu::_makeControlsIcon(const TexData &settings, const TexData &settingsSel)
 {
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameCtrlTex); ++i)
@@ -188,18 +174,17 @@ void CMenu::_makeControlsIcon(const TexData &settings, const TexData &settingsSe
 		return;
 	u8 normal[3] = { 0xFF, 0xFF, 0xFF };
 	u8 selected[3] = { 0x15, 0xB1, 0xFE };
-	u8 grey[3] = { 0x80, 0x80, 0x80 };
 	mainColour(settings, normal);
 	mainColour(settingsSel, selected);
-	const u8 *colours[3] = { normal, selected, grey };
-	const u8 alphas[3] = { 0xFF, 0xFF, 0x99 };
+	const u8 *colours[3] = { normal, selected, normal };
+	const u8 alphas[3] = { 0xFF, 0xFF, OFF_ALPHA };
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameCtrlTex); ++i)
 		if(TexHandle.CopyTexture(icon, m_gameCtrlTex[i]))
 			tint(m_gameCtrlTex[i], colours[i], alphas[i]);
 	TexHandle.Cleanup(icon);
 }
 
-/* The settings button's images: the theme's own two, and a greyed-out copy for a title with no
+/* The settings button's images: the theme's own two, and a faded copy for a title with no
    settings of its own */
 void CMenu::_makeSettingsIcon(const TexData &normal, const TexData &selected)
 {
@@ -207,7 +192,7 @@ void CMenu::_makeSettingsIcon(const TexData &normal, const TexData &selected)
 	m_gameSetTex[0] = normal;
 	m_gameSetTex[1] = selected;
 	if(TexHandle.CopyTexture(normal, m_gameSetTex[2]))
-		greyOut(m_gameSetTex[2], 0x99);
+		tint(m_gameSetTex[2], NULL, OFF_ALPHA);
 	m_gameSetState = -1;
 }
 

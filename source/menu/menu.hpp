@@ -81,7 +81,6 @@ private:
 	bool m_newGame;
 	bool show_mem;
 	bool cacheCovers;
-	bool CFLocked;
 	bool Auto_hide_icons;
 	bool m_snapshot_loaded;
 	bool customBg;
@@ -368,7 +367,7 @@ private:
 	TexData m_gameCtrlTex[3];// its controller icon in the theme's colours: normal, selected, disabled
 	int m_gameCtrlState;// which of those the button shows (-1 = none yet)
 	s16 m_gameBtnSettings;
-	TexData m_gameSetTex[3];// the settings button's images: the theme's normal and selected, and a grey copy (ours)
+	TexData m_gameSetTex[3];// the settings button's images: the theme's normal and selected, and a faded copy (ours)
 	int m_gameSetState;// which of those the button shows (-1 = none yet)
 	s16 m_gameBtnPlay;
 	s16 m_gameBtnBack;
@@ -682,7 +681,6 @@ private:
 	int _getCFInt(const string &domain, const string &key, int def, bool otherScrnFmt = false);
 	float _getCFFloat(const string &domain, const string &key, float def, bool otherScrnFmt = false);
 	void _setAA(int aa);
-	void _setCFVersion(int version);
 	int _getCFVersion(void);
 	
 // Menu Inits

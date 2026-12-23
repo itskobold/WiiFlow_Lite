@@ -387,8 +387,8 @@ void CMenu::_showConfigMain()
 		m_btnMgr.setText(m_configBtn2, m_cfg.getBool("general", "box_mode", false) ? _t("on", L"On") : _t("off", L"Off"));
 		m_btnMgr.setText(m_configLbl3, _t("cfg713", L"Use HQ covers"));
 		m_btnMgr.setText(m_configBtn3, m_cfg.getBool("GENERAL", "cover_use_hq") ? _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.setText(m_configLbl4, _t("cfg724", L"Lock coverflow layouts"));
-		m_btnMgr.setText(m_configBtn4, m_cfg.getBool("general", "cf_locked") ? _t("yes", L"Yes") : _t("no", L"No"));
+		m_btnMgr.setText(m_configLbl4, _t("cfg734", L"Theme colours on covers"));
+		m_btnMgr.setText(m_configBtn4, m_cfg.getBool("GENERAL", "cover_tint", true) ? _t("on", L"On") : _t("off", L"Off"));
 	}
 	else if(mainCfg_curPage == 13)
 	{
@@ -902,10 +902,10 @@ void CMenu::_configMain(void)
 				}
 				else if(m_btnMgr.selected(m_configBtn4))
 				{
-					bool val = !m_cfg.getBool("general", "cf_locked");
-					m_cfg.setBool("general", "cf_locked", val);
-					m_btnMgr.setText(m_configBtn4, val ?  _t("yes", L"Yes") : _t("no", L"No"));
-					CFLocked = val;
+					bool val = !m_cfg.getBool("GENERAL", "cover_tint", true);
+					m_cfg.setBool("GENERAL", "cover_tint", val);
+					m_btnMgr.setText(m_configBtn4, val ? _t("on", L"On") : _t("off", L"Off"));
+					CoverFlow.setTint(val && m_theme.has("_COVERFLOW", "cover_tint_pop"));
 				}
 			}
 			if(mainCfg_curPage == 13)
