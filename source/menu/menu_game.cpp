@@ -451,13 +451,13 @@ void CMenu::_game(bool launch)
 		if(!coverFlipped && !m_video_playing)
 		{
 			/* move to new cover if needed: left/right only */
-			if((startGameSound == 1 || startGameSound < -8) && (BTN_RIGHT_REPEAT || RIGHT_STICK_RIGHT))
+			if((startGameSound == 1 || startGameSound < -8) && (BTN_RIGHT_REPEAT || RIGHT_STICK_RIGHT) && !CoverFlow.atEnd(1))
 			{
 				CoverFlow.right();
 				startGameSound = -10;
 				movedGame = true;
 			}
-			if((startGameSound == 1 || startGameSound < -8) && (BTN_LEFT_REPEAT || RIGHT_STICK_LEFT))
+			if((startGameSound == 1 || startGameSound < -8) && (BTN_LEFT_REPEAT || RIGHT_STICK_LEFT) && !CoverFlow.atEnd(-1))
 			{
 				CoverFlow.left();
 				startGameSound = -10;

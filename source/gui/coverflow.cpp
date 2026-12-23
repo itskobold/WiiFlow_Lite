@@ -41,6 +41,8 @@ static const char* greenOne[greenOne_len] = {"SF8J01"};
 static const int greenTwo_len = 1;
 static const char* greenTwo[greenTwo_len] = {"PDUE01"};
 
+#include <ogc/lwp_watchdog.h>// gettick
+
 static lwp_t coverLoaderThread = LWP_THREAD_NULL;
 
 static inline int loopNum(int i, int s)
@@ -56,6 +58,7 @@ const u32 CCoverFlow::coverThreadStackSize = 32768;
 CCoverFlow::CCover::CCover(void)
 {
 	index = 0;
+	line = -1;
 	txtAngle = 0.f;
 	txtTargetAngle = 0.f;
 	txtColor = 0;
@@ -190,6 +193,7 @@ CCoverFlow::CCoverFlow(void)
 	   come off the SD card in time */
 	m_minDelay = 10;
 	m_jump = 0;
+	m_sweep = false;
 	m_mutex = 0;
 	m_dvdskin_loaded = false;
 	m_defcovers_loaded = false;
@@ -366,7 +370,7 @@ void CCoverFlow::setFont(const SFont &font, const CColor &color)
 	if (m_covers != NULL)
 	{
 		for (u32 i = 0; i < m_range; ++i)
-			_loadCover(i, m_covers[i].index);
+			_loadCover(i, m_covers[i].line);
 		_updateAllTargets();
 	}
 }
@@ -870,6 +874,8 @@ void CCoverFlow::clear(void)
 	if(m_covers != NULL)
 		MEM2_free(m_covers);
 	m_covers = NULL;
+	m_sweep = false;
+	m_jump = 0;
 	m_items.clear();
 	s_sortKeys.clear();
 	//vector<CItem>().swap(m_items);
@@ -1632,7 +1638,7 @@ void CCoverFlow::_drawCover(int i, bool mirror, CCoverFlow::DrawMode dm)
 	Vector3D osc;
 	Vector3D oscP;
 
-	if (m_hideCover)
+	if (m_hideCover || !_inLine(i))
 		return;
 	if (m_items[m_covers[i].index].fade == 0)// still loading
 		return;
@@ -1640,7 +1646,7 @@ void CCoverFlow::_drawCover(int i, bool mirror, CCoverFlow::DrawMode dm)
 		return;
 	if (dm == CCoverFlow::CFDR_STENCIL && (i > 0xFF || _invisibleCover(i / m_rows, i % m_rows)))
 		return;
-	if ((u32)i == m_range / 2)
+	if ((u32)i == m_range / 2 && !m_sweep)// a sweep has them in the covers' places
 	{
 		osc = _coverMovesA();
 		oscP = _coverMovesP();
@@ -1978,10 +1984,13 @@ void CCoverFlow::_drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm)
 	GX_End();
 }
 
-void CCoverFlow::_loadCover(int i, int item)
+/* item: its place in the line, which may be past an end (then the cover isn't there) */
+void CCoverFlow::_loadCover(int i, int item, bool title)
 {
-	m_covers[i].index = item;
-	m_covers[i].title.setText(m_font, m_items[item].hdr->title);
+	m_covers[i].line = item;
+	m_covers[i].index = loopNum(item, m_items.size());
+	if (title)
+		m_covers[i].title.setText(m_font, m_items[m_covers[i].index].hdr->title);
 }
 
 const char *CCoverFlow::getId(void) const
@@ -2053,7 +2062,7 @@ void CCoverFlow::RenderTex(void)
 
 bool CCoverFlow::select(void)
 {
-	if (m_covers == NULL || m_jump != 0) return false;
+	if (m_covers == NULL || m_sweep || m_jump != 0) return false;
 	if (m_selected) return true;
 
 	LockMutex lock(m_mutex);
@@ -2085,7 +2094,7 @@ bool CCoverFlow::select(void)
    false if no pointer is on one. */
 bool CCoverFlow::jumpToPointed(void)
 {
-	if (m_covers == NULL || m_jump != 0 || m_selected) return false;
+	if (m_covers == NULL || m_sweep || m_jump != 0 || m_selected) return false;
 
 	LockMutex lock(m_mutex);
 	int curPos = (int)m_range / 2;
@@ -2125,6 +2134,8 @@ u32 CCoverFlow::_currentPos(void) const
 
 void CCoverFlow::_setCurPos(u32 index)
 {
+	m_sweep = false;
+	m_jump = 0;
 	_loadAllCovers(index);
 	_updateAllTargets(true);
 }
@@ -2175,6 +2186,7 @@ bool CCoverFlow::_setCurPosToCurItem(const char *id, const char *filename, u32 s
 	if(i >= m_items.size())
 		return false;
 	m_jump = 0;
+	m_sweep = false;
 	if (instant)
 	{
 		_loadAllCovers(i);
@@ -2182,11 +2194,7 @@ bool CCoverFlow::_setCurPosToCurItem(const char *id, const char *filename, u32 s
 	}
 	else
 	{
-		int j = (int)i - (int)curPos;
-		if (abs(j) <= (int)m_items.size() / 2)
-			_setJump(j);
-		else
-			_setJump(j < 0 ? j + (int)m_items.size() : j - (int)m_items.size());
+		_setJump((int)i - (int)curPos);
 	}
 	return true;
 }
@@ -2529,45 +2537,51 @@ bool CCoverFlow::start(const string &m_imgsDir)
 			m_covers[i] = *(new(m_covers+i) CCover);
 	}
 	m_jump = 0;
+	m_sweep = false;
+	_pickBetween();
 	m_selected = false;
 	m_moved = true;
 	return true;
 }
 
-void CCoverFlow::up(void)
+/* The games are in a line: a step past an end goes to the other end, back past the flow; with a game open it goes
+   nowhere. */
+void CCoverFlow::_step(int dir, u32 step)
 {
-	if (m_covers == NULL) return;
-	if (m_jump != 0) return;
+	if (m_covers == NULL || m_items.empty()) return;
+	if (m_sweep || m_jump != 0 || m_delay > 0) return;
 
 	LockMutex lock(m_mutex);
-	_left(m_minDelay, 1);
+	const int to = m_covers[m_range / 2].line + dir * (int)step;
+	if (to < 0 || to >= (int)m_items.size())
+	{
+		if (!m_selected)
+			_startSweep(loopNum(to, m_items.size()));
+	}
+	else if (dir < 0)
+		_left(m_minDelay, step);
+	else
+		_right(m_minDelay, step);
+}
+
+void CCoverFlow::up(void)
+{
+	_step(-1, 1);
 }
 
 void CCoverFlow::down(void)
 {
-	if (m_covers == NULL) return;
-	if (m_jump != 0) return;
-
-	LockMutex lock(m_mutex);
-	_right(m_minDelay, 1);
+	_step(1, 1);
 }
 
 void CCoverFlow::left(void)
 {
-	if (m_covers == NULL) return;
-	if (m_jump != 0) return;
-
-	LockMutex lock(m_mutex);
-	_left(m_minDelay, m_rows >= 3 ? m_rows - 2 : 1);
+	_step(-1, m_rows >= 3 ? m_rows - 2 : 1);
 }
 
 void CCoverFlow::right(void)
 {
-	if (m_covers == NULL) return;
-	if (m_jump != 0) return;
-
-	LockMutex lock(m_mutex);
-	_right(m_minDelay, m_rows >= 3 ? m_rows - 2 : 1);
+	_step(1, m_rows >= 3 ? m_rows - 2 : 1);
 }
 
 void CCoverFlow::_left(int repeatDelay, u32 step)
@@ -2582,12 +2596,12 @@ void CCoverFlow::_left(int repeatDelay, u32 step)
 	m_covers[m_range / 2].pos += _coverMovesP();
 	if (m_rows >= 3)
 	{
-		prev = m_covers[m_range / 2].index;
+		prev = m_covers[m_range / 2].line;
 		// Shift the array to the right
 		arrStep = step % (m_rows - 2) + (step / (m_rows - 2)) * m_rows;
 		for (int i = (int)m_range - 1; i >= arrStep; --i)
 			m_covers[i] = m_covers[i - arrStep];
-		_loadAllCovers(loopNum((int)prev - step, m_items.size()));
+		_loadAllCovers(prev - (int)step);
 		_updateAllTargets();
 		if (arrStep % m_rows != 0)
 			for (u32 i = 0; i < m_columns; ++i)
@@ -2598,11 +2612,11 @@ void CCoverFlow::_left(int repeatDelay, u32 step)
 	}
 	else
 	{
-		prev = m_covers[0].index;
+		prev = m_covers[0].line;
 		// Shift the array to the right
 		for (int i = (int)m_range - 1; i > 0; --i)
 			m_covers[i] = m_covers[i - 1];
-		_loadCover(0, loopNum(prev - step, m_items.size()));
+		_loadCover(0, prev - (int)step);
 		_updateAllTargets();
 		_instantTarget(0);
 	}
@@ -2623,12 +2637,12 @@ void CCoverFlow::_right(int repeatDelay, u32 step)
 	m_covers[m_range / 2].pos += _coverMovesP();
 	if (m_rows >= 3)
 	{
-		prev = m_covers[m_range / 2].index;
+		prev = m_covers[m_range / 2].line;
 		// Shift the array to the left
 		arrStep = step % (m_rows - 2) + (step / (m_rows - 2)) * m_rows;
 		for (u32 i = 0; i < m_range - arrStep; ++i)
 			m_covers[i] = m_covers[i + arrStep];
-		_loadAllCovers(loopNum(prev + step, m_items.size()));
+		_loadAllCovers(prev + (int)step);
 		_updateAllTargets();
 		if (arrStep % m_rows != 0)
 			for (u32 i = 0; i < m_columns; ++i)
@@ -2639,11 +2653,11 @@ void CCoverFlow::_right(int repeatDelay, u32 step)
 	}
 	else
 	{
-		prev = m_covers[m_range - 1].index;
+		prev = m_covers[m_range - 1].line;
 		// Shift the array to the left
 		for (u32 i = 0; i < m_range - 1; ++i)
 			m_covers[i] = m_covers[i + 1];
-		_loadCover(m_range - 1, loopNum(prev + step, m_items.size()));
+		_loadCover(m_range - 1, prev + (int)step);
 		_updateAllTargets();
 		_instantTarget(m_range - 1);
 	}
@@ -2654,7 +2668,7 @@ void CCoverFlow::_right(int repeatDelay, u32 step)
 
 void CCoverFlow::mouse(int chan, int x, int y)
 {
-	if (m_covers == NULL) return;
+	if (m_covers == NULL || m_sweep) return;// nothing to point at in a sweep
 
 	int m = m_mouse[chan];
 	if (x < 0 || y < 0)
@@ -2690,64 +2704,49 @@ bool CCoverFlow::mouseOver(int x, int y)
 void CCoverFlow::setSelected(int i)
 {
 	LockMutex lock(m_mutex);
+	m_sweep = false;
+	m_jump = 0;
 	m_moved = true;
 	_loadAllCovers(i);
 	_updateAllTargets(true);
 	select();
 }
 
-void CCoverFlow::pageUp(void)
+/* left() (-1) or right() (1) would go past an end of the line */
+bool CCoverFlow::atEnd(int dir) const
 {
-	if (m_covers == NULL) return;
+	if (m_covers == NULL) return true;
+	const int to = m_covers[m_range / 2].line + dir * (m_rows >= 3 ? (int)m_rows - 2 : 1);
+	return to < 0 || to >= (int)m_items.size();
+}
 
-	int n, j;
-	if (m_rows >= 3)
+/* A screen of covers on, or as far as the line goes; from its end to the other one. */
+void CCoverFlow::_page(int dir)
+{
+	if (m_covers == NULL || m_items.empty() || m_sweep) return;
+
+	LockMutex lock(m_mutex);
+	const int step = m_rows >= 3 ? (int)max(1u, m_columns - 2) * ((int)m_rows - 2) : (int)max(1u, m_range / 2);
+	const int last = (int)m_items.size() - 1;
+	const int cur = _currentPos();
+	const int from = cur + m_jump;
+	if (from == (dir < 0 ? 0 : last))
 	{
-		j = m_jump - max(1, (int)m_columns - 2);
-		if (m_jump != 0)
-		{
-			n = ((int)m_items.size() - 1) / (m_rows - 2) + 1;
-			j = j < 0 ? -(-j % n) : j % n;
-		}
-		j *= (int)m_rows - 2;
+		if (!m_selected)
+			_startSweep(last - from);
 	}
 	else
-	{
-		j = m_jump - max(1, (int)m_range / 2);
-		if (m_jump != 0)
-		{
-			n = (int)m_items.size();
-			j = j < 0 ? -(-j % n) : j % n;
-		}
-	}
-	_setJump(j);
+		_setJump(min(max(from + dir * step, 0), last) - cur);
+}
+
+void CCoverFlow::pageUp(void)
+{
+	_page(-1);
 }
 
 void CCoverFlow::pageDown(void)
 {
-	if (m_covers == NULL) return;
-
-	int n, j;
-	if (m_rows >= 3)
-	{
-		j = m_jump + max(1, (int)m_columns - 2);
-		if (m_jump != 0)
-		{
-			n = ((int)m_items.size() - 1) / (m_rows - 2) + 1;
-			j = j < 0 ? -(-j % n) : j % n;
-		}
-		j *= (int)m_rows - 2;
-	}
-	else
-	{
-		j = m_jump + max(1, (int)m_range / 2);
-		if (m_jump != 0)
-		{
-			n = (int)m_items.size();
-			j = j < 0 ? -(-j % n) : j % n;
-		}
-	}
-	_setJump(j);
+	_page(1);
 }
 
 void CCoverFlow::flip(bool force, bool f)
@@ -2783,36 +2782,32 @@ void CCoverFlow::_loadAllCovers(int i)
 {
 	int r = (int)m_rows;
 	int c = (int)m_columns;
-	int s = (int)m_items.size();
 
+	i = loopNum(i, m_items.size());// the centre cover is always there
 	if (m_rows >= 3)
 		for (int j = 0; j < r; ++j)
 			for (int k = 0; k < c; ++k)
-				_loadCover(j + k * r, loopNum(i + (j - r / 2) + (k - c / 2) * (r - 2), s));
+				_loadCover(j + k * r, i + (j - r / 2) + (k - c / 2) * (r - 2));
 	else
 		for (int k = 0; k < (int)m_range; ++k)
-			_loadCover(k, loopNum(i + k - (int)m_range / 2, s));
+			_loadCover(k, i + k - (int)m_range / 2);
 }
 
 void CCoverFlow::_setJump(int j)
 {
-	_loadAllCovers(_currentPos());
-	m_jump = j;
+	const int cur = _currentPos();
+	m_sweep = false;
+	_loadAllCovers(cur);
+	m_jump = loopNum(cur + j, m_items.size()) - cur;// along the line, never past its ends
 	if (m_jump == 0)
 		_updateAllTargets();
 }
 
 void CCoverFlow::_completeJump(void)
 {
-	if (m_rows >= 3)
-		_loadAllCovers((int)m_covers[m_range / 2].index + m_jump);
-	else
-	{
-		if (m_jump < 0)
-			_loadAllCovers((int)m_covers[0].index + m_jump + (int)m_range / 2);
-		else
-			_loadAllCovers((int)m_covers[m_range - 1].index + m_jump - ((int)m_range - 1) / 2);
-	}
+	m_sweep = false;
+	_loadAllCovers((int)m_covers[m_range / 2].index + m_jump);
+	m_jump = 0;
 }
 
 void CCoverFlow::nextLetter(wchar_t *c)
@@ -3136,8 +3131,6 @@ void CCoverFlow::_unselect(void)
 		m_covers[m_range / 2].angle -= _coverMovesA();
 		m_covers[m_range / 2].pos -= _coverMovesP();
 		m_cameraPos -= _cameraMoves();
-		m_targetCameraPos = m_loNormal.camera;
-		m_targetCameraAim = m_loNormal.cameraAim;
 	}
 }
 
@@ -3146,7 +3139,7 @@ void CCoverFlow::_jump(void)
 	int step, delay = 4;// a page or letter jump: half the speed it was (2)
 
 	if (m_rows >= 3)
-		step = (u32)abs(m_jump) <= (m_rows - 2) / 2 ? 1 : m_rows - 2;
+		step = (u32)abs(m_jump) < m_rows - 2 ? 1 : m_rows - 2;// never past the end of the line
 	else
 		// Cheat and skip covers we wouldn't see anyway
 		// This means the jump shouldn't be modified before it's done completely
@@ -3163,18 +3156,225 @@ void CCoverFlow::_jump(void)
 	}
 }
 
+/* The games of a long flow that pass by between its two ends: some from all over it, others each time. */
+void CCoverFlow::_pickBetween(void)
+{
+	const int n = (int)m_items.size() - 2 * SWEEP_KEEP;
+	int last = -1;
+	for (int k = 0; k < SWEEP_BETWEEN; ++k)
+	{
+		if (n >= SWEEP_BETWEEN)
+			last = min(max((k * n + (int)((rand() + gettick()) % (u32)n)) / SWEEP_BETWEEN, last + 1), n - 1);
+		m_between[k] = n >= SWEEP_BETWEEN ? SWEEP_KEEP + last : 0;
+	}
+}
+
+bool CCoverFlow::_isBetween(u32 item) const
+{
+	for (int k = 0; k < SWEEP_BETWEEN; ++k)
+		if (m_between[k] == item)
+			return true;
+	return false;
+}
+
+/* The game q places on from where the sweep began (behind it: below 0): those around both of its
+   ends are the ones that are there, so nothing changes in the middle of the view. */
+int CCoverFlow::_sweepItem(int q) const
+{
+	const int length = m_sweepColumns * (m_rows >= 3 ? (int)m_rows - 2 : 1);
+	if (q < SWEEP_KEEP || abs(m_sweepTo - m_sweepFrom) == length)
+		return m_sweepFrom + m_sweepDir * q;
+	if (q > length - SWEEP_KEEP)
+		return m_sweepTo + m_sweepDir * (q - length);
+	return m_sweepBetween[(q - SWEEP_KEEP) % SWEEP_BETWEEN];
+}
+
+/* The covers for the columns that have passed. One that's now another game, with nothing of it
+   having moved there (far from the centre when the sweep begins), fades in. */
+void CCoverFlow::_sweepCovers(void)
+{
+	const int row = m_rows >= 3 ? (int)m_rows - 2 : 1;
+	for (int i = 0; i < (int)m_range; ++i)
+	{
+		const int place = i % (int)m_rows - (int)m_rows / 2 + (i / (int)m_rows - (int)m_columns / 2) * row;
+		const int item = _sweepItem(m_sweepDir * place + m_sweepDone * row);
+		if (m_sweepDone == 0 && item != m_covers[i].line)
+		{
+			m_covers[i].color.a = 0;
+			m_covers[i].shadowColor.a = 0;
+		}
+		_loadCover(i, item, false);
+	}
+}
+
+/* From one end of the line to the other: the flow passes by, slow at the start and at the end. The
+   covers aren't eased towards their places as in a step, they are put between them. m_jump stays
+   what's left to go, so everything that waits for a jump to end waits for this too. */
+void CCoverFlow::_startSweep(int to)
+{
+	const int row = m_rows >= 3 ? (int)m_rows - 2 : 1;
+	const int cur = _currentPos();
+	const int columns = (to - cur) / row;// what's left over goes in steps afterwards
+	if (abs(columns) < 2)
+	{
+		_setJump(to - cur);
+		return;
+	}
+	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+		m_mouse[chan] = -1;
+	_loadAllCovers(cur);
+	_updateAllTargets();
+	m_jump = to - cur;
+	m_sweepFrom = cur;
+	m_sweepTo = cur + columns * row;
+	m_sweepDir = columns < 0 ? -1 : 1;
+	m_sweepColumns = min(abs(columns), max((SWEEP_GAMES - 1) / row, 2));
+	m_sweepDone = 0;
+	m_sweepTime = 0;
+	m_sweepLength = 16 + m_sweepColumns * 5 / 2;
+	m_sweepSound = 0;
+	m_sweepBlend = 0.2f;
+	/* the games between: the picked ones, or for one that isn't loaded yet one near an end that is */
+	for (int k = 0; k < SWEEP_BETWEEN; ++k)
+	{
+		const int picked = m_between[m_sweepDir > 0 ? k : SWEEP_BETWEEN - 1 - k];
+		m_sweepBetween[k] = picked;
+		for (int t = -1; t < 32; ++t)
+		{
+			const int away = SWEEP_KEEP + t / 2;
+			const int item = t < 0 ? picked : ((t & 1) ? cur + m_sweepDir * away : m_sweepTo - m_sweepDir * away);
+			bool good = item >= 0 && item < (int)m_items.size() && m_items[item].state == STATE_Ready
+				&& abs(item - cur) >= SWEEP_KEEP && abs(item - m_sweepTo) >= SWEEP_KEEP;
+			for (int u = 0; u < k && good; ++u)
+				good = m_sweepBetween[u] != item;
+			if (good)
+			{
+				m_sweepBetween[k] = item;
+				break;
+			}
+		}
+	}
+	_sweepCovers();
+	m_covers[m_range / 2].angle += _coverMovesA();
+	m_covers[m_range / 2].pos += _coverMovesP();
+	m_sweep = true;
+	m_moved = true;// the covers of the other end are loaded from now on
+}
+
+void CCoverFlow::_sweepTick(void)
+{
+	const int dir = m_sweepDir;
+	const int range = m_range;
+	const int center = range / 2;
+
+	++m_sweepTime;
+	const float time = min((float)m_sweepTime / (float)m_sweepLength, 1.f);
+	const float at = (float)m_sweepColumns * time * time * (3.f - 2.f * time);
+	const int done = (int)(at + 0.5f);
+	const float part = at - (float)done;// -0.5 to 0.5 of a column past the one in the centre
+	if (m_sweepSound > 0)
+		--m_sweepSound;
+	if (done != m_sweepDone)
+	{
+		/* each cover goes on from where it is, in its new column */
+		const int shift = dir * (done - m_sweepDone) * (int)m_rows;
+		for (int k = 0; k < range && m_sweepBlend < 1.f; ++k)
+		{
+			const int i = dir > 0 ? k : range - 1 - k;
+			CCover &cvr = m_covers[i];
+			if (i + shift < 0 || i + shift >= range)
+			{
+				_instantTarget(i);
+				continue;
+			}
+			const CCover &from = m_covers[i + shift];
+			cvr.angle = from.angle;
+			cvr.pos = from.pos;
+			cvr.scale = from.scale;
+			cvr.color = from.color;
+			cvr.shadowColor = from.shadowColor;
+			cvr.focus = from.focus;
+		}
+		const int to = m_covers[center].line + m_jump;
+		m_sweepDone = done;
+		_sweepCovers();
+		m_jump = to - m_covers[center].line;
+		if (m_sweepSound == 0)
+		{
+			_playSound(m_flipSound);
+			m_sweepSound = 6;
+		}
+	}
+	/* between its column's place and the next one's */
+	const int next = (part * dir > 0.f ? -1 : 1) * (int)m_rows;
+	const float w = fabsf(part);
+	const Vector3D moveA(_coverMovesA());
+	const Vector3D moveP(_coverMovesP());
+	for (int i = 0; i < range; ++i)
+	{
+		CCover &cvr = m_covers[i];
+		const int n = i + next < 0 || i + next >= range ? i : i + next;
+		const CCover &other = m_covers[n];
+		Vector3D angle(cvr.targetAngle + (other.targetAngle - cvr.targetAngle) * w);
+		Vector3D pos(cvr.targetPos + (other.targetPos - cvr.targetPos) * w);
+		if (i == center || n == center)
+		{
+			const float c = i == center ? 1.f - w : w;
+			angle += moveA * c;
+			pos += moveP * c;
+		}
+		const Vector3D scale(cvr.targetScale + (other.targetScale - cvr.targetScale) * w);
+		const u8 mix = (u8)(w * 255.f);
+		const u8 blend = (u8)(m_sweepBlend * 255.f);
+		cvr.angle += (angle - cvr.angle) * m_sweepBlend;
+		cvr.pos += (pos - cvr.pos) * m_sweepBlend;
+		cvr.scale += (scale - cvr.scale) * m_sweepBlend;
+		cvr.color = CColor::interpolate(cvr.color, CColor::interpolate(cvr.targetColor, other.targetColor, mix), blend);
+		cvr.shadowColor = CColor::interpolate(cvr.shadowColor, CColor::interpolate(cvr.targetShadowColor, other.targetShadowColor, mix), blend);
+		cvr.focus += (cvr.targetFocus + (other.targetFocus - cvr.targetFocus) * w - cvr.focus) * m_sweepBlend;
+		cvr.txtColor = 0;// the title comes back at the end
+		CItem &item = m_items[cvr.index];
+		item.fade = item.state == STATE_Loading ? 0 : 0xFF;
+	}
+	m_sweepBlend = min(m_sweepBlend + 0.08f, 1.f);
+	if (m_sweepTime < m_sweepLength)
+		return;
+	m_covers[center].angle -= moveA;
+	m_covers[center].pos -= moveP;
+	m_sweep = false;// first: the draw adds them again
+	m_moved = true;
+	m_delay = m_minDelay;
+	for (int i = 0; i < range; ++i)// as at the start: other games far from the centre fade in
+	{
+		const int place = i % (int)m_rows - (int)m_rows / 2 + (i / (int)m_rows - (int)m_columns / 2) * (m_rows >= 3 ? (int)m_rows - 2 : 1);
+		if (m_covers[i].line != m_sweepTo + place)
+		{
+			m_covers[i].color.a = 0;
+			m_covers[i].shadowColor.a = 0;
+		}
+	}
+	_loadAllCovers(m_sweepTo);
+	_updateAllTargets();
+	_pickBetween();
+}
+
 void CCoverFlow::tick(void)
 {
 	if (m_covers == NULL) return;
 
 	LockMutex lock(m_mutex);
 	++m_tickCount;
-	if (m_delay > 0)
-		--m_delay;
+	if (m_sweep)
+		_sweepTick();
 	else
-		_jump();
-	for (u32 i = 0; i < m_range; ++i)
-		_coverTick(i);
+	{
+		if (m_delay > 0)
+			--m_delay;
+		else
+			_jump();
+		for (u32 i = 0; i < m_range; ++i)
+			_coverTick(i);
+	}
 	m_cameraPos += (m_targetCameraPos - m_cameraPos) * 0.2f;
 	m_cameraAim += (m_targetCameraAim - m_cameraAim) * 0.2f;
 }
@@ -3635,11 +3835,14 @@ void * CCoverFlow::_coverLoader(void *obj)
 	{
 		update = cf->m_moved;
 		cf->m_moved = false;
-		firstItem = cf->m_covers[cf->m_range / 2].index;
+		firstItem = cf->m_sweep ? (u32)cf->m_sweepTo : cf->m_covers[cf->m_range / 2].index;
+		/* near an end also the games a sweep to the other end passes */
+		const u32 n = cf->m_items.size();
+		const u32 between = n > SWEEP_GAMES && (firstItem < SWEEP_GAMES || firstItem + SWEEP_GAMES >= n) ? SWEEP_BETWEEN : 0;
 		for(j = cf->m_items.size(); j >= bufferSize && !cf->m_moved && update; --j)
 		{
 			i = loopNum((j & 1) ? firstItem - (j + 1) / 2 : firstItem + j / 2, cf->m_items.size());
-			if(cf->m_items[i].state != STATE_Loading)
+			if(cf->m_items[i].state != STATE_Loading && !(between > 0 && cf->_isBetween(i)))
 			{
 				LWP_MutexLock(cf->m_mutex);
 				TexHandle.Cleanup(cf->m_items[i].texture);
@@ -3657,9 +3860,12 @@ void * CCoverFlow::_coverLoader(void *obj)
 		/* third is full then front then custom blank cover */
 		for(u8 k = 1; k < 4 && !cf->m_moved && update && ret != CL_NOMEM; k++)
 		{
-			for(j = 0; j <= bufferSize && !cf->m_moved && update && ret != CL_NOMEM; ++j)
+			for(j = 0; j <= bufferSize + between && !cf->m_moved && update && ret != CL_NOMEM; ++j)
 			{
-				i = loopNum((j & 1) ? firstItem - (j + 1) / 2 : firstItem + j / 2, cf->m_items.size());
+				if(j > bufferSize)
+					i = cf->m_between[j - bufferSize - 1];
+				else
+					i = loopNum((j & 1) ? firstItem - (j + 1) / 2 : firstItem + j / 2, cf->m_items.size());
 				cur_pos_hq = (hq_req && i == firstItem);
 				if(!cur_pos_hq && cf->m_items[i].state != STATE_Loading)
 					continue;
