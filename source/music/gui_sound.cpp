@@ -123,7 +123,8 @@ GuiSound::GuiSound(GuiSound *g)
 GuiSound::~GuiSound()
 {
 	FreeMemory();
-	VoiceUsed[this->voice] = false;
+	if(this->voice != -1)
+		VoiceUsed[this->voice] = false;
 }
 
 void GuiSound::Init()

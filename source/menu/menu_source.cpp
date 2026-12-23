@@ -670,7 +670,6 @@ bool CMenu::_Source()
 	sm_numbers_backup = m_cfg.getString(SOURCEFLOW_DOMAIN, "numbers");//backup for possible restore later
 	sm_tiers_backup = m_cfg.getString(SOURCEFLOW_DOMAIN, "tiers");
 	u8 selected_button = 0;
-	string srcThemeName = m_themeName;
 
 	SetupInput();
 	_buildSourceBtnList();// parental lock may have changed since the list was built
@@ -695,9 +694,9 @@ bool CMenu::_Source()
 			_shortcutClick();
 			_hideSource();
 			bool exitWiiflow = _Home();
-			if(exitWiiflow || m_exit || m_themeName != srcThemeName)
+			if(exitWiiflow || m_exit)
 			{
-				// exiting, reloading or new theme - leave the source menu and let the main menu handle it
+				// exiting or reloading - leave the source menu and let the main menu handle it
 				_restoreSrcTiers();
 				break;
 			}
@@ -732,9 +731,9 @@ bool CMenu::_Source()
 		{
 			_hideSource();
 			_configMain();
-			if(m_exit || m_themeName != srcThemeName)
+			if(m_exit)
 			{
-				// exiting or new theme - leave the source menu and let the main menu handle it
+				// exiting - leave the source menu and let the main menu handle it
 				_restoreSrcTiers();
 				break;
 			}
@@ -1093,6 +1092,8 @@ void CMenu::_setSrcOptions(void)
 void CMenu::_initSourceMenu()
 {
 	m_use_source = false;
+	const string prevDir = m_rebuilding ? m_sourceDir : string();
+	m_sourceDir = m_sourceBaseDir;
 	
 	/* themes in a folder of their own share source_menu/source_menu.ini; older ones can have their own */
 	if(m_themeFolder || !fsop_FileExist(fmt("%s/%s/%s", m_sourceDir.c_str(), m_themeName.c_str(), SOURCE_FILENAME)))// check for source_menu/theme/source_menu.ini
@@ -1106,37 +1107,40 @@ void CMenu::_initSourceMenu()
 	/* let wiiflow know source_menu.ini found and we will be using it */
 	m_use_source = true;
 	
-	/* Source Menu on start reset tiers before buid menus */
-	if(m_cfg.getBool("GENERAL", "source_on_start", false))
+	if(m_sourceDir != prevDir)// else made again for another theme: it stays on its page
 	{
-		m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
-		m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
-	}
+		/* Source Menu on start reset tiers before buid menus */
+		if(m_rebuilding || m_cfg.getBool("GENERAL", "source_on_start", false))
+		{
+			m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
+			m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
+		}
 	
-	sm_numbers.clear();
-	tiers.clear();
-	sm_numbers = m_cfg.getStrings(SOURCEFLOW_DOMAIN, "numbers");
-	tiers = m_cfg.getStrings(SOURCEFLOW_DOMAIN, "tiers");
-	if(tiers.size() == 0)
-	{
-		tiers.push_back(SOURCE_FILENAME);
-		sm_numbers.push_back("0");
-	}
-	sm_tier = false;
-	if(tiers.size() > 1)
-		sm_tier = true;
+		sm_numbers.clear();
+		tiers.clear();
+		sm_numbers = m_cfg.getStrings(SOURCEFLOW_DOMAIN, "numbers");
+		tiers = m_cfg.getStrings(SOURCEFLOW_DOMAIN, "tiers");
+		if(tiers.size() == 0)
+		{
+			tiers.push_back(SOURCE_FILENAME);
+			sm_numbers.push_back("0");
+		}
+		sm_tier = false;
+		if(tiers.size() > 1)
+			sm_tier = true;
 		
-	string trs = tiers[0];
-	string numbers = sm_numbers[0];
-	for(u8 i = 1; i < tiers.size(); i++)
-	{
-		trs.append(',' + tiers[i]);
-		numbers.append(',' + sm_numbers[i]);
-	}
-	m_cfg.setString(SOURCEFLOW_DOMAIN, "tiers", trs);
-	m_cfg.setString(SOURCEFLOW_DOMAIN, "numbers", numbers);
+		string trs = tiers[0];
+		string numbers = sm_numbers[0];
+		for(u8 i = 1; i < tiers.size(); i++)
+		{
+			trs.append(',' + tiers[i]);
+			numbers.append(',' + sm_numbers[i]);
+		}
+		m_cfg.setString(SOURCEFLOW_DOMAIN, "tiers", trs);
+		m_cfg.setString(SOURCEFLOW_DOMAIN, "numbers", numbers);
 	
-	_srcTierLoad(tiers[tiers.size() - 1]);
+		_srcTierLoad(tiers[tiers.size() - 1]);
+	}
 
 	_addUserLabels(m_sourceLblUser, ARRAY_SIZE(m_sourceLblUser), "SOURCE");
 	m_sourceLblTitle = _addLabel("SOURCE/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
@@ -1169,7 +1173,12 @@ void CMenu::_initSourceMenu()
 	SFont boldFont = theme.btnFont;
 	SFont bold;
 	string boldName = sfmt("%s (bold)", theme.btnFont.name);
-	if(bold.fromFile(_themePath(theme.btnFont.name).c_str(), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str())
+	vector<SFont>::iterator b = theme.fontSet.begin();
+	while(b != theme.fontSet.end() && (boldName != b->name || b->fSize != theme.btnFont.fSize))
+		++b;
+	if(b != theme.fontSet.end())// there from the last theme
+		boldFont = *b;
+	else if(bold.fromFile(_themePath(theme.btnFont.name).c_str(), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str())
 		|| bold.fromFile(fmt("%s/font.ttf", m_imgsDir.c_str()), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str()))
 	{
 		theme.fontSet.push_back(bold);// freed with the theme's fonts

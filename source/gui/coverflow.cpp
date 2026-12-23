@@ -185,6 +185,7 @@ CCoverFlow::CCoverFlow(void)
 	m_mutex = 0;
 	m_dvdskin_loaded = false;
 	m_defcovers_loaded = false;
+	m_ownFont = false;
 	m_loadingCovers = false;
 	m_coverThrdBusy = false;
 	m_renderTex = false;
@@ -241,6 +242,7 @@ bool CCoverFlow::init(const u8 *font, const u32 font_size, bool vid_50hz)
 {
 	// Load font
 	m_font.fromBuffer(font, font_size, TITLEFONT);
+	m_ownFont = true;
 	m_fontColor = CColor(0xFFFFFFFF);
 	m_titleAreaX = m_titleAreaY = m_titleAreaW = m_titleAreaH = 0.f;
 
@@ -348,8 +350,9 @@ void CCoverFlow::_titleFrame(CCover &cvr, float width, u16 style, bool ignoreNew
 
 void CCoverFlow::setFont(const SFont &font, const CColor &color)
 {
-	if(m_font.font != NULL)
-		delete m_font.font;
+	if(m_ownFont)
+		m_font.ClearData();
+	m_ownFont = false;
 	m_font = font;
 	m_fontColor = color;
 	if (m_covers != NULL)
@@ -2100,6 +2103,46 @@ bool CCoverFlow::_sortByYear(CItem item1, CItem item2)
 	return item1.hdr->year < item2.hdr->year;
 }
 
+bool CCoverFlow::_loadDefCovers(const string &imgsDir)
+{
+	if(m_pngLoadCover.empty() || TexHandle.fromImageFile(m_boxLoadingTexture, m_pngLoadCover.c_str(), GX_TF_CMPR, 32, 512) != TE_OK)
+	{
+		if(TexHandle.fromImageFile(m_boxLoadingTexture, fmt("%s/loading.png", imgsDir.c_str()), GX_TF_CMPR, 32, 512) != TE_OK)
+			return false;
+	}
+	if(m_pngNoCover.empty() || TexHandle.fromImageFile(m_boxNoCoverTexture, m_pngNoCover.c_str(), GX_TF_CMPR, 32, 512) != TE_OK)
+	{
+		if(TexHandle.fromImageFile(m_boxNoCoverTexture, fmt("%s/nopic.png", imgsDir.c_str()), GX_TF_CMPR, 32, 512) != TE_OK)
+			return false;
+	}
+	if(m_pngLoadCoverFlat.empty() || TexHandle.fromImageFile(m_flatLoadingTexture, m_pngLoadCoverFlat.c_str(), GX_TF_CMPR, 32, 512) != TE_OK)
+	{
+		if(TexHandle.fromImageFile(m_flatLoadingTexture, fmt("%s/flatloading.png", imgsDir.c_str()), GX_TF_CMPR, 32, 512) != TE_OK)
+			return false;
+	}
+	if(m_pngNoCoverFlat.empty() || TexHandle.fromImageFile(m_flatNoCoverTexture, m_pngNoCoverFlat.c_str(), GX_TF_CMPR, 32, 512) != TE_OK)
+	{
+		if(TexHandle.fromImageFile(m_flatNoCoverTexture, fmt("%s/flatnopic.png", imgsDir.c_str()), GX_TF_CMPR, 32, 512) != TE_OK)
+			return false;
+	}
+	m_defcovers_loaded = true;
+	return true;
+}
+
+void CCoverFlow::changeTextures(const string &loadingPic, const string &loadingPicFlat, const string &noCoverPic, const string &noCoverPicFlat, const string &imgsDir)
+{
+	if(m_pngLoadCover == loadingPic && m_pngLoadCoverFlat == loadingPicFlat && m_pngNoCover == noCoverPic && m_pngNoCoverFlat == noCoverPicFlat)
+		return;
+	m_pngLoadCover = loadingPic;
+	m_pngLoadCoverFlat = loadingPicFlat;
+	m_pngNoCover = noCoverPic;
+	m_pngNoCoverFlat = noCoverPicFlat;
+	if(!m_defcovers_loaded)
+		return;// start() will
+	m_defcovers_loaded = false;
+	_loadDefCovers(imgsDir);// the menu's thread, which also draws them
+}
+
 bool CCoverFlow::start(const string &m_imgsDir)
 {
 	if (m_items.empty()) return true;
@@ -2142,30 +2185,8 @@ bool CCoverFlow::start(const string &m_imgsDir)
 		m_dvdskin_loaded = true;
 	}
 	/* load the no pic or loading cover images if not already done */
-	if(!m_defcovers_loaded)
-	{
-		if(m_pngLoadCover.empty() || TexHandle.fromImageFile(m_boxLoadingTexture, m_pngLoadCover.c_str(), GX_TF_CMPR, 32, 512) != TE_OK)
-		{
-			if(TexHandle.fromImageFile(m_boxLoadingTexture, fmt("%s/loading.png", m_imgsDir.c_str()), GX_TF_CMPR, 32, 512) != TE_OK)
-				return false;
-		}
-		if(m_pngNoCover.empty() || TexHandle.fromImageFile(m_boxNoCoverTexture, m_pngNoCover.c_str(), GX_TF_CMPR, 32, 512) != TE_OK)
-		{
-			if(TexHandle.fromImageFile(m_boxNoCoverTexture, fmt("%s/nopic.png", m_imgsDir.c_str()), GX_TF_CMPR, 32, 512) != TE_OK)
-				return false;
-		}
-		if(m_pngLoadCoverFlat.empty() || TexHandle.fromImageFile(m_flatLoadingTexture, m_pngLoadCoverFlat.c_str(), GX_TF_CMPR, 32, 512) != TE_OK)
-		{
-			if(TexHandle.fromImageFile(m_flatLoadingTexture, fmt("%s/flatloading.png", m_imgsDir.c_str()), GX_TF_CMPR, 32, 512) != TE_OK)
-				return false;
-		}
-		if(m_pngNoCoverFlat.empty() || TexHandle.fromImageFile(m_flatNoCoverTexture, m_pngNoCoverFlat.c_str(), GX_TF_CMPR, 32, 512) != TE_OK)
-		{
-			if(TexHandle.fromImageFile(m_flatNoCoverTexture, fmt("%s/flatnopic.png", m_imgsDir.c_str()), GX_TF_CMPR, 32, 512) != TE_OK)
-				return false;
-		}
-		m_defcovers_loaded = true;
-	}
+	if(!m_defcovers_loaded && !_loadDefCovers(m_imgsDir))
+		return false;
 
 	/* allocate enough memory for the covers list (m_covers) based on rows * columns (m_range) */
 	if(m_covers != NULL)

@@ -78,7 +78,6 @@ bool CMenu::_homeFromMenu(void)
 
 bool CMenu::_Home(void)
 {
-	string openTheme = m_themeName;
 	m_homeDepth++;
 	m_homeClose = false;
 	_prepareStream();
@@ -87,7 +86,7 @@ bool CMenu::_Home(void)
 	auto closeWithHome = [&]()
 	{
 		m_homeClose = false;
-		if(!fromStream || m_exit || m_themeName != openTheme)// a new theme reloads WiiFlow
+		if(!fromStream || m_exit)
 			return true;
 		StreamEnd end = _playStream(true);
 		fromStream = end == STREAM_HOME;
@@ -175,8 +174,6 @@ bool CMenu::_Home(void)
 			{
 				_hideHome();
 				_ThemeMenu();
-				if(m_themeName != openTheme)// another theme: WiiFlow reloads with it, below
-					break;
 				if(m_homeClose)
 				{
 					if(closeWithHome())
@@ -217,12 +214,6 @@ bool CMenu::_Home(void)
 	m_homeClose = false;
 	StreamPlayer.Close();
 	_hideHome();
-	if(!m_exit && m_themeName != openTheme)
-	{
-		/* new theme: reload wiiflow with it (main() resets the source menu's page first) */
-		m_reload = true;
-		m_exit = true;
-	}
 	return m_exit;
 }
 

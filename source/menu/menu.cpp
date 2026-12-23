@@ -107,6 +107,9 @@ CMenu::CMenu()
 	no_input_time = 0;
 	/* Autoboot stuff */
 	m_source_autoboot = false;
+	m_texSet = &theme.texSet;
+	m_imgNames = NULL;
+	m_rebuilding = false;
 }
 
 /* an emuNAND folder setting: no slash at either end ("" = the top of the device) */
@@ -304,7 +307,8 @@ bool CMenu::init(bool usb_mounted)
 	m_fanartDir = m_cfg.getString("GENERAL", "dir_fanart", fmt("%s/fanart", m_dataDir.c_str()));
 	m_bckgrndsDir = m_cfg.getString("GENERAL", "dir_backgrounds", fmt("%s/backgrounds", m_dataDir.c_str()));
 	
-	m_sourceDir = m_cfg.getString("GENERAL", "dir_Source", fmt("%s/source_menu", m_dataDir.c_str()));
+	m_sourceBaseDir = m_cfg.getString("GENERAL", "dir_Source", fmt("%s/source_menu", m_dataDir.c_str()));
+	m_sourceDir = m_sourceBaseDir;
 	m_pluginsDir = m_cfg.getString("GENERAL", "dir_plugins", fmt("%s/plugins", m_dataDir.c_str()));
 	m_pluginDataDir = m_cfg.getString("GENERAL", "dir_plugins_data", fmt("%s/plugins_data", m_dataDir.c_str()));
 	m_cartDir = m_cfg.getString("GENERAL", "dir_cart", fmt("%s/cart_disk", m_dataDir.c_str()));
@@ -499,36 +503,15 @@ bool CMenu::init(bool usb_mounted)
 		listThemes(m_themeDir.c_str(), themes);
 		m_themeName = themes[0];
 	}
-	m_themeDataDir = fmt("%s/%s", m_themeDir.c_str(), m_themeName.c_str());
-	/* A theme is a folder, <name>/theme.ini and its images: the ini has only what differs from the
-	   shared layout, imgs/layout.ini. Older themes have all of it in <name>.ini, beside the folder.
-	   No theme at all ("default"): the shared layout and images. */
-	m_themeFolder = fsop_FileExist(fmt("%s/theme.ini", m_themeDataDir.c_str()));
-	if(m_themeFolder || !m_theme.load(fmt("%s.ini", m_themeDataDir.c_str())))
-	{
-		m_theme.load(fmt("%s/layout.ini", m_imgsDir.c_str()));
-		if(!m_themeFolder)// no theme: all from imgs, looked up the same way
-			m_themeFolder = true;
-		else
-			m_theme.merge(fmt("%s/theme.ini", m_themeDataDir.c_str()));
-	}
+	_loadThemeIni();
+	m_themeLoaded = m_themeName;
 	m_coverflow.load(fmt("%s/%s.ini", m_coverflowsDir.c_str(), m_themeName.c_str()));
 	if(!m_coverflow.loaded())
 		m_coverflow.load(fmt("%s/default.ini", m_coverflowsDir.c_str()));
 		
 	/* Init the onscreen pointer */
 	m_aa = 3;
-	CColor pShadowColor = m_theme.getColor("GENERAL", "pointer_shadow_color", CColor(0x3F000000));
-	float pShadowX = m_theme.getFloat("GENERAL", "pointer_shadow_x", 3.f);
-	float pShadowY = m_theme.getFloat("GENERAL", "pointer_shadow_y", 3.f);
-	bool pShadowBlur = m_theme.getBool("GENERAL", "pointer_shadow_blur", false);
-
-	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
-	{
-		m_cursor[chan].init(_themePath(m_theme.getString("GENERAL", fmt("pointer%i", chan+1))).c_str(),
-			m_vid.wide(), pShadowColor, pShadowX, pShadowY, pShadowBlur, chan);
-		WPAD_SetVRes(chan, m_vid.width() + m_cursor[chan].width(), m_vid.height() + m_cursor[chan].height());
-	}
+	_loadCursors();
 
 	/* Init background Music Player and song info */
 	MusicPlayer.Init(m_cfg, m_musicDir, fmt("%s/music", m_themeDataDir.c_str()));
@@ -550,6 +533,44 @@ bool CMenu::init(bool usb_mounted)
 }
 
 bool cleaned_up = false;
+/* the chosen theme's ini. Nothing that is on the screen changes yet */
+void CMenu::_loadThemeIni(void)
+{
+	m_theme.unload();
+	m_themeDataDir = fmt("%s/%s", m_themeDir.c_str(), m_themeName.c_str());
+	/* A theme is a folder, <name>/theme.ini and its images: the ini has only what differs from the
+	   shared layout, imgs/layout.ini. Older themes have all of it in <name>.ini, beside the folder.
+	   No theme at all ("default"): the shared layout and images. */
+	m_themeFolder = fsop_FileExist(fmt("%s/theme.ini", m_themeDataDir.c_str()));
+	if(m_themeFolder || !m_theme.load(fmt("%s.ini", m_themeDataDir.c_str())))
+	{
+		m_theme.load(fmt("%s/layout.ini", m_imgsDir.c_str()));
+		if(!m_themeFolder)// no theme: all from imgs, looked up the same way
+			m_themeFolder = true;
+		else
+			m_theme.merge(fmt("%s/theme.ini", m_themeDataDir.c_str()));
+	}
+	m_themeShown = m_themeName;
+	/* the backgrounds kept are another theme's under the same names */
+	m_screenBgName[0].clear();
+	m_screenBgName[1].clear();
+}
+
+void CMenu::_loadCursors(void)
+{
+	CColor pShadowColor = m_theme.getColor("GENERAL", "pointer_shadow_color", CColor(0x3F000000));
+	float pShadowX = m_theme.getFloat("GENERAL", "pointer_shadow_x", 3.f);
+	float pShadowY = m_theme.getFloat("GENERAL", "pointer_shadow_y", 3.f);
+	bool pShadowBlur = m_theme.getBool("GENERAL", "pointer_shadow_blur", false);
+
+	for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+	{
+		m_cursor[chan].init(_themePath(m_theme.getString("GENERAL", fmt("pointer%i", chan+1))).c_str(),
+			m_vid.wide(), pShadowColor, pShadowX, pShadowY, pShadowBlur, chan);
+		WPAD_SetVRes(chan, m_vid.width() + m_cursor[chan].width(), m_vid.height() + m_cursor[chan].height());
+	}
+}
+
 void CMenu::cleanup()
 {
 	if(cleaned_up)
@@ -601,17 +622,134 @@ void CMenu::_Theme_Cleanup(void)
 	TexHandle.Cleanup(m_game_overlay);
 
 	/* Everything loaded with _img: backgrounds, buttons, checkboxes, progress bars... */
-	for(TexSet::iterator texture = theme.texSet.begin(); texture != theme.texSet.end(); ++texture)
-		TexHandle.Cleanup(texture->second);
+	_freeTexSet(theme.texSet);
+	_freeTexSet(theme.menuSet);
+	_freeTexSet(theme.nextSet);
 	for(vector<SFont>::iterator font = theme.fontSet.begin(); font != theme.fontSet.end(); ++font)
 		font->ClearData();
 	for(SoundSet::iterator sound = theme.soundSet.begin(); sound != theme.soundSet.end(); ++sound)
 		sound->second->FreeMemory();
-	theme.texSet.clear();
 	theme.fontSet.clear();
 	theme.soundSet.clear();
 	m_theme.unload();
 	m_coverflow.unload();
+}
+
+void CMenu::_freeTexSet(TexSet &set)
+{
+	for(TexSet::iterator i = set.begin(); i != set.end(); ++i)
+		TexHandle.Cleanup(i->second.tex);
+	set.clear();
+}
+
+/* Loads images into m_texSet for as long as fits in a frame. next: how far it has got; true when done */
+bool CMenu::_loadSome(const vector<string> &names, u32 &next)
+{
+	const u64 start = gettime();
+	while(next < names.size() && ticks_to_millisecs(gettime() - start) < 10)
+		_img(names[next++]);
+	return next >= names.size();
+}
+
+/* The whole of WiiFlow in the theme picked in the Theme menu, which shows it already, without
+   starting again. Call it with every menu hidden: they are made anew, with their texts and states,
+   and whoever is open shows itself again. Its images are loaded first, between frames. */
+void CMenu::_applyTheme(void)
+{
+	const u64 start = gettime();
+	const string oldDir = sfmt("%s/%s", m_themeDir.c_str(), m_themeLoaded.c_str());
+	gprintf("Theme: from %s to %s\n", m_themeLoaded.c_str(), m_themeName.c_str());
+
+	vector<string> names;
+	for(TexSet::iterator i = theme.texSet.begin(); i != theme.texSet.end(); ++i)
+		names.push_back(i->first);
+	u32 next = 0;
+	/* until the fades are over and a game's banner thread is done, which uses the menus' elements */
+	while(!_loadSome(names, next) || m_bgCrossFade > 0 || m_soundThrdBusy)
+		_mainLoopCommon();
+	const u32 loaded = ticks_to_millisecs(gettime() - start);
+
+	/* from here to the end no frame is drawn, the last one stays. The GPU is done with it (render) */
+	m_btnMgr.stopSounds();
+	CoverFlow.stopSound();
+	CoverFlow.setSounds(NULL, NULL, NULL, NULL);
+	m_btnMgr.setClickSound(NULL);
+	for(SoundSet::iterator sound = theme.soundSet.begin(); sound != theme.soundSet.end(); ++sound)
+		delete sound->second;
+	theme.soundSet.clear();
+
+	/* the shared images both themes use stay, the rest of the old theme's go */
+	for(TexSet::iterator i = theme.texSet.begin(); i != theme.texSet.end(); ++i)
+	{
+		if(i->second.shared && theme.menuSet.find(i->first) == theme.menuSet.end())
+			theme.menuSet[i->first] = i->second;
+		else
+			TexHandle.Cleanup(i->second.tex);
+	}
+	theme.texSet.clear();
+	theme.texSet.swap(theme.menuSet);
+	m_texSet = &theme.texSet;
+	TexHandle.Cleanup(m_mainCustomBg[0]);
+	TexHandle.Cleanup(m_mainCustomBg[1]);
+	m_prevBg = NULL;
+
+	/* the fonts too, unless one is a theme's own file */
+	bool ownFont = false;
+	for(vector<SFont>::iterator font = theme.fontSet.begin(); font != theme.fontSet.end() && !ownFont; ++font)
+		ownFont = fsop_FileExist(sfmt("%s/%s", oldDir.c_str(), font->name).c_str())
+			|| fsop_FileExist(sfmt("%s/%s", m_themeDataDir.c_str(), font->name).c_str());
+	vector<SFont> oldFonts;
+	if(ownFont)
+		oldFonts.swap(theme.fontSet);
+
+	for(int chan = WPAD_MAX_WIIMOTES - 1; chan >= 0; chan--)
+		m_cursor[chan].cleanup();
+	_loadCursors();
+
+	const string oldFlows = sfmt("%s/%s.ini", m_coverflowsDir.c_str(), m_themeLoaded.c_str());
+	const string flows = sfmt("%s/%s.ini", m_coverflowsDir.c_str(), m_themeName.c_str());
+	const bool newFlows = fsop_FileExist(oldFlows.c_str()) || fsop_FileExist(flows.c_str());
+	if(newFlows)
+	{
+		m_coverflow.unload();
+		m_coverflow.load(flows.c_str());
+		if(!m_coverflow.loaded())
+			m_coverflow.load(fmt("%s/default.ini", m_coverflowsDir.c_str()));
+	}
+
+	m_themeLoaded = m_themeName;
+	m_rebuilding = true;
+	_buildMenus();// frees the old elements, which had the old fonts
+	m_rebuilding = false;
+	for(vector<SFont>::iterator font = oldFonts.begin(); font != oldFonts.end(); ++font)
+		font->ClearData();
+
+	if(newFlows && !CoverFlow.empty())
+	{
+		m_numCFVersions = min(max(1, m_coverflow.getInt(cf_domain, "number_of_modes", 1)), 15);
+		u32 curPos = CoverFlow._currentPos();
+		_loadCFLayout(min(max(1, _getCFVersion()), (int)m_numCFVersions));
+		CoverFlow._setCurPos(curPos);
+		CoverFlow.applySettings();
+	}
+
+	/* the flow's background, with the console's name in it */
+	char magic[sizeof(m_plugin.PluginMagicWord)];
+	memcpy(magic, m_plugin.PluginMagicWord, sizeof(magic));
+	_getCustomBgTex();
+	memcpy(m_plugin.PluginMagicWord, magic, sizeof(magic));
+
+	/* a theme's own music */
+	if(fsop_FolderExist(fmt("%s/music", oldDir.c_str())) || fsop_FolderExist(fmt("%s/music", m_themeDataDir.c_str())))
+		MusicPlayer.Init(m_cfg, m_musicDir, fmt("%s/music", m_themeDataDir.c_str()));
+
+	if(show_mem)
+	{
+		m_btnMgr.show(m_mem1FreeSize);
+		m_btnMgr.show(m_mem2FreeSize);
+	}
+	gprintf("Theme: images loaded in %u ms, menus made in %u ms, MEM1 %u and MEM2 %u free\n",
+		loaded, (u32)ticks_to_millisecs(gettime() - start) - loaded, MEM1_freesize(), MEM2_freesize());
 }
 
 void CMenu::_setAA(int aa)
@@ -650,7 +788,10 @@ void CMenu::_loadCFCfg()
 	string texNoCover = _themePath(m_theme.getString(domain, "missing_cover_box"));
 	string texLoadingFlat = _themePath(m_theme.getString(domain, "loading_cover_flat"));
 	string texNoCoverFlat = _themePath(m_theme.getString(domain, "missing_cover_flat"));
-	CoverFlow.setTextures(texLoading, texLoadingFlat, texNoCover, texNoCoverFlat);
+	if(m_rebuilding)
+		CoverFlow.changeTextures(texLoading, texLoadingFlat, texNoCover, texNoCoverFlat, m_imgsDir);
+	else
+		CoverFlow.setTextures(texLoading, texLoadingFlat, texNoCover, texNoCoverFlat);
 	// Font
 	CoverFlow.setFont(_font(domain, "font", theme.titleFont), m_theme.getColor(domain, "font_color", CColor(0xFFFFFFFF)));
 	/* the box (640x480 screen coordinates) the title stays in, e.g. the backgrounds' header bar;
@@ -956,31 +1097,12 @@ void CMenu::_loadCFLayout(int version, bool forceAA, bool otherScrnFmt)
 		m_coverflow.getFloat(domain, "blur_factor", 1.f));
 }
 
-void CMenu::_buildMenus(void)
+void CMenu::_loadThemeDefaults(void)
 {
-	m_btnMgr.init();
-	m_btnMgr.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_gui", 255));
-	m_btnMgr.setRumble(m_cfg.getBool("GENERAL", "rumble", true));
-	// Default fonts
-	theme.btnFont = _dfltFont(BUTTONFONT);
 	theme.btnFontColor = m_theme.getColor("GENERAL", "button_font_color", 0xD0BFDFFF);
-
-	theme.lblFont = _dfltFont(LABELFONT);
 	theme.lblFontColor = m_theme.getColor("GENERAL", "label_font_color", 0xD0BFDFFF);
-
-	theme.titleFont = _dfltFont(TITLEFONT);
 	theme.titleFontColor = m_theme.getColor("GENERAL", "title_font_color", 0xFFFFFFFF);
-
-	theme.txtFont = _dfltFont(TEXTFONT);
 	theme.txtFontColor = m_theme.getColor("GENERAL", "text_font_color", 0xFFFFFFFF);
-
-	// Default Sounds
-	/* the GUI has one sound: the click ([GENERAL] click_sound), played at the GUI volume when a
-	   button is used or a shortcut changes the screen. No hover or camera sounds. */
-	theme.clickSound	= _sound(theme.soundSet, m_theme.getString("GENERAL", "click_sound", "").c_str(), click_wav, click_wav_size, "default_btn_click", false);
-	theme.hoverSound	= NULL;
-	theme.cameraSound	= NULL;
-	m_btnMgr.setClickSound(theme.clickSound);
 
 	// Default textures
 	theme.btnTexL = _texture("GENERAL", "button_texture_left", "cfg_button_left.png");
@@ -1003,9 +1125,39 @@ void CMenu::_buildMenus(void)
 	theme.btnTexPlusS = _texture("GENERAL", "plus_button_texture_selected", "cfg_button_plus_s.png");
 	theme.btnTexMinus = _texture("GENERAL", "minus_button_texture", "cfg_button_minus.png");
 	theme.btnTexMinusS = _texture("GENERAL", "minus_button_texture_selected", "cfg_button_minus_s.png");
+}
+
+void CMenu::_buildMenus(void)
+{
+	if(m_rebuilding)
+		m_btnMgr.beginRebuild();
+	else
+		m_btnMgr.init();
+	m_btnMgr.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_gui", 255));
+	m_btnMgr.setRumble(m_cfg.getBool("GENERAL", "rumble", true));
+	// Default fonts
+	theme.btnFont = _dfltFont(BUTTONFONT);
+
+	theme.lblFont = _dfltFont(LABELFONT);
+
+	theme.titleFont = _dfltFont(TITLEFONT);
+
+	theme.txtFont = _dfltFont(TEXTFONT);
+
+	// Default Sounds
+	/* the GUI has one sound: the click ([GENERAL] click_sound), played at the GUI volume when a
+	   button is used or a shortcut changes the screen. No hover or camera sounds. */
+	theme.clickSound	= _sound(theme.soundSet, m_theme.getString("GENERAL", "click_sound", "").c_str(), click_wav, click_wav_size, "default_btn_click", false);
+	theme.hoverSound	= NULL;
+	theme.cameraSound	= NULL;
+	m_btnMgr.setClickSound(theme.clickSound);
+
+	_loadThemeDefaults();
 
 	// Default background, small, for the coverflow's effects
-	TexHandle.fromImageFile(m_mainBgLQ, _themePath("background.png").c_str(), GX_TF_CMPR, 64, 64);
+	if(m_gameBgLQ.data != m_mainBgLQ.data)
+		TexHandle.Cleanup(m_gameBgLQ);
+	TexHandle.fromImageFile(m_mainBgLQ, _themePath("background.png").c_str(), GX_TF_CMPR, 64, 64);// frees an old one
 	m_gameBgLQ = m_mainBgLQ;
 
 	// Build menus
@@ -1037,6 +1189,8 @@ void CMenu::_buildMenus(void)
 	_initPluginSettingsMenu();
 	_initCheckboxesMenu();
 
+	if(m_rebuilding)
+		m_btnMgr.endRebuild();
 	_loadCFCfg();
 }
 
@@ -1209,18 +1363,28 @@ TexData CMenu::_img(const string &name)
 {
 	if(name.empty())
 		return TexData();
-	TexSet::iterator i = theme.texSet.find(name);
-	if(i != theme.texSet.end())
-		return i->second;
-	TexData tex;
-	if(TexHandle.fromImageFile(tex, sfmt("%s/%s", m_themeDataDir.c_str(), name.c_str()).c_str()) != TE_OK
-		&& TexHandle.fromImageFile(tex, sfmt("%s/%s", m_imgsDir.c_str(), name.c_str()).c_str()) != TE_OK)
-		return TexData();
-	theme.texSet[name] = tex;
-	return tex;
+	if(m_imgNames != NULL)
+		m_imgNames->push_back(name);
+	TexSet::iterator i = m_texSet->find(name);
+	if(i != m_texSet->end())
+		return i->second.tex;
+	ThemeImg img;
+	img.shared = false;
+	if(TexHandle.fromImageFile(img.tex, sfmt("%s/%s", m_themeDataDir.c_str(), name.c_str()).c_str()) != TE_OK)
+	{
+		img.shared = true;
+		if(m_texSet != &theme.texSet)// for the Theme menu: the loaded theme may have it from there too
+		{
+			i = theme.texSet.find(name);
+			if(i != theme.texSet.end() && i->second.shared)
+				return i->second.tex;
+		}
+		if(TexHandle.fromImageFile(img.tex, sfmt("%s/%s", m_imgsDir.c_str(), name.c_str()).c_str()) != TE_OK)
+			return TexData();
+	}
+	(*m_texSet)[name] = img;
+	return img.tex;
 }
-
-/* the image the theme's ini names for this key, else def */
 TexData CMenu::_texture(const char *domain, const char *key, const TexData &def)
 {
 	TexData tex = _img(m_theme.getString(domain, key));
@@ -1282,9 +1446,36 @@ u16 CMenu::_textStyle(const char *domain, const char *key, u16 def, bool coverfl
 	return textStyle;
 }
 
-s16 CMenu::_addButton(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color)
+SButtonTextureSet CMenu::_btnTexSet(const char *domain)
 {
 	SButtonTextureSet btnTexSet;
+	btnTexSet.left = _texture(domain, "texture_left", theme.btnTexL);
+	btnTexSet.right = _texture(domain, "texture_right", theme.btnTexR);
+	btnTexSet.center = _texture(domain, "texture_center", theme.btnTexC);
+	btnTexSet.leftSel = _texture(domain, "texture_left_selected", theme.btnTexLS);
+	btnTexSet.rightSel = _texture(domain, "texture_right_selected", theme.btnTexRS);
+	btnTexSet.centerSel = _texture(domain, "texture_center_selected", theme.btnTexCS);
+	return btnTexSet;
+}
+
+/* these give an element that's there the shown theme's colours and images */
+void CMenu::_setBtnLook(s16 id, const char *domain, const CColor &color)
+{
+	CColor c = m_theme.getColor(domain, "color", color);
+	m_btnMgr.setBtnLook(id, _btnTexSet(domain), c);
+	if(m_theme.has(domain, "color_selected"))
+		m_btnMgr.setSelTextColor(id, m_theme.getColor(domain, "color_selected", c));
+}
+
+void CMenu::_setPicBtnLook(s16 id, const char *domain, const TexData &texNormal, const TexData &texSelected)
+{
+	TexData tex1 = _texture(domain, "texture_normal", texNormal);
+	TexData tex2 = _texture(domain, "texture_selected", texSelected);
+	m_btnMgr.setBtnTexture(id, tex1, tex2, false);
+}
+
+s16 CMenu::_addButton(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color)
+{
 	CColor c(color);
 
 	c = m_theme.getColor(domain, "color", c);
@@ -1292,14 +1483,8 @@ s16 CMenu::_addButton(const char *domain, SFont font, const wstringEx &text, int
 	y = m_theme.getInt(domain, "y", y);
 	width = m_theme.getInt(domain, "width", width);
 	height = m_theme.getInt(domain, "height", height);
-	btnTexSet.left = _texture(domain, "texture_left", theme.btnTexL);
-	btnTexSet.right = _texture(domain, "texture_right", theme.btnTexR);
-	btnTexSet.center = _texture(domain, "texture_center", theme.btnTexC);
-	btnTexSet.leftSel = _texture(domain, "texture_left_selected", theme.btnTexLS);
-	btnTexSet.rightSel = _texture(domain, "texture_right_selected", theme.btnTexRS);
-	btnTexSet.centerSel = _texture(domain, "texture_center_selected", theme.btnTexCS);
 	font = _font(domain, "font", font);
-	s16 id = m_btnMgr.addButton(font, text, x, y, width, height, c, btnTexSet, theme.clickSound, NULL);
+	s16 id = m_btnMgr.addButton(font, text, x, y, width, height, c, _btnTexSet(domain), theme.clickSound, NULL);
 	if(m_theme.has(domain, "color_selected"))// the text's colour while selected
 		m_btnMgr.setSelTextColor(id, m_theme.getColor(domain, "color_selected", c));
 	return id;
@@ -1675,19 +1860,29 @@ void CMenu::_setBg(const char *domain, const char *defDomain)
 		_setBg(m_mainBg, m_mainBg);
 		return;
 	}
+	if(!_setScreenBg(name))
+		_setBg(m_mainBg, m_mainBg);
+}
+
+/* a background by its file's name, loaded unless it's one of the last two */
+bool CMenu::_setScreenBg(const string &name)
+{
 	for(u8 i = 0; i < 2; ++i)
 		if(m_screenBg[i].data != NULL && m_screenBgName[i] == name)
 		{
 			_setBg(m_screenBg[i], m_screenBg[i]);
-			return;
+			return true;
 		}
 	/* not the one on the screen, nor, if it can be, the one still fading out */
 	const u8 i = m_nextBg == &m_screenBg[0] || (m_nextBg != &m_screenBg[1] && m_prevBg == &m_screenBg[0]) ? 1 : 0;
 	m_screenBgName[i] = name;
-	if(TexHandle.fromImageFile(m_screenBg[i], _themePath(name).c_str()) == TE_OK)
-		_setBg(m_screenBg[i], m_screenBg[i]);
-	else
-		_setBg(m_mainBg, m_mainBg);
+	if(TexHandle.fromImageFile(m_screenBg[i], _themePath(name).c_str()) != TE_OK)
+	{
+		m_screenBgName[i].clear();
+		return false;
+	}
+	_setBg(m_screenBg[i], m_screenBg[i]);
+	return true;
 }
 
 void CMenu::_updateBg(void)

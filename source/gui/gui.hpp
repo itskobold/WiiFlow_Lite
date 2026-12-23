@@ -28,6 +28,10 @@ class CButtonsMgr
 {
 public:
 	bool init();
+	/* making every element again (another theme): between the two calls the elements are added in the
+	   same order as before. endRebuild gives them the old ones' texts and states and frees those */
+	void beginRebuild(void);
+	void endRebuild(void);
 	void setRumble(bool enabled) { m_rumbleEnabled = enabled; }
 	void reserve(u32 capacity) { m_elts.reserve(capacity); }
 	s16 addButton(SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color,
@@ -48,6 +52,8 @@ public:
 	void setHighlight(s16 id, bool highlight = true);// drawn as selected, whatever is selected
 	void setFixedSize(s16 id, bool fixedSize = true);// not enlarged when selected or clicked
 	void setSelTextColor(s16 id, const CColor &color);// a button's text colour while selected
+	void setBtnLook(s16 id, const SButtonTextureSet &texSet, const CColor &color);// all its images and its text's colour, selected or not
+	void setTextColor(s16 id, const CColor &color);
 	void setTexture(s16 id ,TexData &bg);
 	void setTexture(s16 id, TexData &bg, int width, int height);
 	void setTexture(s16 id, TexData &bg, int x_pos, int y_pos, int width, int height);
@@ -96,6 +102,9 @@ private:
 	};
 	struct SElement
 	{
+		wstringEx str;// its text as given, for endRebuild
+		u32 strLine;
+		bool strUnwrap;
 		SHideParam hideParam;
 		EltType t;
 		bool visible;
@@ -117,7 +126,7 @@ private:
 		virtual ~SElement(void) { }
 		virtual void tick(void);
 	protected:
-		SElement(void) { }
+		SElement(void) : strLine(0), strUnwrap(false) { }
 	};
 	struct SButton : public SElement
 	{
@@ -160,6 +169,7 @@ private:
 	};
 private:
 	vector<SElement*> m_elts;
+	vector<SElement*> m_oldElts;// between beginRebuild and endRebuild
 	s32 m_selected[WPAD_MAX_WIIMOTES];
 	bool m_preselected = false;// m_selected[0] is from the menu or the d-pad, not from the first pointer
 	bool m_rumbleEnabled;

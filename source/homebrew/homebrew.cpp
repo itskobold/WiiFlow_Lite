@@ -35,6 +35,8 @@ extern const u32 wfstub_bin_size;
 
 u8 valid = 0;
 
+static bool moveDol = false;// the booter is next: homebrew_ptr has to be at EXECUTE_ADDR
+
 static vector<string> Arguments;
 
 static bool IsDollZ(u8 *buf)
@@ -91,10 +93,26 @@ bool LoadHomebrew(const char *filepath)
 
 	if(filesize <= ((u32)BOOTER_ADDR - (u32)EXECUTE_ADDR))
 	{
-		if(!fsop_ReadFileLoc(filepath, filesize, EXECUTE_ADDR))
+		/* EXECUTE_ADDR is in the middle of the memory WiiFlow still uses: the dol read straight to it
+		   overwrote whatever was there (images, the music's buffers), and they the dol. It waits in
+		   memory of its own; JumpToEntry moves it, once nothing else runs */
+		if(homebrew_ptr != NULL && homebrew_ptr != (char*)EXECUTE_ADDR)
+			free(homebrew_ptr);
+		homebrew_ptr = NULL;
+		u8 *buf = (u8*)MEM2_alloc(filesize);
+		if(buf == NULL)
+		{
+			gprintf("No %u bytes free for the dol: read to where it runs from\n", filesize);
+			buf = EXECUTE_ADDR;
+		}
+		if(!fsop_ReadFileLoc(filepath, filesize, buf))
+		{
+			if(buf != EXECUTE_ADDR)
+				free(buf);
 			return false;// don't boot a partly read dol
-		DCFlushRange(EXECUTE_ADDR, filesize);
-		homebrew_ptr = (char*)EXECUTE_ADDR;
+		}
+		DCFlushRange(buf, filesize);
+		homebrew_ptr = (char*)buf;
 		homebrew_size = filesize;
 		return true;
 	}
@@ -158,7 +176,7 @@ void writeStub()
 //extern "C" { void __exception_closeall(); }
 void BootHomebrew()
 {
-	if(!IsDollZ(EXECUTE_ADDR) && !IsSpecialELF(EXECUTE_ADDR))
+	if(!IsDollZ((u8*)homebrew_ptr) && !IsSpecialELF((u8*)homebrew_ptr))
 		SetupARGV();
 	else
 		gprintf("Homebrew Boot Arguments disabled\n");
@@ -167,6 +185,7 @@ void BootHomebrew()
 	DCFlushRange(BOOTER_ADDR, appbooter_size);
 	ICInvalidateRange(BOOTER_ADDR, appbooter_size);
 	free(appbooter_ptr);
+	moveDol = true;
 	JumpToEntry(BOOTER_ENTRY);
 	
 	/*u32 cpu_isr;
@@ -187,6 +206,11 @@ void JumpToEntry(entry EntryPoint)
 	u32 level = IRQ_Disable();// does _CPU_ISR_Disable()
 	//__IOS_ShutdownSubsystems();
 	__exception_closeall();
+	if(moveDol && homebrew_ptr != (char*)EXECUTE_ADDR)
+	{
+		memmove(EXECUTE_ADDR, homebrew_ptr, homebrew_size);
+		DCFlushRange(EXECUTE_ADDR, homebrew_size);
+	}
 	//__lwp_thread_closeall(); //dont like it but whatever
 	asm volatile (
 		"lis %r3, AppEntrypoint@h\n"

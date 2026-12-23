@@ -182,6 +182,7 @@ void CMenu::_makeControlsIcon(const TexData &settings, const TexData &settingsSe
 {
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameCtrlTex); ++i)
 		TexHandle.Cleanup(m_gameCtrlTex[i]);
+	m_gameCtrlState = -1;
 	TexData icon;
 	if(TexHandle.fromPNG(icon, ctrlpad_png, GX_TF_RGBA8) != TE_OK)
 		return;

@@ -113,7 +113,7 @@ void CMenu::_getCustomBgTex()
 		if(strlen(m_plugin.PluginMagicWord) == 8)
 			fn = m_platform.getString("PLUGINS", m_plugin.PluginMagicWord, "");
 	}
-	if(fn.length() > 0)
+	if(fn.length() > 0 || m_themeFolder)// (without a name the header strip is still there, under the title)
 	{
 		/* A whole image of the theme's own, else one composed from the theme's parts. Themes in the
 		   older layout: from the backgrounds folder, for the theme, then for any. */
@@ -367,7 +367,6 @@ void CMenu::_showCF(bool refreshList)
 
 int CMenu::main(void)
 {
-	string prevTheme = m_themeName;
 	bool m_source_on_start = m_cfg.getBool("GENERAL", "source_on_start", false);
 	bool bheld = false;// bheld to indicate btn b was pressed or held
 	bool bUsed = false;// bused to indicate that it was actually used for something
@@ -469,12 +468,6 @@ int CMenu::main(void)
 					m_refreshGameList = _Source();
 					if(m_exit || m_reload)// exit or reboot chosen in the Home Menu
 						break;
-					if(prevTheme != m_themeName)
-					{
-						/* new theme chosen via the Home Menu - exit wiiflow and reload */
-						m_reload = true;
-						break;
-					}
 					if(BTN_B_HELD)
 						bUsed = true;
 					_getCustomBgTex();
@@ -494,12 +487,6 @@ int CMenu::main(void)
 			_hideMain();
 			if(_Home())
 				break;// if exit or shutdown option was selected then exit wiiflow
-			if(prevTheme != m_themeName)
-			{
-				/* new theme - exit wiiflow and reload */
-				m_reload = true;// reload for new theme
-				break;
-			}
 			if(BTN_B_HELD)
 			{
 				bheld = true;
@@ -554,12 +541,6 @@ int CMenu::main(void)
 				_keepCurrentItem();
 				_hideMain();
 				_configMain();
-				if(prevTheme != m_themeName)
-				{
-					// new theme - exit wiiflow and reload
-					m_reload = true;// reload for new theme
-					break;
-				}
 				if(BTN_B_HELD)
 				{
 					bheld = true;
@@ -830,13 +811,8 @@ int CMenu::main(void)
 				CoverFlow.mouse(chan, -1, -1);
 		}
 	}
-	if(m_reload)// rebooting wiiflow (forced in Home Menu or new theme)
+	if(m_reload)// rebooting wiiflow (forced in Home Menu)
 	{
-		if(prevTheme != m_themeName)// new theme: its source menu starts from the first page
-		{
-			m_cfg.remove(SOURCEFLOW_DOMAIN, "numbers");
-			m_cfg.remove(SOURCEFLOW_DOMAIN, "tiers");
-		}
 		vector<string> arguments = _getMetaXML(fmt("%s/boot.dol", m_appDir.c_str()));
 		_launchHomebrew(fmt("%s/boot.dol", m_appDir.c_str()), arguments);
 		return 0;
@@ -856,7 +832,12 @@ void CMenu::_initMainMenu()
 
 	m_mainBg = _bgTexture("MAIN/BG");
 	if(TexHandle.fromImageFile(bgLQ, _themePath(m_theme.getString("MAIN/BG", "texture")).c_str(), GX_TF_CMPR, 64, 64) == TE_OK)
+	{
+		if(m_gameBgLQ.data == m_mainBgLQ.data)
+			m_gameBgLQ = bgLQ;
+		TexHandle.Cleanup(m_mainBgLQ);
 		m_mainBgLQ = bgLQ;
+	}
 
 	_addUserLabels(m_mainLblUser, ARRAY_SIZE(m_mainLblUser), "MAIN");
 
@@ -878,9 +859,9 @@ void CMenu::_initMainMenu()
 	m_mainBtnNext = _addPicButton("MAIN/NEXT_BTN", "btnnext.png", "buttons/btnnexts.png", 540, 146, 80, 80);
 	m_mainBtnPrev = _addPicButton("MAIN/PREV_BTN", "btnprev.png", "buttons/btnprevs.png", 20, 146, 80, 80);
 
-	m_mainLblMessage = _addLabel("MAIN/MESSAGE", theme.lblFont, L"", 40, 40, 560, 140, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
+	m_mainLblMessage = _addLabel("MAIN/MESSAGE", theme.lblFont, L"", 40, 40, 560, 140, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE, emptyTex);
 	m_mainLblLetter = _addLabel("MAIN/LETTER", theme.titleFont, L"", 540, 40, 80, 80, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, emptyTex);
-	m_mainLblNotice = _addLabel("MAIN/NOTICE", theme.txtFont, L"", 340, 40, 280, 80, theme.titleFontColor, FTGX_JUSTIFY_RIGHT | FTGX_ALIGN_MIDDLE);
+	m_mainLblNotice = _addLabel("MAIN/NOTICE", theme.txtFont, L"", 340, 40, 280, 80, theme.titleFontColor, FTGX_JUSTIFY_RIGHT | FTGX_ALIGN_MIDDLE, emptyTex);
 	m_mainLblCurMusic = _addLabel("MAIN/MUSIC", theme.txtFont, L"", 0, 10, 640, 32, theme.txtFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 
 	m_mem1FreeSize = _addLabel("MEM1", theme.btnFont, L"", 40, 300, 480, 56, theme.btnFontColor, FTGX_JUSTIFY_LEFT, emptyTex);

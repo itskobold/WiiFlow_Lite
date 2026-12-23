@@ -135,7 +135,9 @@ private:
 	s16 m_showtimer;
 	s16 m_musicTimer;
 	string m_curLanguage;
-	string m_themeName;
+	string m_themeName;// the chosen theme
+	string m_themeShown;// the one m_theme and the Theme menu's looks are of
+	string m_themeLoaded;// the one everything else is of
 
 // Dir strings
 	string m_appDir;
@@ -170,6 +172,7 @@ private:
 	string m_bckgrndsDir;
 
 	string m_sourceDir;
+	string m_sourceBaseDir;// without an older theme's own folder in it
 	string m_pluginsDir;
 	string m_pluginDataDir;
 	string m_cartDir;
@@ -591,11 +594,18 @@ private:
 	bool m_show_zone_game;
 
 // GUI Theme stuff
-	typedef std::map<string, TexData> TexSet;
+	struct ThemeImg
+	{
+		TexData tex;
+		bool shared;// from the shared images, not the theme's
+	};
+	typedef std::map<string, ThemeImg> TexSet;
 	typedef std::map<string, GuiSound*> SoundSet;
 	struct SThemeData
 	{
 		TexSet texSet;
+		TexSet menuSet;// the Theme menu's while it shows another theme than the loaded one
+		TexSet nextSet;// the one being loaded
 		vector<SFont> fontSet;
 		SoundSet soundSet;
 		SFont btnFont;
@@ -632,6 +642,15 @@ private:
 	};
 	SThemeData theme;
 	
+	TexSet *m_texSet;// the one _img looks in and loads to: texSet but in the Theme menu
+	vector<string> *m_imgNames;// when set, _img notes what it's asked for
+	bool m_rebuilding;// _buildMenus is making the menus again, for another theme
+	void _loadThemeIni(void);
+	void _loadThemeDefaults(void);// its colours and images for elements without their own
+	void _loadCursors(void);
+	void _freeTexSet(TexSet &set);
+	bool _loadSome(const vector<string> &names, u32 &next);
+	void _applyTheme(void);
 	void _buildMenus(void);
 	SFont _dfltFont(u32 fontSize, u32 lineSpacing, u32 weight, u32 index, const char *genKey);
 	SFont _font(const char *domain, const char *key, SFont def_font);
@@ -643,6 +662,9 @@ private:
 	TexData _bgTexture(const char *domain) { return _texture(domain, "texture", "background.png"); }
 	GuiSound *_sound(CMenu::SoundSet &soundSet, const char *filename, const u8 * snd, u32 len, const char *name, bool isAllocated);
 	u16 _textStyle(const char *domain, const char *key, u16 def, bool coverflow = false);
+	SButtonTextureSet _btnTexSet(const char *domain);
+	void _setBtnLook(s16 id, const char *domain, const CColor &color);
+	void _setPicBtnLook(s16 id, const char *domain, const TexData &texNormal, const TexData &texSelected);
 	s16 _addButton(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color);
 	s16 _addPicButton(const char *domain, const TexData &texNormal, const TexData &texSelected, int x, int y, u32 width, u32 height);
 	s16 _addPicButton(const char *domain, const char *defNormal, const char *defSelected, int x, int y, u32 width, u32 height);
@@ -816,6 +838,8 @@ private:
 	string _soundscapePath(void);
 	void _ThemeMenu(void);
 	void _themeSpin(int i, int direction);
+	void _themeLook(void);
+	void _themePreview(bool now = false);
 	bool _themeSliders(void);
 	void _setThemeSlider(int i, int volume);
 	void _drawThemeKnob(int i, bool hot);
@@ -1090,6 +1114,7 @@ private:
 	void _setMainBg(void);
 	void _setBg(const TexData &bgTex, const TexData &bglqTex);
 	void _setBg(const char *domain, const char *defDomain = NULL);
+	bool _setScreenBg(const string &name);
 	void _updateBg(void);
 	void _drawBg(void);
 

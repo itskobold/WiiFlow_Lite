@@ -293,6 +293,8 @@ void CMenu::_game(bool launch)
 				break;
 			}
 			_showGame();
+			_updateControlsBtn(hdr);// their images are new after another theme
+			_updateSettingsBtn(hdr);
 			if(!coverFlipped)
 				m_banner.SetShowBanner(true);
 		}

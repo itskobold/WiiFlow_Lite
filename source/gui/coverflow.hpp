@@ -97,6 +97,8 @@ public:
 	bool getBoxMode(void) const { return m_box;}
 	void setBufferSize(u32 numCovers);
 	void setTextures(const std::string &loadingPic, const std::string &loadingPicFlat, const std::string &noCoverPic, const std::string &noCoverPicFlat);
+	/* the theme's cover stand-ins changed: loads them again */
+	void changeTextures(const string &loadingPic, const string &loadingPicFlat, const string &noCoverPic, const string &noCoverPicFlat, const string &imgsDir);
 	void setFont(const SFont &font, const CColor &color);
 	void setTitleArea(int x, int y, int width, int height);// width 0 = titles placed in 3D by the layout
 	void setRange(u32 rows, u32 columns);
@@ -245,6 +247,7 @@ private:
 	};
 	enum CLRet { CL_OK, CL_ERROR, CL_NOMEM, CL_READFAIL };// CL_READFAIL: the card failed to read, try again later
 private:
+	bool _loadDefCovers(const string &imgsDir);
 	Mtx44 m_projMtx;
 	Mtx m_viewMtx;
 	Vector3D m_cameraPos;
@@ -284,6 +287,7 @@ private:
 	std::string m_pngNoCoverFlat;
 	u32 m_numBufCovers;
 	SFont m_font;
+	bool m_ownFont;// the first one, from init: the others belong to the menu's theme
 	CColor m_fontColor;
 	/* the screen box (640x480 coordinates) the title is drawn in, fixed: one line, made smaller
 	   to fit when it's too long; width 0 = off */
