@@ -108,9 +108,6 @@ private:
 	volatile bool m_showWaitMessage;
 	volatile bool m_WaitThreadRunning;
 	volatile bool m_showingWaitMessages;
-	void _checkWaitPicture(const TexData &tex, bool bar);
-	void _checkWaitScreen(void);
-	void _logWaitChecks(void);
 	vector<TexData> m_waitMessages;
 	// 
 	static const int _stencilWidth;

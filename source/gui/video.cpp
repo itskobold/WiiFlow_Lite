@@ -597,156 +597,10 @@ void CVideo::waitMessage(const vector<TexData> &tex, float delay)// start wait i
 	}
 }
 
-/* The wait pictures' check: now and then one is garbled until the next. The same picture always gives
-   the same texture and the same screen, so sums of both tell which of them went wrong. Only noted in
-   the thread (small stack), hideWaitMessage logs it. */
-#define WAIT_BANDS	16
-struct WaitSum
-{
-	const u8 *data;
-	u32 tex;
-	u32 screen[WAIT_BANDS];
-	bool haveScreen;
-};
-struct WaitFault
-{
-	char kind;// t: texture changed, d: drawn differently, o: screen written over
-	u8 picture;
-	u16 bands;// which of the screen's 16 bands, from the top
-	u32 drawn;// after this many pictures
-	char log[48];// the last line logged then
-};
-static WaitSum waitSums[16];
-static WaitFault waitFaults[8];
-static u32 waitFaultCount = 0;
-static u32 waitDrawn = 0;
-static u32 waitScreen[WAIT_BANDS];
-static int waitPicture = -1;
-static u8 *waitBad = NULL;// the first garbled screen, for the SD card
-static u32 waitBadSize = 0;
-
-static u32 _waitSum(const void *data, u32 size)
-{
-	const u32 *p = (const u32 *)data;
-	u32 sum = 0;
-	for(u32 i = size / 4; i > 0; --i)
-		sum = ((sum << 1) | (sum >> 31)) ^ *p++;
-	return sum;
-}
-
-static void _waitFault(char kind, u16 bands)
-{
-	if(waitFaultCount < 8)
-	{
-		waitFaults[waitFaultCount].kind = kind;
-		waitFaults[waitFaultCount].picture = waitPicture;
-		waitFaults[waitFaultCount].bands = bands;
-		waitFaults[waitFaultCount].drawn = waitDrawn;
-		memcpy(waitFaults[waitFaultCount].log, gprintfLast, 48);
-	}
-	++waitFaultCount;
-}
-
-static void _waitScreenSums(void *fb, u32 size, u32 *sums)
-{
-	u32 band = (size / WAIT_BANDS) & ~31;
-	u8 *p = (u8 *)MEM_K1_TO_K0(fb);
-	DCInvalidateRange(p, band * WAIT_BANDS);// nothing writes it through the cache
-	for(u32 i = 0; i < WAIT_BANDS; ++i)
-		sums[i] = _waitSum(p + i * band, band);
-}
-
-/* after render(): the picture on screen now */
-void CVideo::_checkWaitPicture(const TexData &tex, bool bar)
-{
-	++waitDrawn;
-	waitPicture = -1;
-	for(int i = 0; i < 16 && waitPicture < 0; ++i)
-	{
-		if(waitSums[i].data == NULL)
-		{
-			waitSums[i].data = tex.data;
-			waitSums[i].tex = _waitSum(tex.data, tex.dataSize);
-			waitSums[i].haveScreen = false;
-		}
-		if(waitSums[i].data == tex.data)
-			waitPicture = i;
-	}
-	_waitScreenSums(m_frameBuf[m_curFB ^ 1], 2 * m_rmode->fbWidth * m_rmode->xfbHeight, waitScreen);
-	if(waitPicture < 0)
-		return;
-	WaitSum &w = waitSums[waitPicture];
-	DCFlushRange(tex.data, tex.dataSize);// what the GPU sees
-	if(_waitSum(tex.data, tex.dataSize) != w.tex)
-		_waitFault('t', 0);
-	if(bar)
-		return;
-	u16 bands = 0;
-	for(u32 i = 0; i < WAIT_BANDS; ++i)
-	{
-		if(w.haveScreen && w.screen[i] != waitScreen[i])
-			bands |= 1 << i;
-		else if(!w.haveScreen)
-			w.screen[i] = waitScreen[i];
-	}
-	w.haveScreen = true;
-	if(bands != 0)
-	{
-		_waitFault('d', bands);
-		u32 size = 2 * m_rmode->fbWidth * m_rmode->xfbHeight;
-		if(waitBad == NULL && (waitBad = (u8 *)MEM2_alloc(size)) != NULL)
-		{
-			memcpy(waitBad, MEM_K1_TO_K0(m_frameBuf[m_curFB ^ 1]), size);
-			waitBadSize = size;
-		}
-	}
-}
-
-/* before the next picture: is the one on screen still as it was drawn? */
-void CVideo::_checkWaitScreen(void)
-{
-	if(waitDrawn == 0)
-		return;
-	u32 now[WAIT_BANDS];
-	_waitScreenSums(m_frameBuf[m_curFB ^ 1], 2 * m_rmode->fbWidth * m_rmode->xfbHeight, now);
-	u16 bands = 0;
-	for(u32 i = 0; i < WAIT_BANDS; ++i)
-		if(now[i] != waitScreen[i])
-			bands |= 1 << i;
-	if(bands != 0)
-		_waitFault('o', bands);
-}
-
-void CVideo::_logWaitChecks(void)
-{
-	if(waitDrawn == 0)
-		return;
-	gprintf("Wait pictures: %u drawn, %u faults\n", waitDrawn, waitFaultCount);
-	for(u32 i = 0; i < waitFaultCount && i < 8; ++i)
-		gprintf("  picture %i, after %u: %s, bands %04x, log: %s\n", waitFaults[i].picture, waitFaults[i].drawn,
-			waitFaults[i].kind == 't' ? "texture changed" : waitFaults[i].kind == 'd' ? "drawn differently" : "screen written over",
-			waitFaults[i].bands, waitFaults[i].log);
-	if(waitBad == NULL)
-		return;
-	FILE *f = fopen("sd:/wiiflow_bad_logo.yuv", "wb");
-	if(f != NULL)
-	{
-		fwrite(waitBad, 1, waitBadSize, f);
-		fclose(f);
-		gprintf("  screen saved, %u wide\n", m_rmode->fbWidth);
-	}
-	MEM2_free(waitBad);
-	waitBad = NULL;
-}
-
 void * CVideo::_showWaitMessages(void *obj)// wait images thread
 {
 	CVideo *m = static_cast<CVideo *>(obj);
 	m->m_showingWaitMessages = true;
-	waitDrawn = 0;
-	waitFaultCount = 0;
-	for(int i = 0; i < 16; ++i)
-		waitSums[i].haveScreen = false;// compared within one logo: later ones differ a little from the first after the start
 	u32 frames = m->m_waitMessageDelay * 50;// set delay start
 	u32 waitFrames = frames;// set delay counter to delay start
 
@@ -768,10 +622,7 @@ void * CVideo::_showWaitMessages(void *obj)// wait images thread
 		bool progChanged = prog != lastProg;
 		if(waitFrames == 0 || progChanged)// if delay count reaches 0 or progress changed
 		{
-			m->_checkWaitScreen();
-			const TexData &shown = *waitItr;
-			bool bar = m->m_waitProgress >= 0.f;
-			m->waitMessage(shown);// draw frame image + optional progress bar
+			m->waitMessage(*waitItr);// draw frame image + optional progress bar
 			lastProg = prog;
 			if(waitFrames == 0)
 			{
@@ -783,7 +634,6 @@ void * CVideo::_showWaitMessages(void *obj)// wait images thread
 				waitFrames = frames;// reset delay count
 			}
 			m->render();
-			m->_checkWaitPicture(shown, bar || m->m_waitProgress >= 0.f);
 		}
 		else
 			VIDEO_WaitVSync();
@@ -807,7 +657,6 @@ void CVideo::hideWaitMessage()// stop wait images thread and wii disc slot light
 		while(m_showingWaitMessages)
 			usleep(50);
 		LWP_JoinThread(waitThread, NULL);
-		_logWaitChecks();
 		/* end light thread */
 		//wiiLightEndThread();
 		m_WaitThreadRunning = false;
