@@ -448,6 +448,6 @@ void CMenu::_textThemeMenu(void)
 	m_btnMgr.setText(btnBack, _t("cfg10", L"Back"));
 	m_btnMgr.setText(lblSpin[SPIN_THEME], _t("home18", L"Theme"));
 	m_btnMgr.setText(lblSpin[SPIN_SOUNDSCAPE], _t("thsoundscapes", L"Soundscape"));
-	m_btnMgr.setText(lblSlider[SLIDER_MUSIC], _t("thmusic", L"Music Vol"));
-	m_btnMgr.setText(lblSlider[SLIDER_SOUNDSCAPE], _t("thsoundscape", L"Soundscape Vol"));
+	m_btnMgr.setText(lblSlider[SLIDER_MUSIC], _t("thmusic", L"Music Volume"));
+	m_btnMgr.setText(lblSlider[SLIDER_SOUNDSCAPE], _t("thsoundscape", L"Soundscape Volume"));
 }
