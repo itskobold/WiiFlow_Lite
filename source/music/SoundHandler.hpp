@@ -37,6 +37,9 @@ class SoundHandler
 public:
 	void Init();
 	void Cleanup();
+	/* the thread alone, around an IOS reload: the decoders stay */
+	void StopThread();
+	void StartThread();
 
 	void AddDecoder(int voice, const char *filepath);
 	void AddDecoder(int voice, const u8 *snd, int len);
@@ -66,6 +69,7 @@ protected:
 	lwpq_t ThreadQueue;
 	mutex_t DecoderLock;
 	bool LockReady;
+	bool ThreadRunning;
 	volatile u32 LockWaiters;
 	bool Decoding;
 	bool ExitRequested;

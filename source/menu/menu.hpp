@@ -1155,6 +1155,7 @@ private:
 	void _Theme_Cleanup();
 	void _stopSounds(void);
 	void TempLoadIOS(int IOS = 0);
+	void _freeForLaunch();
 	void exitHandler(int ExitTo);
 	const char *_domainFromView(void);
 	void _showWaitMessage();

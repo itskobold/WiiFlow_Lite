@@ -41,27 +41,41 @@ const u32 SoundHandler::SoundStackSize = 32768;
 
 void SoundHandler::Init()
 {
-	Decoding = false;
-	ExitRequested = false;
 	for(u32 i = 0; i < MAX_DECODERS; ++i)
 		DecoderList[i] = NULL;
 
 	LockWaiters = 0;
 	LockReady = LWP_MutexInit(&DecoderLock, true) == 0;
-	LWP_InitQueue(&ThreadQueue);// before the thread runs: ThreadSignal can come first
-	LWP_CreateThread(&SoundThread, UpdateThread, this, SoundStack, SoundStackSize, 64);
+	StartThread();
 	gprintf("Running sound thread\n");
+}
+
+void SoundHandler::StartThread()
+{
+	if(ThreadRunning || !LockReady)
+		return;
+	Decoding = false;
+	ExitRequested = false;
+	LWP_InitQueue(&ThreadQueue);// before the thread runs: ThreadSignal can come first
+	ThreadRunning = LWP_CreateThread(&SoundThread, UpdateThread, this, SoundStack, SoundStackSize, 64) >= 0;
+}
+
+void SoundHandler::StopThread()
+{
+	if(!ThreadRunning)
+		return;
+	ExitRequested = true;
+	ThreadSignal();
+	LWP_JoinThread(SoundThread, NULL);
+	SoundThread = LWP_THREAD_NULL;
+	ThreadRunning = false;
 }
 
 void SoundHandler::Cleanup()
 {
 	gprintf("Stopping sound thread\n");
 
-	ExitRequested = true;
-	ThreadSignal();
-	LWP_JoinThread(SoundThread, NULL);
-	SoundThread = LWP_THREAD_NULL;
-
+	StopThread();
 	ClearDecoderList();
 	if(LockReady)
 	{

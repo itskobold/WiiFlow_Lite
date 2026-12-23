@@ -5,6 +5,7 @@
 #include <ogc/lwp_watchdog.h>
 
 #include "menu.hpp"
+#include "banner/BannerWindow.hpp"
 #include "types.h"
 #include "booter/external_booter.hpp"
 #include "channel/channel_launcher.h"
@@ -1213,6 +1214,17 @@ bool CMenu::_loadFile(u8 * &buffer, u32 &size, const char *path, const char *fil
 	return true;
 }
 
+/* before the IOS reload of a launch: the sounds, banner and covers aren't needed any more. From here on
+   a launch that fails shows its error (theme and fonts stay for that) and WiiFlow ends, see _launch */
+void CMenu::_freeForLaunch()
+{
+	_stopGameSoundThread();
+	_stopSounds();
+	m_gameSound.FreeMemory();
+	m_banner.DeleteBanner();
+	CoverFlow.clear();
+}
+
 /* used by wii and channel games to load the cIOS to use for the game */
 /* plugins, apps, and gamecube games don't use cIOS */
 /* forceReload: reload the cIOS even when WiiFlow already runs on it, so its fakemote reads the
@@ -1230,6 +1242,7 @@ int CMenu::_loadGameIOS(u8 gameIOS, int userIOS, const char *id, bool RealNAND_C
 	if(RealNAND_Channels && IOS_GetType(mainIOS) == IOS_TYPE_STUB)
 	{
 		/* doesn't use cIOS so we don't check userIOS */
+		_freeForLaunch();
 		bool ret = loadIOS(gameIOS, false);//load game requested IOS and do not remount sd and USB 
 		if(has_enabled_providers() || m_use_wifi_gecko)
 			_initAsyncNetwork();// needed after IOS change
@@ -1278,6 +1291,7 @@ int CMenu::_loadGameIOS(u8 gameIOS, int userIOS, const char *id, bool RealNAND_C
 	// now we reload to this cios slot if we need to
 	if(slot != CurrentIOS.Version || forceReload)
 	{
+		_freeForLaunch();
 		bool ret = reloadIOS(slot, true);//load cIOS requested and then remount sd and USB devices
 		if(has_enabled_providers() || m_use_wifi_gecko)
 			_initAsyncNetwork();// always seem to do netinit after changing IOS

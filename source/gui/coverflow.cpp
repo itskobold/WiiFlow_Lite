@@ -662,7 +662,11 @@ void CCoverFlow::stopCoverLoader(bool empty)
 		if(LWP_ThreadIsSuspended(coverLoaderThread))
 			LWP_ResumeThread(coverLoaderThread);
 		while(m_coverThrdBusy)
+		{
+			if(empty)// it may wait for this thread to draw a cover for it: that one is thrown away
+				m_renderTex = false;
 			usleep(50);
+		}
 
 		LWP_JoinThread(coverLoaderThread, NULL);
 		coverLoaderThread = LWP_THREAD_NULL;
