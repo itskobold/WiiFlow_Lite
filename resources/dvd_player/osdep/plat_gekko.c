@@ -37,6 +37,7 @@
 #include <ogcsys.h>
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
+#include <ogc/machine/processor.h>
 #include <ogc/usbstorage.h>
 #include <ogc/dvd.h>
 #include <sdcard/wiisd_io.h>
@@ -294,7 +295,7 @@ static int poll_buttons(void)
 	return 0;
 }
 
-/* The controllers are never shut down. libogc's WPAD_Shutdown() has waits without a
+/* WPAD is never shut down, the controllers are only turned off (controllers_off). libogc's WPAD_Shutdown() has waits without a
    limit (for its thread that saves the pairings, IOS and the Bluetooth adapter), and
    leaving hung in it: a black screen instead of WiiFlow. WiiFlow's return stub
    launches a title, which restarts IOS, and that ends the Bluetooth connection too.
@@ -320,6 +321,55 @@ static void start_input(void)
 		wpad_starting = false;
 		PAD_Init();
 		wpad_started = true;
+	}
+}
+
+/* libbte's, not in the public headers: the active Bluetooth links (the fields used
+   here; the rest of struct hci_link follows) and the HCI Disconnect command */
+struct link_addr { u8 addr[6]; };
+struct link { struct link *next; struct link_addr bdaddr; };
+extern struct link *hci_active_links;
+extern s8 hci_disconnect(struct link_addr *bdaddr, u8 reason);
+#define USER_ENDED 0x13
+
+static bool link_active(const struct link_addr *addr)
+{
+	bool found = false;
+	u32 level;
+
+	_CPU_ISR_Disable(level);
+	for (struct link *l = hci_active_links; l && !found; l = l->next)
+		found = !memcmp(l->bdaddr.addr, addr->addr, 6);
+	_CPU_ISR_Restore(level);
+	return found;
+}
+
+/* Turn the controllers off, as WiiFlow does (Sys_TurnOffControllers): end each
+   Bluetooth link, one at a time and at most 1 second each. Otherwise they stay on
+   until they notice that the Wii is gone. */
+static void controllers_off(void)
+{
+	struct link_addr addrs[8];
+	int count = 0;
+	u32 level;
+
+	if (!wpad_started)
+		return;
+	_CPU_ISR_Disable(level);
+	for (struct link *l = hci_active_links; l && count < 8; l = l->next)
+		addrs[count++] = l->bdaddr;
+	_CPU_ISR_Restore(level);
+	for (int i = 0; i < count; i++) {
+		int waited = 0;
+		s8 ret;
+
+		_CPU_ISR_Disable(level);
+		ret = hci_disconnect(&addrs[i], USER_ENDED);
+		_CPU_ISR_Restore(level);
+		for (; ret == 0 && waited < 100 && link_active(&addrs[i]); waited++)
+			usleep(10 * 1000);
+		LOG("controller %d of %d off: %s (%d ms)\n", i + 1, count, ret ? "command failed" :
+			link_active(&addrs[i]) ? "no reply" : "yes", waited * 10);
 	}
 }
 
@@ -372,6 +422,7 @@ static void leave(const char *why)
 		log_console_set_file(log_file, true);
 	LOG("%s: power=%d reset=%d\n", why, power_pressed, reset_pressed);
 	LOG("drive watch stopped: %s\n", stop_watch() ? "yes" : "no");
+	controllers_off();
 	LOG("stopping the disc\n");
 	/* The drive keeps its power in standby with the yellow light (and in
 	 * WiiFlow), so the disc would spin on. WiiFlow resets the drive before it
