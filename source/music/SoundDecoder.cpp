@@ -88,7 +88,7 @@ void SoundDecoder::Init()
 	ResampleRatio = 0;
 }
 
-/* For songs and the scape, which come from the SD card or a USB drive while they play: twice as much
+/* For songs and the soundscape, which come from the SD card or a USB drive while they play: twice as much
    decoded ahead (0.6 s), for when the drive is busy. Loading one, in the main thread, gets less
    than it used to: only enough to start with */
 void SoundDecoder::MoreBlocks()

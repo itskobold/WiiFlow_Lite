@@ -864,7 +864,7 @@ private:
 	bool _wbfsOp(WBFS_OP op);
 	bool _Home();
 	bool _homeFromMenu(void);
-	string _scapePath(void);
+	string _soundscapePath(void);
 	void _ThemeMenu(void);
 	void _themeSpin(int i, int direction);
 	bool _themeSliders(void);

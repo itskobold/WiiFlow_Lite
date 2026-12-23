@@ -31,7 +31,7 @@ bool CMenu::_usbDrivePresent(bool remount)
 		if(usb->isInserted() && usb->readSectors(0, 1, sector))
 			return true;
 		gprintf("USB drive gone: unmounting it\n");
-		MusicPlayer.CloseScape();// its file is on the drive
+		MusicPlayer.CloseSoundscape();// its file is on the drive
 		DeviceHandle.UnMountAllUSB();
 		USBStorage2_Deinit();
 	}
@@ -41,7 +41,7 @@ bool CMenu::_usbDrivePresent(bool remount)
 	DeviceHandle.MountAllUSB(2);
 	if(!DeviceHandle.IsInserted(USB1))
 		return false;
-	MusicPlayer.SetScape(_scapePath().c_str());// again, if it stopped with the drive
+	MusicPlayer.SetSoundscape(_soundscapePath().c_str());// again, if it stopped with the drive
 	return true;
 }
 

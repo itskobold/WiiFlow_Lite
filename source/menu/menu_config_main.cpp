@@ -254,7 +254,7 @@ void CMenu::_showConfigMain()
 		m_btnMgr.show(m_configBtn2M);
 		m_btnMgr.show(m_configBtn2P);
 		/* the GUI volume covers every GUI sound, the coverflow's too: no coverflow volume of its own.
-		   The music's and the scape's volumes are in the Theme menu */
+		   The music's and the soundscape's volumes are in the Theme menu */
 		m_btnMgr.setText(m_configLbl1, _t("cfgs2", L"GUI sound volume"));
 		m_btnMgr.setText(m_configLbl1Val, wfmt(L"%i", m_cfg.getInt("GENERAL", "sound_volume_gui", 255)));
 		m_btnMgr.setText(m_configLbl2, _t("cfgs4", L"Game sound volume"));
