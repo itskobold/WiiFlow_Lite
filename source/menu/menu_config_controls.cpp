@@ -177,20 +177,20 @@ static void greyOut(TexData &tex, u8 alpha)
 }
 
 /* The controller icon in the colours of the theme's settings button (white, and its accent when
-   selected), and grey for a title with nothing to remap. defNormal, defSelected: the settings
-   button's own images, for a theme that doesn't name its own. */
-void CMenu::_makeControlsIcon(TexData &defNormal, TexData &defSelected)
+   selected), and grey for a title with nothing to remap. */
+void CMenu::_makeControlsIcon(const TexData &settings, const TexData &settingsSel)
 {
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameCtrlTex); ++i)
 		TexHandle.Cleanup(m_gameCtrlTex[i]);
+	m_gameCtrlState = -1;
 	TexData icon;
 	if(TexHandle.fromPNG(icon, ctrlpad_png, GX_TF_RGBA8) != TE_OK)
 		return;
 	u8 normal[3] = { 0xFF, 0xFF, 0xFF };
 	u8 selected[3] = { 0x15, 0xB1, 0xFE };
 	u8 grey[3] = { 0x80, 0x80, 0x80 };
-	mainColour(_texture("GAME/SETTINGS_BTN", "texture_normal", defNormal, false), normal);
-	mainColour(_texture("GAME/SETTINGS_BTN", "texture_selected", defSelected, false), selected);
+	mainColour(settings, normal);
+	mainColour(settingsSel, selected);
 	const u8 *colours[3] = { normal, selected, grey };
 	const u8 alphas[3] = { 0xFF, 0xFF, 0x99 };
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameCtrlTex); ++i)
@@ -309,7 +309,7 @@ void CMenu::_showControlField(int i)
 
 void CMenu::_showConfigControls(void)
 {
-	_setBg(m_gameSettingsBg, m_gameSettingsBg);
+	_setBg("GAME_SETTINGS/BG");
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameSettingsLblUser); ++i)
 		if(m_gameSettingsLblUser[i] != -1)
 			m_btnMgr.show(m_gameSettingsLblUser[i]);

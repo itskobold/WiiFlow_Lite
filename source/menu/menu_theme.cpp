@@ -55,6 +55,14 @@ static int dragGrab = 0;// where on the knob
 static vector<string> themeNames;
 static int curTheme = 0;
 
+/* the spinner's theme, shown by this menu alone: its images are loaded a few a frame, once the
+   spinner has been still for a moment */
+#define PREVIEW_WAIT	8// frames
+static vector<string> lookNames;// the images of this menu
+static u32 lookNext = 0;
+static int previewWait = -1;// frames to go; -1: nothing to do
+static bool previewIni = false;// the ini is loaded, now the images
+
 static int curSoundscape(Config &cfg)
 {
 	string file = cfg.getString("GENERAL", "soundscape", soundscapes[0].file);
@@ -154,8 +162,80 @@ bool CMenu::_themeSliders(void)
 	return dragSlider >= 0;
 }
 
-/* A new theme is only named here: the Home menu reloads WiiFlow with it when this menu closes. A new
-   soundscape is heard at once */
+/* This menu's colours and images, from the shown theme. Its places stay the loaded theme's */
+void CMenu::_themeLook(void)
+{
+	_loadThemeDefaults();
+	m_btnMgr.setTextColor(lblTitle, m_theme.getColor("CONFIG/TITLE", "color", theme.titleFontColor));
+	_setBtnLook(btnBack, "CONFIG/BACK_BTN", theme.btnFontColor);
+	for(int i = 0; i < SPIN_COUNT; ++i)
+	{
+		string row(fmt("CONFIG/LINE%i", spinRow[i]));
+		string val(row + "_VAL");
+		m_btnMgr.setTextColor(lblSpin[i], m_theme.getColor(row, "color", theme.lblFontColor));
+		m_btnMgr.setTextColor(lblSpinVal[i], m_theme.getColor(val, "color", theme.btnFontColor));
+		TexData bg = _texture(val.c_str(), "background_texture", theme.btnTexC);
+		m_btnMgr.setTexture(lblSpinVal[i], bg);
+		_setPicBtnLook(btnSpinM[i], (row + "_MINUS").c_str(), theme.btnTexMinus, theme.btnTexMinusS);
+		_setPicBtnLook(btnSpinP[i], (row + "_PLUS").c_str(), theme.btnTexPlus, theme.btnTexPlusS);
+	}
+	knobTex = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS);
+	knobTexS = _texture("SOURCE/SERIES_THUMB", "texture_selected", knobTex);
+	for(int i = 0; i < SLIDER_COUNT; ++i)
+	{
+		m_btnMgr.setTextColor(lblSlider[i], m_theme.getColor(fmt("CONFIG/LINE%i", sliderRow[i]), "color", theme.lblFontColor));
+		_setBtnLook(btnTrack[i], fmt("THEME/SLIDER%i", i + 1), theme.btnFontColor);
+		_drawThemeKnob(i, knobHot[i]);
+	}
+}
+
+/* Shows the spinner's theme once it's loaded. Run every frame; now: all of it at once */
+void CMenu::_themePreview(bool now)
+{
+	if(previewWait < 0)
+		return;
+	if(previewWait > 0 && !now)
+	{
+		--previewWait;
+		return;
+	}
+	const bool own = m_themeName == m_themeLoaded;// back to it: its images are all there
+	if(!previewIni)
+	{
+		if(m_themeShown == m_themeName)// spun away and back
+		{
+			previewWait = -1;
+			return;
+		}
+		_loadThemeIni();
+		previewIni = true;
+		lookNext = 0;
+		if(!now)
+			return;
+	}
+	m_texSet = own ? &theme.texSet : &theme.nextSet;
+	bool done;
+	do
+		done = _loadSome(lookNames, lookNext);
+	while(now && !done);
+	if(!done)
+		return;
+	_themeLook();
+	/* no element has the last one's images any more, and the GPU is done with them (render) */
+	theme.menuSet.swap(theme.nextSet);
+	_freeTexSet(theme.nextSet);
+	m_texSet = own ? &theme.texSet : &theme.menuSet;
+	string bg = m_theme.getString("CONFIG/BG", "texture");
+	if(bg.empty())
+		bg = m_theme.getString("MAIN/BG", "texture");
+	if(bg.empty() || !_setScreenBg(bg))
+		_setScreenBg("background.png");
+	previewWait = -1;
+	previewIni = false;
+}
+
+/* A new theme is shown by this menu alone; the rest gets it when the menu closes (_applyTheme). A
+   new soundscape is heard at once */
 void CMenu::_themeSpin(int i, int direction)
 {
 	if(i == SPIN_THEME)
@@ -167,6 +247,10 @@ void CMenu::_themeSpin(int i, int direction)
 		m_themeName = themeNames[curTheme];
 		m_cfg.setString("GENERAL", "theme", m_themeName);
 		m_btnMgr.setText(lblSpinVal[i], wstringEx(m_themeName));
+		/* what was being loaded isn't on the screen */
+		_freeTexSet(theme.nextSet);
+		previewIni = false;
+		previewWait = PREVIEW_WAIT;
 	}
 	else
 	{
@@ -194,12 +278,19 @@ void CMenu::_ThemeMenu(void)
 		_drawThemeKnob(i, false);
 	}
 	dragSlider = -1;
+	previewWait = -1;
+	previewIni = false;
+	lookNames.clear();
+	m_imgNames = &lookNames;
+	_themeLook();// all loaded already: only to learn which images they are
+	m_imgNames = NULL;
 
 	SetupInput();
 	_showThemeMenu();
 	while(!m_exit)
 	{
 		_mainLoopCommon();
+		_themePreview();
 		bool dragging = _themeSliders();
 		if(BTN_HOME_PRESSED)// a Home menu submenu: close the Home menu
 		{
@@ -231,12 +322,16 @@ void CMenu::_ThemeMenu(void)
 			}
 		}
 	}
+	if(!m_exit)
+		_themePreview(true);// left before it was there
 	_hideThemeMenu();
+	if(!m_exit && m_themeName != m_themeLoaded)
+		_applyTheme();
 }
 
 void CMenu::_showThemeMenu(void)
 {
-	_setBg(m_configBg, m_configBg);
+	_setBg("CONFIG/BG");
 	m_btnMgr.show(lblTitle);
 	m_btnMgr.show(btnBack);
 	m_btnMgr.setText(lblSpinVal[SPIN_THEME], wstringEx(m_themeName));
@@ -301,8 +396,8 @@ void CMenu::_initThemeMenu(void)
 
 	/* the sliders, as wide as the settings' spinners there. The knob is the scroll bar's
 	   thumb from Select Series */
-	knobTex = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS, false);
-	knobTexS = _texture("SOURCE/SERIES_THUMB", "texture_selected", knobTex, false);
+	knobTex = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS);
+	knobTexS = _texture("SOURCE/SERIES_THUMB", "texture_selected", knobTex);
 	for(int i = 0; i < SLIDER_COUNT; ++i)
 	{
 		int y = 70 + 60 * sliderRow[i];

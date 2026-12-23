@@ -12,7 +12,6 @@ u8 mode;
 u8 curSource;
 
 // Checkboxes menu
-TexData m_checkboxesBg;
 s16 m_checkboxesLblUser[4];
 s16 m_checkboxesLblPage;
 s16 m_checkboxesBtnPageM;
@@ -40,7 +39,7 @@ void CMenu::_hideCheckboxesMenu(bool instant)
 
 void CMenu::_showCheckboxesMenu(void)
 {
-	_setBg(m_checkboxesBg, m_checkboxesBg);
+	_setBg("CHECKBOX/BG");
 	for(u8 i = 0; i < ARRAY_SIZE(m_checkboxesLblUser); ++i)
 		if(m_checkboxesLblUser[i] != -1)
 			m_btnMgr.show(m_checkboxesLblUser[i]);
@@ -370,7 +369,6 @@ void CMenu::_checkboxesMenu(u8 md)
 void CMenu::_initCheckboxesMenu()
 {
 	_addUserLabels(m_checkboxesLblUser, ARRAY_SIZE(m_checkboxesLblUser), "CHECKBOX");
-	m_checkboxesBg = _texture("CHECKBOX/BG", "texture", theme.bg, false);
 	m_checkboxesLblTitle = _addLabel("CHECKBOX/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 	m_checkboxesBtnBack = _addButton("CHECKBOX/BACK_BTN", theme.btnFont, L"", 420, 400, 200, 48, theme.btnFontColor);
 	m_checkboxesLblPage = _addLabel("CHECKBOX/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);

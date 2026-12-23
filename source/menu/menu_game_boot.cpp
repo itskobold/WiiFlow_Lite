@@ -905,7 +905,7 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		if(fsop_FileExist(disc2Path))
 		{
 			SetupInput();
-			_setBg(m_promptBg, m_promptBg);
+			_setBg("PROMPT/BG");
 			m_btnMgr.show(m_promptLblQuestion);
 			m_btnMgr.show(m_promptBtnChoice1);
 			m_btnMgr.show(m_promptBtnChoice2);

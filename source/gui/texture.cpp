@@ -4,6 +4,7 @@
 #include <ogcsys.h>
 #include <malloc.h>
 #include <cmath>
+#include <algorithm>
 
 #include "texture.hpp"
 #include "coverflow.hpp"
@@ -11,6 +12,9 @@
 #include "memory/mem2.hpp"
 #include "pngu.h"
 #include "gcvid.h"
+
+using std::min;
+using std::max;
 
 STexture TexHandle;
 
@@ -217,6 +221,73 @@ bool STexture::CopyTexture(const TexData &src, TexData &dest)
 	dest.height = src.height;
 	dest.format = src.format;
 	dest.maxLOD = src.maxLOD;
+	return true;
+}
+
+static inline void getTexel(const TexData &tex, u32 x, u32 y, u8 *c)
+{
+	if(tex.format == GX_TF_RGBA8)
+	{
+		const u8 *p = tex.data + coordsRGBA8(x, y, tex.width);
+		c[0] = p[1];
+		c[1] = p[32];
+		c[2] = p[33];
+		c[3] = p[0];
+	}
+	else
+	{
+		const u16 p = ((const u16 *)tex.data)[coordsRGB565(x, y, tex.width)];
+		c[0] = ((p >> 8) & 0xF8) | (p >> 13);
+		c[1] = ((p >> 3) & 0xFC) | ((p >> 9) & 3);
+		c[2] = ((p << 3) & 0xF8) | ((p >> 2) & 7);
+		c[3] = 0xFF;
+	}
+}
+
+static inline void setTexel(TexData &tex, u32 x, u32 y, u8 *c)
+{
+	if(tex.format == GX_TF_RGBA8)
+	{
+		u8 *p = tex.data + coordsRGBA8(x, y, tex.width);
+		p[1] = c[0];
+		p[32] = c[1];
+		p[33] = c[2];
+		p[0] = c[3];
+	}
+	else
+		((u16 *)tex.data)[coordsRGB565(x, y, tex.width)] = rgb8ToRGB565(c);
+}
+
+bool STexture::Blend(TexData &dest, const TexData &src, int x, int y)
+{
+	if(dest.data == NULL || src.data == NULL || dest.maxLOD > 0
+		|| (dest.format != GX_TF_RGBA8 && dest.format != GX_TF_RGB565)
+		|| (src.format != GX_TF_RGBA8 && src.format != GX_TF_RGB565))
+		return false;
+	const int x0 = max(0, -x), x1 = min((int)src.width, (int)dest.width - x);
+	const int y0 = max(0, -y), y1 = min((int)src.height, (int)dest.height - y);
+	for(int j = y0; j < y1; ++j)
+		for(int i = x0; i < x1; ++i)
+		{
+			u8 s[4];
+			getTexel(src, i, j, s);
+			if(s[3] == 0)
+				continue;
+			if(s[3] < 0xFF)
+			{
+				u8 d[4];
+				getTexel(dest, x + i, y + j, d);
+				/* the weights of the two, and the alpha of the result, all * 255 */
+				const u32 ws = s[3] * 255;
+				const u32 wd = d[3] * (255 - s[3]);
+				const u32 a = ws + wd;
+				for(int k = 0; k < 3; ++k)
+					s[k] = (s[k] * ws + d[k] * wd + a / 2) / a;
+				s[3] = (a + 127) / 255;
+			}
+			setTexel(dest, x + i, y + j, s);
+		}
+	DCFlushRange(dest.data, dest.dataSize);
 	return true;
 }
 
@@ -548,12 +619,57 @@ TexErr STexture::fromPNG(TexData &dest, const u8 *buffer, u8 f, u32 minMipSize, 
 				break;
 		}
 		PNGU_ReleaseImageContext(ctx);
+		_fillTransparent(dest);
 	}
 	DCFlushRange(dest.data, dest.dataSize);
 	// reduceAlpha only used for cover region flag images on cover settings menu.
 	// on and off images use the same image but off has its alpha reduced.
 	_reduceAlpha(dest, reduce_alpha);
 	return TE_OK;
+}
+
+/* Fully transparent pixels keep whatever colour the image stored in them: black, in most GIMP
+   exports and stock theme images. Bilinear filtering blends that colour into the visible edge
+   whenever a texture is scaled or stretched (zooming buttons, a button's stretched middle), a dark
+   fringe. So each fully transparent pixel next to a visible one gets the alpha-weighted average
+   colour of its visible neighbours; its alpha stays 0, so nothing new shows. One pass is enough:
+   the 2x2 texels a bilinear sample mixes are all neighbours of each other. */
+void STexture::_fillTransparent(TexData &dest)
+{
+	if(dest.format != GX_TF_RGBA8 || dest.data == NULL || dest.maxLOD != 0)
+		return;
+	const int w = dest.width;
+	const int h = dest.height;
+	u8 *d = dest.data;
+	for(int y = 0; y < h; ++y)
+	{
+		for(int x = 0; x < w; ++x)
+		{
+			u32 i = coordsRGBA8(x, y, w);
+			if(d[i] != 0)// A, then R at +1, G at +32, B at +33
+				continue;
+			u32 r = 0, g = 0, b = 0, a = 0;
+			for(int ny = (y > 0 ? y - 1 : 0); ny <= (y < h - 1 ? y + 1 : y); ++ny)
+			{
+				for(int nx = (x > 0 ? x - 1 : 0); nx <= (x < w - 1 ? x + 1 : x); ++nx)
+				{
+					u32 j = coordsRGBA8(nx, ny, w);
+					u32 na = d[j];// filled pixels keep alpha 0, so they are never read as a source
+					if(na == 0)
+						continue;
+					r += d[j + 1] * na;
+					g += d[j + 32] * na;
+					b += d[j + 33] * na;
+					a += na;
+				}
+			}
+			if(a == 0)
+				continue;
+			d[i + 1] = r / a;
+			d[i + 32] = g / a;
+			d[i + 33] = b / a;
+		}
+	}
 }
 
 void STexture::_reduceAlpha(TexData &dest, bool reduce_alpha)

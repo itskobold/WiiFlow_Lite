@@ -35,7 +35,7 @@ void CMenu::_hideCheatSettings(bool instant)
 
 void CMenu::_showCheatSettings(void)
 {
-	_setBg(m_cheatBg, m_cheatBg);
+	_setBg("CHEAT/BG");
 	m_btnMgr.show(m_cheatLblTitle);
 	m_btnMgr.show(m_cheatBtnBack);
 
@@ -262,7 +262,6 @@ void CMenu::_CheatSettings()
 void CMenu::_initCheatSettingsMenu()
 {
 	_addUserLabels(m_cheatLblUser, ARRAY_SIZE(m_cheatLblUser), "CHEAT");
-	m_cheatBg = _texture("CHEAT/BG", "texture", theme.bg, false);
 	m_cheatLblTitle = _addLabel("CHEAT/TITLE", theme.titleFont, L"Cheats", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 	m_cheatBtnBack = _addButton("CHEAT/BACK_BTN", theme.btnFont, L"", 420, 400, 200, 48, theme.btnFontColor);
 	m_cheatBtnApply = _addButton("CHEAT/APPLY_BTN", theme.btnFont, L"", 220, 400, 200, 48, theme.btnFontColor);

@@ -5,7 +5,6 @@ s16 m_cfghbLblTitle;
 s16 m_cfghbBtnBack;
 s16 m_cfghbLblUser[4];
 
-TexData m_cfghbBg;
 
 void CMenu::_hideConfigHB(bool instant)
 {
@@ -20,7 +19,7 @@ void CMenu::_hideConfigHB(bool instant)
 
 void CMenu::_showConfigHB(void)
 {
-	_setBg(m_cfghbBg, m_cfghbBg);
+	_setBg("CFG_HB/BG");
 	m_btnMgr.show(m_cfghbLblTitle);
 	m_btnMgr.show(m_cfghbBtnBack);
 	for(u8 i = 0; i < ARRAY_SIZE(m_cfghbLblUser); ++i)
@@ -111,7 +110,6 @@ void CMenu::_ConfigHB(void)
 
 void CMenu::_initConfigHB(void)
 {
-	m_cfghbBg = _texture("CFG_HB/BG", "texture", theme.bg, false);
 	
 	_addUserLabels(m_cfghbLblUser, ARRAY_SIZE(m_cfghbLblUser), "CFG_HB");
 	m_cfghbLblTitle = _addLabel("CFG_HB/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

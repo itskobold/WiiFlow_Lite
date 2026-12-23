@@ -53,7 +53,6 @@ s16 m_shutdownBtnFull;
 s16 m_shutdownBtnStandby;
 s16 m_shutdownBtnCancel;
 
-TexData m_homeBg;
 static const wstringEx PLAYER_BATTERY_LABEL("P1 %003.f%% | P2 %003.f%% | P3 %003.f%% | P4 %003.f%%");
 
 /* Home pressed in a menu. Call it with that menu hidden. Inside the Home menu (one of its
@@ -79,7 +78,6 @@ bool CMenu::_homeFromMenu(void)
 
 bool CMenu::_Home(void)
 {
-	string openTheme = m_themeName;
 	m_homeDepth++;
 	m_homeClose = false;
 	_prepareStream();
@@ -88,7 +86,7 @@ bool CMenu::_Home(void)
 	auto closeWithHome = [&]()
 	{
 		m_homeClose = false;
-		if(!fromStream || m_exit || m_themeName != openTheme)// a new theme reloads WiiFlow
+		if(!fromStream || m_exit)
 			return true;
 		StreamEnd end = _playStream(true);
 		fromStream = end == STREAM_HOME;
@@ -125,14 +123,6 @@ bool CMenu::_Home(void)
 			m_btnMgr.up();
 		else if(BTN_DOWN_PRESSED)
 			m_btnMgr.down();
-		else if(BTN_1_PRESSED)
-		{
-			//m_theme.load(fmt("%s.ini", m_themeDataDir.c_str()));
-			m_theme.save();
-			_hideHome();
-			_error(_t("savedtheme", L"Theme config saved!"));
-			_showHome();
-		}
 		else if(BTN_A_PRESSED)
 		{
 			if(m_btnMgr.selected(m_homeBtnReloadCache))
@@ -184,8 +174,6 @@ bool CMenu::_Home(void)
 			{
 				_hideHome();
 				_ThemeMenu();
-				if(m_themeName != openTheme)// another theme: WiiFlow reloads with it, below
-					break;
 				if(m_homeClose)
 				{
 					if(closeWithHome())
@@ -226,12 +214,6 @@ bool CMenu::_Home(void)
 	m_homeClose = false;
 	StreamPlayer.Close();
 	_hideHome();
-	if(!m_exit && m_themeName != openTheme)
-	{
-		/* new theme: reload wiiflow with it (main() resets the source menu's page first) */
-		m_reload = true;
-		m_exit = true;
-	}
 	return m_exit;
 }
 
@@ -343,7 +325,7 @@ void CMenu::_Shutdown(void)
 
 void CMenu::_showHome(void)
 {
-	_setBg(m_homeBg, m_homeBg);
+	_setBg("HOME/BG");
 	m_btnMgr.show(m_homeLblTitle);
 
 	if(!m_locked)
@@ -367,7 +349,7 @@ void CMenu::_showHome(void)
 
 void CMenu::_showExitTo(void)
 {
-	_setBg(m_homeBg, m_homeBg);
+	_setBg("EXIT_TO/BG", "HOME/BG");
 	m_btnMgr.show(m_exittoLblTitle);
 
 	m_btnMgr.show(m_homeBtnExitToHBC);
@@ -384,7 +366,7 @@ void CMenu::_showExitTo(void)
 
 void CMenu::_showShutdown(void)
 {
-	_setBg(m_homeBg, m_homeBg);
+	_setBg("SHUTDOWN/BG", "HOME/BG");
 
 	m_btnMgr.show(m_shutdownLblQuestion);
 	m_btnMgr.show(m_shutdownBtnFull);
@@ -437,7 +419,6 @@ void CMenu::_hideShutdown(bool instant)
 
 void CMenu::_initHomeAndExitToMenu()
 {
-	m_homeBg = _texture("HOME/BG", "texture", theme.bg, false);
 	
 	//Home Menu
 	_addUserLabels(m_homeLblUser, ARRAY_SIZE(m_homeLblUser), "HOME");
@@ -459,11 +440,7 @@ void CMenu::_initHomeAndExitToMenu()
 	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 195, 328, 250, 48, theme.btnFontColor);
 
 	/* wiiflow logo at the left of the title bar; pointer only, shows the credits */
-	TexData texLogo;
-	TexData texLogoS;
-	TexHandle.fromImageFile(texLogo, fmt("%s/homelogo.png", m_imgsDir.c_str()));
-	TexHandle.fromImageFile(texLogoS, fmt("%s/homelogos.png", m_imgsDir.c_str()));
-	m_homeBtnLogo = _addPicButton("HOME/LOGO", texLogo, texLogoS, 24, 20, 119, 38);
+	m_homeBtnLogo = _addPicButton("HOME/LOGO", "blank.png", "buttons/home_logo_s.png", 24, 20, 119, 38);
 	m_btnMgr.setPointerOnly(m_homeBtnLogo);
 
 	m_homeLblBattery = _addLabel("HOME/BATTERY", theme.btnFont, L"", 0, 420, 640, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);

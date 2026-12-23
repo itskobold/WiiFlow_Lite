@@ -41,6 +41,8 @@ struct _IMGCTX
 
 	PNGU_u32 propRead;
 	PNGUPROP prop;
+	PNGU_u32 srcColorType;// the file's own PNGU_COLOR_TYPE_*: prop.imgColorType says *_ALPHA when a tRNS chunk adds transparency
+	PNGU_u32 hasTrns;// palette, gray or RGB with a tRNS chunk: decoded with an alpha channel
 
 	PNGU_u32 infoRead;
 	png_structp png_ptr;
@@ -1082,6 +1084,18 @@ int pngu_info (IMGCTX ctx)
 			}
 		}
 
+		/* Transparency from a tRNS chunk (a palette's alpha values, or the one transparent gray/RGB
+		   colour) is an alpha channel too: such images report *_ALPHA, so callers keep their
+		   transparency (RGBA8 textures), and pngu_decode expands it with png_set_tRNS_to_alpha. */
+		ctx->srcColorType = ctx->prop.imgColorType;
+		ctx->hasTrns = 0;
+		if ((ctx->srcColorType == PNGU_COLOR_TYPE_PALETTE || ctx->srcColorType == PNGU_COLOR_TYPE_RGB || ctx->srcColorType == PNGU_COLOR_TYPE_GRAY)
+			&& png_get_valid (ctx->png_ptr, ctx->info_ptr, PNG_INFO_tRNS))
+		{
+			ctx->hasTrns = 1;
+			ctx->prop.imgColorType = (ctx->srcColorType == PNGU_COLOR_TYPE_GRAY) ? PNGU_COLOR_TYPE_GRAY_ALPHA : PNGU_COLOR_TYPE_RGB_ALPHA;
+		}
+
 		ctx->propRead = 1;
 	}
 
@@ -1107,20 +1121,29 @@ int pngu_decode (IMGCTX ctx, PNGU_u32 width, PNGU_u32 height, PNGU_u32 stripAlph
 	if ( (ctx->prop.imgWidth != width) || (ctx->prop.imgHeight != height) )
 		return PNGU_INVALID_WIDTH_OR_HEIGHT;
 
+	/* the transforms go by the file's own colour type; prop.imgColorType (what callers see) is
+	   *_ALPHA for images with a tRNS chunk */
+	PNGU_u32 srcType = ctx->srcColorType;
+	int trnsAlpha = ctx->hasTrns && !stripAlpha;// tRNS ignored when the caller strips alpha, as before
+
 	// Support paletted images
-	if (ctx->prop.imgColorType == PNGU_COLOR_TYPE_PALETTE)
+	if (srcType == PNGU_COLOR_TYPE_PALETTE)
 		png_set_palette_to_rgb(ctx->png_ptr);
 
 	// Check if color type is supported by PNGU
-	if ( (ctx->prop.imgColorType == PNGU_COLOR_TYPE_UNKNOWN) )
+	if ( (srcType == PNGU_COLOR_TYPE_UNKNOWN) )
 		return PNGU_UNSUPPORTED_COLOR_TYPE;
 
 	// Scale 16 bit samples to 8 bit
 	if (ctx->prop.imgBitDepth == 16)
 		png_set_strip_16 (ctx->png_ptr);
 
+	// tRNS transparency becomes an alpha channel
+	if (trnsAlpha)
+		png_set_tRNS_to_alpha (ctx->png_ptr);
+
 	// Remove alpha channel if we don't need it
-	if (stripAlpha && ((ctx->prop.imgColorType == PNGU_COLOR_TYPE_RGB_ALPHA) || (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY_ALPHA)))
+	if (stripAlpha && ((srcType == PNGU_COLOR_TYPE_RGB_ALPHA) || (srcType == PNGU_COLOR_TYPE_GRAY_ALPHA)))
 		png_set_strip_alpha (ctx->png_ptr);
 
 	// Expand 1, 2 and 4 bit samples to 8 bit
@@ -1128,11 +1151,12 @@ int pngu_decode (IMGCTX ctx, PNGU_u32 width, PNGU_u32 height, PNGU_u32 stripAlph
 		png_set_packing (ctx->png_ptr);
 
 	// Transform grayscale images to RGB
-	if ( (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY) || (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY_ALPHA) )
+	if ( (srcType == PNGU_COLOR_TYPE_GRAY) || (srcType == PNGU_COLOR_TYPE_GRAY_ALPHA) )
 		png_set_gray_to_rgb (ctx->png_ptr);
 
-	// Transform RBG images to RGBA
-	if (force32bit && (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY || ctx->prop.imgColorType == PNGU_COLOR_TYPE_RGB))
+	// Transform RBG images to RGBA (paletted ones are RGB by now; with tRNS they have alpha already)
+	if (force32bit && !trnsAlpha &&
+		(srcType == PNGU_COLOR_TYPE_GRAY || srcType == PNGU_COLOR_TYPE_RGB || srcType == PNGU_COLOR_TYPE_PALETTE))
 		png_set_filler(ctx->png_ptr, 0xFF, PNG_FILLER_AFTER);
 
 	// Flush transformations

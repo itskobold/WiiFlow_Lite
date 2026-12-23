@@ -31,6 +31,48 @@ bool CButtonsMgr::init()
 	return true;
 }
 
+void CButtonsMgr::beginRebuild(void)
+{
+	m_oldElts.swap(m_elts);
+	m_elts.reserve(m_oldElts.size());
+	deselect();
+	m_navXFor = -1;
+}
+
+void CButtonsMgr::endRebuild(void)
+{
+	/* a theme with other labels of its own has its elements at other places: those start afresh */
+	bool same = m_elts.size() == m_oldElts.size();
+	for(u32 i = 0; same && i < m_elts.size(); ++i)
+		same = m_elts[i]->t == m_oldElts[i]->t;
+	for(u32 i = 0; i < m_oldElts.size(); ++i)
+	{
+		if(same)
+		{
+			const SElement *old = m_oldElts[i];
+			if(m_elts[i]->str != old->str || old->strLine > 0 || old->strUnwrap)
+			{
+				if(old->strLine > 0)
+					setText(i, old->str, old->strLine, old->strUnwrap);
+				else
+					setText(i, old->str, old->strUnwrap);
+			}
+			if(old->t == GUIELT_BUTTON)
+			{
+				((SButton*)m_elts[i])->disabled = ((const SButton*)old)->disabled;
+				((SButton*)m_elts[i])->highlighted = ((const SButton*)old)->highlighted;
+			}
+			else if(old->t == GUIELT_PROGRESS)
+			{
+				((SProgressBar*)m_elts[i])->val = ((const SProgressBar*)old)->val;
+				((SProgressBar*)m_elts[i])->targetVal = ((const SProgressBar*)old)->targetVal;
+			}
+		}
+		delete m_oldElts[i];
+	}
+	m_oldElts.clear();
+}
+
 s16 CButtonsMgr::addButton(SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color,
 	const SButtonTextureSet &texSet, GuiSound *clickSound, GuiSound *hoverSound)
 {
@@ -39,6 +81,7 @@ s16 CButtonsMgr::addButton(SFont font, const wstringEx &text, int x, int y, u32 
 	b->font = font;
 	b->visible = false;
 	b->text.setText(b->font, text);
+	b->str = text;
 	b->textColor = color;
 	b->x = x + width / 2;
 	b->y = y + height / 2;
@@ -89,6 +132,7 @@ s16 CButtonsMgr::addLabel(SFont font, const wstringEx &text, int x, int y, u32 w
 	lbl->visible = false;
 	lbl->textStyle = style;
 	lbl->text.setText(lbl->font, text);
+	lbl->str = text;
 	lbl->text.setFrame(width, lbl->textStyle, false, true);
 	lbl->textColor = color;
 	lbl->x = x + width / 2;
@@ -143,6 +187,9 @@ void CButtonsMgr::setText(s16 id, const wstringEx &text, bool unwrap)// unwrap m
 	if (id == -1) return;
 	if (id < (s32)m_elts.size())
 	{
+		m_elts[id]->str = text;
+		m_elts[id]->strLine = 0;
+		m_elts[id]->strUnwrap = unwrap;
 		SLabel *lbl = NULL;
 		SButton *btn = NULL;
 		switch (m_elts[id]->t)
@@ -170,6 +217,9 @@ void CButtonsMgr::setText(s16 id, const wstringEx &text, u32 startline, bool unw
 	if (id == -1) return;
 	if (id < (s32)m_elts.size())
 	{
+		m_elts[id]->str = text;
+		m_elts[id]->strLine = startline;
+		m_elts[id]->strUnwrap = unwrap;
 		SButton *btn = NULL;
 		SLabel *lbl = NULL;
 		switch(m_elts[id]->t)
@@ -207,6 +257,26 @@ void CButtonsMgr::setBtnTexture(s16 id, TexData &texNormal, TexData &texSelected
 		b->tex.center = texNormal;
 		b->tex.centerSel = texSelected;
 	}
+}
+
+void CButtonsMgr::setBtnLook(s16 id, const SButtonTextureSet &texSet, const CColor &color)
+{
+	if(id < 0 || id >= (s32)m_elts.size() || m_elts[id]->t != GUIELT_BUTTON)
+		return;
+	SButton *b = (SButton*)m_elts[id];
+	b->tex = texSet;
+	b->textColor = color;
+	b->hasTextColorSel = false;
+}
+
+void CButtonsMgr::setTextColor(s16 id, const CColor &color)
+{
+	if(id < 0 || id >= (s32)m_elts.size())
+		return;
+	if(m_elts[id]->t == GUIELT_LABEL)
+		((SLabel*)m_elts[id])->textColor = color;
+	else if(m_elts[id]->t == GUIELT_BUTTON)
+		((SButton*)m_elts[id])->textColor = color;
 }
 
 void CButtonsMgr::setPointerOnly(s16 id, bool pointerOnly)

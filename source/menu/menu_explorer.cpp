@@ -20,7 +20,6 @@
 #include "menu.hpp"
 #include "channel/nand.hpp"
 
-TexData m_explorerBg;
 s16 entries[7];
 s16 entries_sel[7];
 s16 m_explorerLblSelFolderBg;
@@ -75,7 +74,7 @@ void CMenu::_hideExplorer(bool instant)
 
 void CMenu::_showExplorer(void)
 {
-	_setBg(m_explorerBg, m_explorerBg);
+	_setBg("EXPLORER/BG");
 
 	m_btnMgr.show(m_explorerLblSelFolderBg);
 	m_btnMgr.show(m_explorerLblSelFolder);
@@ -288,10 +287,7 @@ void CMenu::_Explorer(void)
 void CMenu::_initExplorer()
 {
 	memset(dir, 0, MAX_FAT_PATH);
-	TexData blank_btn;
-	TexHandle.fromImageFile(blank_btn, fmt("%s/blank.png", m_imgsDir.c_str()));
 
-	m_explorerBg = _texture("EXPLORER/BG", "texture", theme.bg, false);
 	_addUserLabels(m_explorerLblUser, ARRAY_SIZE(m_explorerLblUser), "EXPLORER");
 	m_explorerLblSelFolderBg = _addLabel("EXPLORER/SELECTED_FOLDER_BG", theme.txtFont, L"", 0, 18, 640, 48, theme.txtFontColor, FTGX_JUSTIFY_LEFT, theme.btnTexC);
 	m_explorerLblSelFolder = _addLabel("EXPLORER/SELECTED_FOLDER", theme.txtFont, L"", 30, 30, 560, 40, theme.txtFontColor, FTGX_JUSTIFY_LEFT);
@@ -311,7 +307,7 @@ void CMenu::_initExplorer()
 	
 	for(u8 i = 0; i < 7; ++i)
 	{
-		entries_sel[i] = _addPicButton(fmt("EXPLORER/ENTRY_%i_BTN", i), blank_btn, blank_btn, 40, 75+(i*45), 380, 45);
+		entries_sel[i] = _addPicButton(fmt("EXPLORER/ENTRY_%i_BTN", i), "blank.png", "blank.png", 40, 75+(i*45), 380, 45);
 		entries[i] = _addLabel(fmt("EXPLORER/ENTRY_%i", i), theme.txtFont, L"", 40, 75+(i*45), 480, 40, theme.txtFontColor, FTGX_JUSTIFY_LEFT);
 		_setHideAnim(entries[i], fmt("EXPLORER/ENTRY_%i", i), 0, 0, 1.f, 0.f);
 		_setHideAnim(entries_sel[i], fmt("EXPLORER/ENTRY_%i_BTN", i), 0, 0, 1.f, 0.f);

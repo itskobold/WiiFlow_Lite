@@ -113,7 +113,7 @@ void CMenu::_hideConfigGCGame(bool instant)
 void CMenu::_showConfigGCGame()
 {
 	u8 i;
-	_setBg(m_gameSettingsBg, m_gameSettingsBg);
+	_setBg("GAME_SETTINGS/BG");
 	
 	string id(GameHdr->id);
 	wstringEx title(_t("cfgg1", L"Settings"));

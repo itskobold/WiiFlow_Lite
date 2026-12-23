@@ -226,7 +226,7 @@ static u8 ctgprVideoIndex(const string &conf)
 
 void CMenu::_showConfigCtgpr(const string &conf, const GameKeys &keys)
 {
-	_setBg(m_gameSettingsBg, m_gameSettingsBg);
+	_setBg("GAME_SETTINGS/BG");
 	_hideConfigButtons();
 	for(u8 i = 0; i < ARRAY_SIZE(m_gameSettingsLblUser); ++i)
 		if(m_gameSettingsLblUser[i] != -1)

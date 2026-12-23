@@ -5,7 +5,6 @@ s16 m_partitionsLblTitle;
 s16 m_partitionsBtnBack;
 s16 m_partitionsLblUser[4];
 
-TexData m_partitionsBg;
 
 static inline int loopNum(int i, int s)
 {
@@ -25,7 +24,7 @@ void CMenu::_hidePartitionsCfg(bool instant)
 
 void CMenu::_showPartitionsCfg(void)
 {
-	_setBg(m_partitionsBg, m_partitionsBg);
+	_setBg("PARTCFG/BG");
 	m_btnMgr.show(m_partitionsLblTitle);
 	m_btnMgr.show(m_partitionsBtnBack);
 	for(u8 i = 0; i < ARRAY_SIZE(m_partitionsLblUser); ++i)
@@ -121,7 +120,6 @@ void CMenu::_partitionsCfg(void)
 
 void CMenu::_initPartitionsCfgMenu()
 {
-	m_partitionsBg = _texture("PARTCFG/BG", "texture", theme.bg, false);
 	
 	_addUserLabels(m_partitionsLblUser, ARRAY_SIZE(m_partitionsLblUser), "PARTCFG");
 	m_partitionsLblTitle = _addLabel("PARTCFG/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);

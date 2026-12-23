@@ -262,7 +262,7 @@ void CMenu::_showConfigRiivMod(const dir_discHdr *hdr)
 {
 	const RiivModEntry *mod = _riivMod(hdr);
 	_hideConfigButtons(true);
-	_setBg(m_gameSettingsBg, m_gameSettingsBg);
+	_setBg("GAME_SETTINGS/BG");
 	for(u8 i = 0; i < sizeof(m_gameSettingsLblUser) / sizeof(m_gameSettingsLblUser[0]); ++i)
 		if(m_gameSettingsLblUser[i] != -1)
 			m_btnMgr.show(m_gameSettingsLblUser[i]);

@@ -15,6 +15,8 @@ public:
 	Config(void);
 	void clear(void) { m_domains.clear(); m_groupCustomTitles.clear();}
 	bool load(const char *filename = 0);
+	/* reads another ini on top of this one: its values replace the ones there. Don't save() after it */
+	bool merge(const char *filename);
 	void groupCustomTitles(void);
 	void unload(void);
 	void save(bool unload = false);
@@ -66,6 +68,7 @@ private:
 	std::string m_filename;
 	DomainMap::iterator m_iter;
 	KeyMap m_groupCustomTitles;
+	bool _read(const char *filename);
 	static const std::string emptyString;
 private:
 	Config(const Config &);

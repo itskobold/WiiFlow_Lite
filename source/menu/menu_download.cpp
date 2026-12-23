@@ -88,7 +88,7 @@ void CMenu::_showDownload(void)
 {
 	_hideDownload();
 	
-	_setBg(m_downloadBg, m_downloadBg);
+	_setBg("DOWNLOAD/BG");
 	//m_btnMgr.show(m_downloadLblGameTDB);
 	m_btnMgr.show(m_downloadLblTitle);
 	m_btnMgr.show(m_downloadBtnBack);
@@ -574,7 +574,6 @@ void CMenu::_download(string gameId, int dl_type)
 
 void CMenu::_initDownloadMenu()
 {
-	m_downloadBg = _texture("DOWNLOAD/BG", "texture", theme.bg, false);
 
 	_addUserLabels(m_downloadLblUser, ARRAY_SIZE(m_downloadLblUser), "DOWNLOAD");
 	m_downloadLblTitle = _addLabel("DOWNLOAD/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
@@ -592,30 +591,29 @@ void CMenu::_initDownloadMenu()
 	m_downloadBtnPrioM = _addPicButton("DOWNLOAD/PRIO_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 346, 110, 48, 48);
 	m_downloadBtnPrioP = _addPicButton("DOWNLOAD/PRIO_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 572, 110, 48, 48);
 	m_downloadLblRegion = _addLabel("DOWNLOAD/REGION", theme.lblFont, L"", 20, 160, 600, 56, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
-	m_downloadBtnEN = _addPicButton("DOWNLOAD/EN", theme.btnENOff, theme.btnENOffs, 20, 215, 80, 80);
-	m_downloadBtnFR = _addPicButton("DOWNLOAD/FR", theme.btnFROff, theme.btnFROffs, 130, 215, 80, 80);
-	m_downloadBtnDE = _addPicButton("DOWNLOAD/DE", theme.btnDEOff, theme.btnDEOffs, 230, 215, 80, 80);
-	m_downloadBtnAU = _addPicButton("DOWNLOAD/AU", theme.btnAUOff, theme.btnAUOffs, 330, 215, 80, 80);
-	m_downloadBtnES = _addPicButton("DOWNLOAD/ES", theme.btnESOff, theme.btnESOffs, 430, 215, 80, 80);
-	m_downloadBtnIT = _addPicButton("DOWNLOAD/IT", theme.btnITOff, theme.btnITOffs, 530, 215, 80, 80);
-	m_downloadBtnNL = _addPicButton("DOWNLOAD/NL", theme.btnNLOff, theme.btnNLOffs, 30, 300, 80, 80);
-	m_downloadBtnPT = _addPicButton("DOWNLOAD/PT", theme.btnPTOff, theme.btnPTOffs, 130, 300, 80, 80);
-	m_downloadBtnKO = _addPicButton("DOWNLOAD/KO", theme.btnKOOff, theme.btnKOOffs, 230, 300, 80, 80);
-	m_downloadBtnJA = _addPicButton("DOWNLOAD/JA", theme.btnJAOff, theme.btnJAOffs, 330, 300, 80, 80);
-	m_downloadBtnRU = _addPicButton("DOWNLOAD/RU", theme.btnRUOff, theme.btnRUOffs, 430, 300, 80, 80);
-	m_downloadBtnZHCN = _addPicButton("DOWNLOAD/ZHCN", theme.btnZHCNOff, theme.btnZHCNOffs, 530, 300, 80, 80);
-	m_downloadBtnENs = _addPicButton("DOWNLOAD/ENS", theme.btnENOn, theme.btnENOns, 20, 215, 80, 80);
-	m_downloadBtnFRs = _addPicButton("DOWNLOAD/FRS", theme.btnFROn, theme.btnFROns, 130, 215, 80, 80);
-	m_downloadBtnDEs = _addPicButton("DOWNLOAD/DES", theme.btnDEOn, theme.btnDEOns, 230, 215, 80, 80);
-	m_downloadBtnAUs = _addPicButton("DOWNLOAD/AUS", theme.btnAUOn, theme.btnAUOns, 330, 215, 80, 80);
-	m_downloadBtnESs = _addPicButton("DOWNLOAD/ESS", theme.btnESOn, theme.btnESOns, 430, 215, 80, 80);
-	m_downloadBtnITs = _addPicButton("DOWNLOAD/ITS", theme.btnITOn, theme.btnITOns, 530, 215, 80, 80);
-	m_downloadBtnNLs = _addPicButton("DOWNLOAD/NLS", theme.btnNLOn, theme.btnNLOns, 30, 300, 80, 80);
-	m_downloadBtnPTs = _addPicButton("DOWNLOAD/PTS", theme.btnPTOn, theme.btnPTOns, 130, 300, 80, 80);
-	m_downloadBtnKOs = _addPicButton("DOWNLOAD/KOS", theme.btnKOOn, theme.btnKOOns, 230, 300, 80, 80);
-	m_downloadBtnJAs = _addPicButton("DOWNLOAD/JAS", theme.btnJAOn, theme.btnJAOns, 330, 300, 80, 80);
-	m_downloadBtnRUs = _addPicButton("DOWNLOAD/RUS", theme.btnRUOn, theme.btnRUOns, 430, 300, 80, 80);
-	m_downloadBtnZHCNs = _addPicButton("DOWNLOAD/ZHCNS", theme.btnZHCNOn, theme.btnZHCNOns, 530, 300, 80, 80);
+	/* the flags, each twice: off (drpEN.png), and chosen (drpENS.png) */
+	const struct { const char *lang; s16 *off; s16 *on; int x, y; } flags[] = {
+		{ "EN", &m_downloadBtnEN, &m_downloadBtnENs, 20, 215 },
+		{ "FR", &m_downloadBtnFR, &m_downloadBtnFRs, 130, 215 },
+		{ "DE", &m_downloadBtnDE, &m_downloadBtnDEs, 230, 215 },
+		{ "AU", &m_downloadBtnAU, &m_downloadBtnAUs, 330, 215 },
+		{ "ES", &m_downloadBtnES, &m_downloadBtnESs, 430, 215 },
+		{ "IT", &m_downloadBtnIT, &m_downloadBtnITs, 530, 215 },
+		{ "NL", &m_downloadBtnNL, &m_downloadBtnNLs, 30, 300 },
+		{ "PT", &m_downloadBtnPT, &m_downloadBtnPTs, 130, 300 },
+		{ "KO", &m_downloadBtnKO, &m_downloadBtnKOs, 230, 300 },
+		{ "JA", &m_downloadBtnJA, &m_downloadBtnJAs, 330, 300 },
+		{ "RU", &m_downloadBtnRU, &m_downloadBtnRUs, 430, 300 },
+		{ "ZHCN", &m_downloadBtnZHCN, &m_downloadBtnZHCNs, 530, 300 },
+	};
+	for(u32 i = 0; i < ARRAY_SIZE(flags); ++i)
+		for(int on = 0; on < 2; ++on)
+		{
+			string key = lowerCase(sfmt("button_%s_%s", flags[i].lang, on ? "on" : "off"));
+			string image = sfmt("drp%s%s.png", flags[i].lang, on ? "S" : "");
+			*(on ? flags[i].on : flags[i].off) = _addPicButton(sfmt("DOWNLOAD/%s%s", flags[i].lang, on ? "S" : "").c_str(),
+				_texture("GENERAL", key.c_str(), image.c_str()), _texture("GENERAL", (key + "_selected").c_str(), image.c_str()), flags[i].x, flags[i].y, 80, 80);
+		}
 
 	// Download menu
 	_setHideAnim(m_downloadLblTitle, "DOWNLOAD/TITLE", 0, 0, -2.f, 0.f);

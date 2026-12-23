@@ -5,7 +5,6 @@ s16 m_coverbnrLblTitle;
 s16 m_coverbnrBtnBack;
 s16 m_coverbnrLblUser[4];
 
-TexData m_coverbnrBg;
 
 void CMenu::_hideCoverBanner(bool instant)
 {
@@ -20,7 +19,7 @@ void CMenu::_hideCoverBanner(bool instant)
 
 void CMenu::_showCoverBanner(void)
 {
-	_setBg(m_coverbnrBg, m_coverbnrBg);
+	_setBg("COVERBNR/BG");
 	m_btnMgr.show(m_coverbnrLblTitle);
 	m_btnMgr.show(m_coverbnrBtnBack);
 	for(u8 i = 0; i < ARRAY_SIZE(m_coverbnrLblUser); ++i)
@@ -117,7 +116,6 @@ void CMenu::_CoverBanner(void)
 
 void CMenu::_initCoverBanner()
 {
-	m_coverbnrBg = _texture("COVERBNR/BG", "texture", theme.bg, false);
 	
 	_addUserLabels(m_coverbnrLblUser, ARRAY_SIZE(m_coverbnrLblUser), "COVERBNR");
 	m_coverbnrLblTitle = _addLabel("COVERBNR/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
