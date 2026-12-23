@@ -1,4 +1,4 @@
-/* The Theme menu, opened from the Home menu: the theme, the music's volume, the scape (the sound
+/* The Theme menu, opened from the Home menu: the theme, the music's volume, the soundscape (the sound
    looped under the music) and its volume. One page, laid out as the settings pages: it uses the
    theme's CONFIG places, so it fits every theme. */
 #include "menu.hpp"
@@ -10,8 +10,8 @@
 #define KNOB_W		24
 #define KNOB_H		40
 
-/* the scapes, in the spinner's order: <dir_scapes>/<file>.mp3. [GENERAL] scape holds the file's name */
-static const struct { const char *file; const wchar_t *name; } scapes[] = {
+/* the soundscapes, in the spinner's order: <dir_soundscapes>/<file>.mp3. [GENERAL] soundscape holds the file's name */
+static const struct { const char *file; const wchar_t *name; } soundscapes[] = {
 	{ "rain", L"Rain" },
 	{ "fireplace", L"Fireplace" },
 	{ "creek", L"Creek" },
@@ -20,12 +20,12 @@ static const struct { const char *file; const wchar_t *name; } scapes[] = {
 	{ "chimes", L"Chimes" }
 };
 
-enum { SPIN_THEME, SPIN_SCAPE, SPIN_COUNT };
-enum { SLIDER_MUSIC, SLIDER_SCAPE, SLIDER_COUNT };
+enum { SPIN_THEME, SPIN_SOUNDSCAPE, SPIN_COUNT };
+enum { SLIDER_MUSIC, SLIDER_SOUNDSCAPE, SLIDER_COUNT };
 
 static const struct { const char *key; int def; } sliderCfg[SLIDER_COUNT] = {
 	{ "sound_volume_music", 255 },
-	{ "sound_volume_rain", 64 }// the first scape was the rain
+	{ "sound_volume_rain", 64 }// the first soundscape was the rain
 };
 
 /* the rows they are in, from 1 */
@@ -55,18 +55,18 @@ static int dragGrab = 0;// where on the knob
 static vector<string> themeNames;
 static int curTheme = 0;
 
-static int curScape(Config &cfg)
+static int curSoundscape(Config &cfg)
 {
-	string file = cfg.getString("GENERAL", "scape", scapes[0].file);
-	for(u32 i = 0; i < ARRAY_SIZE(scapes); ++i)
-		if(file == scapes[i].file)
+	string file = cfg.getString("GENERAL", "soundscape", soundscapes[0].file);
+	for(u32 i = 0; i < ARRAY_SIZE(soundscapes); ++i)
+		if(file == soundscapes[i].file)
 			return i;
 	return 0;
 }
 
-string CMenu::_scapePath(void)
+string CMenu::_soundscapePath(void)
 {
-	return m_cfg.getString("GENERAL", "dir_scapes", "usb1:/WIIFLOW SCAPES") + "/" + scapes[curScape(m_cfg)].file + ".mp3";
+	return m_cfg.getString("GENERAL", "dir_soundscapes", "usb1:/WIIFLOW SOUNDSCAPES") + "/" + soundscapes[curSoundscape(m_cfg)].file + ".mp3";
 }
 
 static int knobX(int i)
@@ -91,7 +91,7 @@ void CMenu::_setThemeSlider(int i, int volume)
 	if(i == SLIDER_MUSIC)
 		MusicPlayer.SetMaxVolume(volume);
 	else
-		MusicPlayer.SetScapeVolume(volume);
+		MusicPlayer.SetSoundscapeVolume(volume);
 	_drawThemeKnob(i, knobHot[i]);
 }
 
@@ -155,7 +155,7 @@ bool CMenu::_themeSliders(void)
 }
 
 /* A new theme is only named here: the Home menu reloads WiiFlow with it when this menu closes. A new
-   scape is heard at once */
+   soundscape is heard at once */
 void CMenu::_themeSpin(int i, int direction)
 {
 	if(i == SPIN_THEME)
@@ -170,11 +170,11 @@ void CMenu::_themeSpin(int i, int direction)
 	}
 	else
 	{
-		int count = ARRAY_SIZE(scapes);
-		int scape = (curScape(m_cfg) + direction + count) % count;
-		m_cfg.setString("GENERAL", "scape", scapes[scape].file);
-		m_btnMgr.setText(lblSpinVal[i], scapes[scape].name);
-		MusicPlayer.SetScape(_scapePath().c_str());
+		int count = ARRAY_SIZE(soundscapes);
+		int soundscape = (curSoundscape(m_cfg) + direction + count) % count;
+		m_cfg.setString("GENERAL", "soundscape", soundscapes[soundscape].file);
+		m_btnMgr.setText(lblSpinVal[i], soundscapes[soundscape].name);
+		MusicPlayer.SetSoundscape(_soundscapePath().c_str());
 	}
 }
 
@@ -240,7 +240,7 @@ void CMenu::_showThemeMenu(void)
 	m_btnMgr.show(lblTitle);
 	m_btnMgr.show(btnBack);
 	m_btnMgr.setText(lblSpinVal[SPIN_THEME], wstringEx(m_themeName));
-	m_btnMgr.setText(lblSpinVal[SPIN_SCAPE], scapes[curScape(m_cfg)].name);
+	m_btnMgr.setText(lblSpinVal[SPIN_SOUNDSCAPE], soundscapes[curSoundscape(m_cfg)].name);
 	for(int i = 0; i < SPIN_COUNT; ++i)
 	{
 		m_btnMgr.show(lblSpin[i]);
@@ -334,7 +334,7 @@ void CMenu::_textThemeMenu(void)
 	m_btnMgr.setText(lblTitle, _t("home18", L"Theme"));
 	m_btnMgr.setText(btnBack, _t("cfg10", L"Back"));
 	m_btnMgr.setText(lblSpin[SPIN_THEME], _t("home18", L"Theme"));
-	m_btnMgr.setText(lblSpin[SPIN_SCAPE], _t("thscapes", L"Scape"));
+	m_btnMgr.setText(lblSpin[SPIN_SOUNDSCAPE], _t("thsoundscapes", L"Soundscape"));
 	m_btnMgr.setText(lblSlider[SLIDER_MUSIC], _t("thmusic", L"Music Vol"));
-	m_btnMgr.setText(lblSlider[SLIDER_SCAPE], _t("thscape", L"Scape Vol"));
+	m_btnMgr.setText(lblSlider[SLIDER_SOUNDSCAPE], _t("thsoundscape", L"Soundscape Vol"));
 }

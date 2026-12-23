@@ -33,15 +33,15 @@ public:
 	void SetFadeRate(u8 faderate);
 	void SetVolume(u8 volume);
 	void SetMaxVolume(u8 volume);
-	/* the louder of the music and the scape: 0 once both have faded out */
-	u8 GetVolume() { return CurrentVolume > ScapeCurrentVolume ? CurrentVolume : ScapeCurrentVolume; };
+	/* the louder of the music and the soundscape: 0 once both have faded out */
+	u8 GetVolume() { return CurrentVolume > SoundscapeCurrentVolume ? CurrentVolume : SoundscapeCurrentVolume; };
 	u8 GetMaxVolume() { return Volume; };
 
-	/* Scape: one background sound (rain, a creek...) looped under the music for as long as WiiFlow
+	/* Soundscape: one background sound (rain, a creek...) looped under the music for as long as WiiFlow
 	   runs. It fades in and out with the music (Tick, Pause, Resume, Stop) at its own volume. */
-	void SetScape(const char *path);
-	void SetScapeVolume(u8 volume) { ScapeVolume = volume; };
-	void CloseScape();
+	void SetSoundscape(const char *path);
+	void SetSoundscapeVolume(u8 volume) { SoundscapeVolume = volume; };
+	void CloseSoundscape();
 	bool ResampleSetting;
 	void SetResampleSetting(bool resample);
 
@@ -51,7 +51,7 @@ public:
 	void Pause();
 	void Resume();
 
-	bool IsStopped() { return MusicStopped && !ScapeFile.IsPlaying(); };
+	bool IsStopped() { return MusicStopped && !SoundscapeFile.IsPlaying(); };
 
 	/* For our GUI */
 	wstringEx GetFileName();
@@ -65,20 +65,20 @@ public:
 protected:
 	bool PosFromPrevFile();
 	void CleanupMusic();
-	void TickScape(bool attenuate);
-	void LoadScape();
+	void TickSoundscape(bool attenuate);
+	void LoadSoundscape();
 	u8 StartupTarget(u8 volume);
 
 	u8 Volume;
 	u8 CurrentVolume;
 	u8 FadeRate;
-	u8 ScapeVolume = 0;
-	u8 ScapeCurrentVolume = 0;
-	bool ScapeLoaded = false;
-	bool ScapePending = false;// ScapePath is to be loaded, once what plays has faded out
-	string ScapePath;
+	u8 SoundscapeVolume = 0;
+	u8 SoundscapeCurrentVolume = 0;
+	bool SoundscapeLoaded = false;
+	bool SoundscapePending = false;// SoundscapePath is to be loaded, once what plays has faded out
+	string SoundscapePath;
 	u32 StartupTicks = 0;// Ticks since WiiFlow started: the first seconds fade in slowly
-	GuiSound ScapeFile;
+	GuiSound SoundscapeFile;
 	int CurrentPosition;
 	bool MusicStopped;
 	bool Shuffle;// randomize_music: shuffled, and shuffled again each time the list has played through

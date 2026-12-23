@@ -1,6 +1,6 @@
 /****************************************************************************
  * The Stream button's player: live streams from tools/stream_server (MPEG-2
- * video over HTTP), decoded and drawn inside WiiFlow, so its music, scape and
+ * video over HTTP), decoded and drawn inside WiiFlow, so its music, soundscape and
  * network connection go on.
  *
  * This program is free software: you can redistribute it and/or modify

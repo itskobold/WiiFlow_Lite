@@ -1,6 +1,6 @@
 /* The Stream button (Home menu): live streams from the computer that runs tools/stream_server,
    set in wiiflow_lite.ini as [STREAM] server=. They play inside WiiFlow (stream/StreamPlayer.hpp),
-   with the music and the scape going on. */
+   with the music and the soundscape going on. */
 #include <network.h>
 #include <ogc/lwp_watchdog.h>
 

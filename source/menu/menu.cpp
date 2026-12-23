@@ -523,9 +523,9 @@ bool CMenu::init(bool usb_mounted)
 	MusicPlayer.Init(m_cfg, m_musicDir, fmt("%s/music", m_themeDataDir.c_str()));
 	m_music_info = m_cfg.getBool("GENERAL", "display_music_info", false);
 	MusicPlayer.SetResampleSetting(m_cfg.getBool("general", "resample_to_48khz", false));
-	/* the scape under the music (menu_theme.cpp), looped, at its own volume */
-	MusicPlayer.SetScapeVolume(min(max(0, m_cfg.getInt("GENERAL", "sound_volume_rain", 64)), 255));
-	MusicPlayer.SetScape(_scapePath().c_str());
+	/* the soundscape under the music (menu_theme.cpp), looped, at its own volume */
+	MusicPlayer.SetSoundscapeVolume(min(max(0, m_cfg.getInt("GENERAL", "sound_volume_rain", 64)), 255));
+	MusicPlayer.SetSoundscape(_soundscapePath().c_str());
 
 	/* set sound volumes */
 	CoverFlow.setSoundVolume(m_cfg.getInt("GENERAL", "sound_volume_gui", 255));// the coverflow's click is a GUI sound
