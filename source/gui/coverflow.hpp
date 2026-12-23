@@ -77,6 +77,7 @@ public:
 	void prevID(wchar_t *c);
 	void left(void);
 	void right(void);
+	bool atEnd(int dir) const;
 	void up(void);
 	void down(void);
 	bool select(void);
@@ -232,6 +233,7 @@ private:
 	struct CCover// should be SCover because it's a struct
 	{
 		u32 index;// index is the number of the item in CItem list
+		int line;// its place in the line of games: below 0 or past the last there's no cover
 		Vector3D scale;
 		Vector3D targetScale;
 		Vector3D angle;
@@ -268,6 +270,21 @@ private:
 	int m_delay;
 	int m_minDelay;
 	int m_jump;
+	/* the quick scroll from one end of the flow to the other (see _startSweep): no more than
+	   SWEEP_GAMES pass by, SWEEP_KEEP at each end and in a long flow some of those between */
+	enum { SWEEP_GAMES = 15, SWEEP_KEEP = 5, SWEEP_BETWEEN = SWEEP_GAMES - 2 * SWEEP_KEEP };
+	volatile u32 m_between[SWEEP_BETWEEN];// for the next one: loaded when an end is near
+	int m_sweepBetween[SWEEP_BETWEEN];// in this one, in the order they pass
+	volatile bool m_sweep;
+	volatile int m_sweepTo;// the item it ends at
+	int m_sweepFrom;
+	int m_sweepDir;// 1 to the right, -1 to the left
+	int m_sweepColumns;// how many columns pass
+	int m_sweepDone;// how many have
+	int m_sweepTime;// in frames
+	int m_sweepLength;
+	int m_sweepSound;// frames until the next flip sound
+	float m_sweepBlend;// how close the covers are kept to their places, up to 1
 	mutex_t m_mutex;
 	volatile bool m_loadingCovers;
 	volatile bool m_coverThrdBusy;
@@ -375,7 +392,7 @@ private:
 	void _drawCoverBox(int i, bool mirror, CCoverFlow::DrawMode dm);
 	void _updateTarget(int i, bool instant = false);
 	void _updateAllTargets(bool instant = false);
-	void _loadCover(int i, int item);
+	void _loadCover(int i, int item, bool title = true);
 	void _loadCoverTexture(int i);
 	void _coverTick(int i);
 	void _unselect(void);
@@ -388,6 +405,15 @@ private:
 	void _left(int repeatDelay, u32 step);
 	void _right(int repeatDelay, u32 step);
 	void _jump(void);
+	void _step(int dir, u32 step);
+	void _page(int dir);
+	void _startSweep(int to);
+	void _sweepTick(void);
+	int _sweepItem(int q) const;
+	void _sweepCovers(void);
+	void _pickBetween(void);
+	bool _isBetween(u32 item) const;
+	bool _inLine(int i) const { return m_covers[i].line >= 0 && m_covers[i].line < (int)m_items.size(); }
 	void _completeJump(void);
 	void _setJump(int j);
 	void _loadAllCovers(int i);

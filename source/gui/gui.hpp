@@ -68,6 +68,11 @@ public:
 	u8 getAlpha(s16 id) const { return id >= 0 && id < (s32)m_elts.size() ? m_elts[id]->alpha : 0; }
 	void setAlpha(s16 id, u8 alpha) { if(id >= 0 && id < (s32)m_elts.size()) m_elts[id]->alpha = alpha; }// from there it fades on to shown or hidden
 	void mouse(int chan, int x, int y);
+	/* Two pictures of the same shape in one place, as the covers have in the theme's colours and in their
+	   own: how much of the second shows, 0 to 255. A picture button's second one is its selected one
+	   (which it then doesn't switch to), a label's is set here. -1: no mixing */
+	void setMix(s16 id, s16 mix) { if(id >= 0 && id < (s32)m_elts.size()) m_elts[id]->mix = mix; }
+	void setMixTexture(s16 id, const TexData &tex);
 	void setMouse(bool enable);
 	void up(void);
 	void down(void);
@@ -124,11 +129,12 @@ private:
 		float targetScaleY;
 		int moveByX;// keeps track of how much element has moved so when reset function is called x and y can be reset.
 		int moveByY;
+		s16 mix;// see setMix
 	public:
 		virtual ~SElement(void) { }
 		virtual void tick(void);
 	protected:
-		SElement(void) : strLine(0), strUnwrap(false) { }
+		SElement(void) : strLine(0), strUnwrap(false), mix(-1) { }
 	};
 	struct SButton : public SElement
 	{
@@ -156,6 +162,7 @@ private:
 		CColor textColor;
 		u16 textStyle;
 		TexData texBg;
+		TexData texMix;// see setMix
 	public:
 		SLabel(void) { t = GUIELT_LABEL; }
 		virtual void tick(void);
@@ -192,6 +199,8 @@ private:
 	void _drawLbl(SLabel &b);
 	void _drawPBar(const SProgressBar &b);
 	void _stepSelection(bool forward);
+	static bool _beginMix(const SElement &e, const TexData &second);
+	static void _endMix(void);
 	static TexData _noTexture;
 };
 

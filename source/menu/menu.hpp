@@ -910,7 +910,7 @@ private:
 //source menu
 	void _setSrcOptions(void);
 	void _updateSourceBtns(void);
-	void _loadSourceImg(TexData &tex, const char *name, const char *button);
+	void _loadSourceImg(TexData &tex, const char *name, bool selected);
 	void _buildSourceBtnList(void);
 	void _selectSourceBtn(void);
 	void _saveSourceSel(void);
