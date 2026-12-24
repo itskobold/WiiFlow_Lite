@@ -45,7 +45,17 @@ struct FakemoteMaps;
 #define RANDOM_THEME	"Random"
 /* the users (menu_users.cpp) and their saves (menu_saves.cpp), on the USB drive */
 #define USB_PROFILES_DIR	"WIIFLOW PROFILES"
+#define USERS_DELETED	"Deleted"// a folder beside the users', with the last ones deleted
+#define ICON_GUEST	"guest"// not a set's icon: nobody else can have these two
+#define ICON_ADD	"add"
 #define USERS_GUEST			"Guest"
+
+/* a user's icon, loaded (menu_icons.cpp) */
+struct ProfileIcon
+{
+	string id;
+	TexData tex;
+};
 
 class CMenu
 {
@@ -737,7 +747,6 @@ private:
 	void _textWBFS(void);
 	void _textHome(void);
 	void _textExitTo(void);
-	void _textShutdown(void);
 	void _textAbout(void);
 	void _textExplorer(void);
 	void _textWad(void);
@@ -769,7 +778,6 @@ private:
 	void _hideWBFS(bool instant = false);
 	void _hideHome(bool instant = false);
 	void _hideExitTo(bool instant = false);
-	void _hideShutdown(bool instant = false);
 	void _hideAbout(bool instant = false);
 	void _hideExplorer(bool instant = false);
 	void _hideWad(bool instant = false);
@@ -799,7 +807,6 @@ private:
 	void _showWBFS(WBFS_OP op);
 	void _showHome(void);
 	void _showExitTo(void);
-	void _showShutdown(void);	
 	void _showAbout(void);
 	void _showExplorer(void);
 	void _showWad(void);
@@ -859,10 +866,17 @@ private:
 	void _setLoginProgress(float progress);
 	void _endLoginLoad(void);
 	void _loadProfiles(void);
+	void _finishMove(void);
+	bool _moveProfile(const string &name, const string &to);
+	void _setUserIcon(const string &user, const string &icon);
+	string _renameProfile(const string &name);
+	bool _confirm(const wstringEx &question, const wstringEx &yes, const wstringEx &no);
+	bool _moveSaves(const string &from, const string &to);
+	void _dropDeleted(const string &user);
 	void _openProfile(const string &name);
 	Config &_themeCfg(void);
 	void _login(const string &name);
-	void _users(bool switching = false);
+	bool _users(bool switching = false);
 	bool _switchUser(void);
 	bool m_switchingUser = false;// from another menu, which goes on afterwards
 	wstringEx _userLabel(void);
@@ -875,6 +889,27 @@ private:
 	void _updateKeyboard(const string &text, u32 maxLength);
 	void _initUsersMenu(void);
 	void _textUsers(void);
+	void _updateBeads(const s16 *beads, const s16 *btns, u32 count);
+	void _addGlass(const char *domain, const char *beadName, bool onGlass, SFont font, int x, int y, int w, int h, s16 &bead, s16 &btn);
+	/* menu_icons.cpp */
+	enum IconFit { ICON_WHOLE, ICON_CENTRED, ICON_FITTED };// the picture as it is; what's in it in the middle; and no larger than the Guest's
+	bool _loadIcon(ProfileIcon &icon, const string &id, u32 w, u32 h, IconFit fit = ICON_WHOLE);
+	void _freeIcon(ProfileIcon &icon);
+	void _showIcon(s16 label, ProfileIcon &icon, int x, int y);
+	s16 _addIconLabel(void);
+	string _userIcon(const string &user);
+	bool _pickIcon(string &icon);
+	void _showIconPicker(int select);
+	void _hideIconPicker(bool instant = false);
+	void _showIconPage(int select);
+	void _dropPageIcons(void);
+	enum { PROFILE_NONE, PROFILE_BACK, PROFILE_RENAME, PROFILE_ICON, PROFILE_DELETE };
+	int _profileChoice(void);
+	string _profilePage(const string &who);
+	void _showProfilePage(const string &name);
+	void _hideProfilePage(bool instant = false);
+	void _initIconMenus(void);
+	void _textIconMenus(void);
 	void _ThemeMenu(void);
 	void _themeSpin(int i, int direction);
 	void _themeLook(void);
@@ -909,7 +944,8 @@ private:
 	void _streamError(void);
 	static bool _streamNetwork(void *obj);
 	bool _ExitTo();
-	void _Shutdown();
+	void _shutDown(void);
+	bool _askShutDown(void);
 	void _about(bool help = false);
 	void _Explorer(void);
 	void _Wad(const char *wad_path = NULL);

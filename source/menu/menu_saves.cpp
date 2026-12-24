@@ -16,6 +16,9 @@
      Channels/<ID4> <title>/   each WiiWare/VC channel's save (its emuNAND data folder)
      <console>/saves ...       the emulators' save folders, written there by the emulators
    and beside the users, for all of them:
+     Deleted/<user>/           the last users deleted (menu_users.cpp), as they were
+     Deleted/titles.txt        the channels and game apps they had a save of: one that's still on an
+                               emuNAND isn't from before the profiles
      nands/                    the emuNANDs: the installed channels, the Miis, and as a working copy
                                the save of whoever played each title last
      Real NAND/<ID4>.txt       whose save is on the console's NAND now, "<user>|game", "<user>|mod:<xml>"
@@ -696,6 +699,173 @@ void CMenu::_mountUsbSaves(void)
 	DeviceHandle.MountAllUSB(4);
 }
 
+/* a marker's "<user>|<owner>" */
+static void splitMarker(const string &text, string &user, string &owner)
+{
+	const size_t bar = text.find('|');
+	user = bar == string::npos ? string(USERS_GUEST) : text.substr(0, bar);
+	owner = bar == string::npos ? text : text.substr(bar + 1);
+}
+
+/* --- a user renamed or deleted (menu_users.cpp) --- */
+
+/* A folder's files to another place. The folders are made there and not moved: libfat leaves a moved
+   folder's ".." where it was. Can go on where it was interrupted.
+   all: a file that can't be moved doesn't stop the others. */
+static bool moveTree(const string &from, const string &to, bool all = false)
+{
+	if(!fsop_MakeFolder(to.c_str()))
+		return false;
+	DIR *dir = opendir(from.c_str());
+	if(dir == NULL)
+		return false;
+	vector<string> dirs, files;
+	struct dirent *ent;
+	while((ent = readdir(dir)) != NULL)
+		if(strcmp(ent->d_name, ".") != 0 && strcmp(ent->d_name, "..") != 0)
+			(ent->d_type == DT_DIR ? dirs : files).push_back(ent->d_name);
+	closedir(dir);
+	bool ok = true;
+	for(size_t i = 0; i < files.size() && (ok || all); ++i)
+		ok = rename((from + "/" + files[i]).c_str(), (to + "/" + files[i]).c_str()) == 0 && ok;
+	for(size_t i = 0; i < dirs.size() && (ok || all); ++i)
+		ok = moveTree(from + "/" + dirs[i], to + "/" + dirs[i], all) && ok;
+	return ok && rmdir(from.c_str()) == 0;
+}
+
+/* The saves noted as from's (on the NAND, and copies back still owed) are to's now; to "": nobody's */
+static void reassignSaves(const string &pendingFile, const string &from, const string &to)
+{
+	const string markers = profilesRoot() + "/" USB_REAL_NAND_DIR;
+	vector<string> names;
+	DIR *dir = opendir(markers.c_str());
+	if(dir != NULL)
+	{
+		struct dirent *ent;
+		while((ent = readdir(dir)) != NULL)
+			if(ent->d_type != DT_DIR && ent->d_name[0] != '.')
+				names.push_back(ent->d_name);
+		closedir(dir);
+	}
+	string user, owner;
+	for(size_t i = 0; i < names.size(); ++i)
+	{
+		splitMarker(readText(markers + "/" + names[i]), user, owner);
+		if(user == from && !owner.empty())
+			writeText(markers + "/" + names[i], to.empty() ? string() : to + "|" + owner);
+	}
+	const vector<string> pending = readPending(pendingFile);
+	const string root = userRoot(from) + "/";
+	vector<string> left;
+	bool changed = false;
+	for(size_t i = 0; i < pending.size(); ++i)
+	{
+		string line = pending[i];
+		const size_t bar = line.rfind('|');// what's after it: the user, or their folder
+		if(bar != string::npos)
+		{
+			const string what = line.substr(bar + 1);
+			const bool emu = line.compare(0, strlen(PENDING_WII_EMU), PENDING_WII_EMU) == 0;
+			if(emu ? what == from : what.compare(0, root.size(), root) == 0)
+			{
+				changed = true;
+				if(to.empty())
+					continue;
+				line = line.substr(0, bar + 1) + (emu ? to : userRoot(to) + "/" + what.substr(root.size()));
+			}
+		}
+		left.push_back(line);
+	}
+	if(changed)
+		writePending(pendingFile, left);
+}
+
+/* a deleted user's titles that are used on an emuNAND, to USB_TITLES_FILE (see anyProfileHas) */
+#define USB_TITLES_FILE		USERS_DELETED "/titles.txt"
+static string titleLine(const char *base, const char *id4, const string &sub)
+{
+	return string(base) + "|" + upperCase(string(id4, 4)) + "|" + sub;
+}
+
+static vector<string> subFolders(const string &path)
+{
+	vector<string> names;
+	DIR *dir = opendir(path.c_str());
+	if(dir == NULL)
+		return names;
+	struct dirent *ent;
+	while((ent = readdir(dir)) != NULL)
+		if(ent->d_type == DT_DIR && ent->d_name[0] != '.')
+			names.push_back(ent->d_name);
+	closedir(dir);
+	return names;
+}
+
+static void noteTitles(const string &user)
+{
+	const string file = profilesRoot() + "/" USB_TITLES_FILE;
+	vector<string> lines = readPending(file);
+	const vector<string> channels = subFolders(userRoot(user) + "/Channels"), games = subFolders(userRoot(user) + "/Wii");
+	for(size_t i = 0; i < channels.size(); ++i)
+		if(channels[i].size() >= 4)
+			lines.push_back(titleLine("/Channels", channels[i].c_str(), ""));
+	for(size_t i = 0; i < games.size(); ++i)
+	{
+		const vector<string> slots = subFolders(userRoot(user) + "/Wii/" + games[i]);
+		for(size_t s = 0; s < slots.size(); ++s)
+			if(games[i].size() >= 4 && slots[s].compare(0, 4, "App ") == 0)
+				lines.push_back(titleLine("/Wii", games[i].c_str(), "/" + slots[s]));
+	}
+	if(!lines.empty())
+		writePending(file, lines);
+}
+
+/* A user's folder, and all that's noted of them, to another name, or USERS_DELETED/<name>. It can be
+   done again if it was interrupted. false: it's all where it was */
+bool CMenu::_moveSaves(const string &from, const string &to)
+{
+	const string src = userRoot(from), dst = userRoot(to), between = dst + "~";
+	const bool deleted = to.compare(0, strlen(USERS_DELETED "/"), USERS_DELETED "/") == 0;
+	bool ok = true;
+	if(deleted)
+	{
+		if(fsop_FolderExist(src.c_str()) && !moveTree(src, dst))
+		{
+			moveTree(dst, src, true);// what was moved, back
+			return false;
+		}
+		noteTitles(to);
+	}
+	else if(upperCase(from) == upperCase(to))// for FAT the same name: by way of another
+	{
+		if(fsop_FolderExist(src.c_str()))
+			ok = rename(src.c_str(), between.c_str()) == 0;
+		if(ok && rename(between.c_str(), dst.c_str()) != 0)
+		{
+			rename(between.c_str(), src.c_str());
+			ok = false;
+		}
+	}
+	else if(fsop_FolderExist(src.c_str()))
+		ok = rename(src.c_str(), dst.c_str()) == 0;
+	if(ok)
+		reassignSaves(m_settingsDir + "/" USB_PENDING_FILE, from, to);
+	gprintf("Saves: %s -> %s %s\n", from.c_str(), to.c_str(), ok ? "moved" : "FAILED");
+	return ok;
+}
+
+/* a deleted user (USERS_DELETED/<name>) for good */
+void CMenu::_dropDeleted(const string &user)
+{
+	const size_t n = strlen(USERS_DELETED "/");
+	if(user.size() <= n || user.compare(0, n, USERS_DELETED "/") != 0 || user.find("..") != string::npos || user.find('/', n) != string::npos)
+		return;
+	reassignSaves(m_settingsDir + "/" USB_PENDING_FILE, user, "");
+	if(fsop_FolderExist(userRoot(user).c_str()))
+		fsop_deleteFolder(userRoot(user).c_str());
+	gprintf("Saves: %s removed\n", user.c_str());
+}
+
 /* the drive is there (mounting it if it was plugged in since), with its folders */
 bool CMenu::_usbSavesReady(void)
 {
@@ -760,14 +930,6 @@ static bool emuSaveToSlot(const string &root, const string &dir, const char *id4
 static string nandMarker(bool usb, const string &dir, const char *id4)
 {
 	return usb ? profilesRoot() + "/" USB_REAL_NAND_DIR "/" + string(id4, 4) + ".txt" : dir + "/" SAVE_MARKER_FILE;
-}
-
-/* a marker's "<user>|<owner>" */
-static void splitMarker(const string &text, string &user, string &owner)
-{
-	const size_t bar = text.find('|');
-	user = bar == string::npos ? string(USERS_GUEST) : text.substr(0, bar);
-	owner = bar == string::npos ? text : text.substr(bar + 1);
 }
 
 /* The save on the NAND back to its slot (only the files that changed), on the drive in the folder of
@@ -1224,13 +1386,15 @@ string CMenu::_savesArg(u32 magic)
 	return string();
 }
 
-/* Does any profile have this title's folder? base: "/Wii" or "/Channels", sub: the slot in it, or "" */
+/* Does any profile have this title's folder, or did a deleted one? base: "/Wii" or "/Channels", sub: the slot in it, or "" */
 static bool anyProfileHas(const char *base, const char *id4, const string &sub)
 {
 	bool found = false;
 	DIR *dir = opendir(profilesRoot().c_str());
 	if(dir == NULL)
 		return true;// can't tell: nothing is taken for the Guest's
+	const vector<string> deleted = readPending(profilesRoot() + "/" USB_TITLES_FILE);
+	found = std::find(deleted.begin(), deleted.end(), titleLine(base, id4, sub)) != deleted.end();
 	struct dirent *ent;
 	while(!found && (ent = readdir(dir)) != NULL)
 	{

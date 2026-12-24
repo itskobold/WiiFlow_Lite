@@ -34,6 +34,11 @@ s16 m_homeBtnLogo;// wiiflow logo in the title bar - shows the credits
 
 s16 m_homeBtnShutdown;
 s16 m_homeBtnWiiMenu;
+static ProfileIcon homeIcon;// left of the name
+static s16 lblHomeIcon;
+static s16 btnHomeProfile;// the name, and the icon under the pointer: the Profile page (not for the Guest, who has the title)
+#define HOME_ICON_W	36
+#define HOME_ICON_H	44
 s16 m_homeBtnLogOut;// Switch User: the login screen
 s16 m_homeBtnTheme;// opens the theme menu; where Exit To was (Exit To is in the settings now)
 
@@ -48,19 +53,21 @@ s16 m_homeBtnExitToNeek;
 s16 m_homeBtnExitToPriiloader;
 s16 m_homeBtnExitToBootmii;
 
-/* shutdown menu */
-s16 m_shutdownLblQuestion;
-s16 m_shutdownBtnFull;
-s16 m_shutdownBtnStandby;
-s16 m_shutdownBtnCancel;
-
 static const wstringEx PLAYER_BATTERY_LABEL("P1 %003.f%% | P2 %003.f%% | P3 %003.f%% | P4 %003.f%%");
 
 /* Home pressed in a menu. Call it with that menu hidden. Inside the Home menu (one of its
    submenus) it closes the Home menu; elsewhere it shows the Home menu on top. true: the calling
-   menu has to close too (leaving the Home menu, exiting, reloading, or the games list changes) */
+   menu has to close too (leaving the Home menu, exiting, reloading, or the games list changes).
+   With nobody logged in there's no Home menu, but the console can be turned off */
 bool CMenu::_homeFromMenu(void)
 {
+	if(m_user.empty() && !isWiiVC)
+	{
+		_askShutDown();
+		m_homeClose = false;
+		SetupInput();
+		return m_exit;
+	}
 	if(m_homeDepth > 0)
 	{
 		m_homeClose = true;
@@ -145,7 +152,8 @@ bool CMenu::_Home(void)
 			else if(m_btnMgr.selected(m_homeBtnShutdown))
 			{
 				_hideHome();
-				_Shutdown();
+				if(_askShutDown())
+					break;
 				if(m_homeClose)
 				{
 					if(closeWithHome())
@@ -176,6 +184,20 @@ bool CMenu::_Home(void)
 				_hideHome();
 				if(_switchUser() || m_exit)
 					break;// back to where the Home menu was opened
+				if(m_homeClose)
+				{
+					if(closeWithHome())
+						break;
+					continue;
+				}
+				_showHome();
+			}
+			else if(m_btnMgr.selected(btnHomeProfile))
+			{
+				_hideHome();
+				_profilePage(m_user);
+				if(m_user.empty() && !m_exit && (_switchUser() || m_exit))// deleted: someone else has to log in
+					break;
 				if(m_homeClose)
 				{
 					if(closeWithHome())
@@ -301,47 +323,39 @@ bool CMenu::_ExitTo(void)
 	return m_exit;
 }
 
-void CMenu::_Shutdown(void)
+/* off, as the settings say: in standby with the network on (WiiConnect24), or without */
+void CMenu::_shutDown(void)
 {
-	SetupInput();
-	_showShutdown();
+	exitHandler(m_cfg.getBool("GENERAL", "idle_standby", false) ? SHUTDOWN_IDLE : SHUTDOWN_STANDBY);
+}
 
-	while(!m_exit)
-	{
-		_mainLoopCommon();
-		if(BTN_UP_PRESSED)
-			m_btnMgr.up();
-		else if(BTN_DOWN_PRESSED)
-			m_btnMgr.down();
-		else if(BTN_B_PRESSED)
-			{
-				_shortcutClick();
-				break;
-			}
-		else if(BTN_HOME_PRESSED)// a Home menu submenu: close the Home menu
-		{
-			_shortcutClick();
-			if(_homeFromMenu())
-				break;
-		}
-		else if(BTN_A_PRESSED)// note exitHandler sets m_exit = true
-		{
-			if(m_btnMgr.selected(m_shutdownBtnFull))
-				exitHandler(SHUTDOWN_STANDBY);
-			else if(m_btnMgr.selected(m_shutdownBtnStandby))
-				exitHandler(SHUTDOWN_IDLE);
-			else if(m_btnMgr.selected(m_shutdownBtnCancel))
-				break;
-		}
-	}
-	_hideShutdown();
+/* true: it's going off */
+bool CMenu::_askShutDown(void)
+{
+	if(!_confirm(_t("shutdown5", L"Shut down the console?"), _t("yes", L"Yes"), _t("no", L"No")))
+		return false;
+	_shutDown();
+	return true;
 }
 
 void CMenu::_showHome(void)
 {
 	_setBg("HOME/BG");
-	m_btnMgr.setText(m_homeLblTitle, _homeTitle());
-	m_btnMgr.show(m_homeLblTitle);
+	/* the user's icon and name, together in the middle */
+	const wstringEx title = _homeTitle();
+	const bool icon = !m_user.empty() && _loadIcon(homeIcon, _userIcon(m_user), HOME_ICON_W, HOME_ICON_H, ICON_CENTRED);
+	const SFont font = _font("HOME/TITLE", "font", theme.titleFont);
+	const int gap = 8, width = font.font != NULL ? font.font->getWidth(title.c_str(), font.fSize) : 0;
+	const int x = m_theme.getInt("HOME/TITLE", "x", 0) + m_theme.getInt("HOME/TITLE", "width", 640) / 2 + (icon ? (HOME_ICON_W + gap) / 2 : 0);
+	const int y = m_theme.getInt("HOME/TITLE", "y", 10) + m_theme.getInt("HOME/TITLE", "height", 60) / 2;
+	const s16 name = m_user.empty() || m_user == USERS_GUEST ? m_homeLblTitle : btnHomeProfile;
+	m_btnMgr.setText(name, title);
+	m_btnMgr.setPosition(name, x, y);
+	m_btnMgr.show(name);
+	if(icon)
+		_showIcon(lblHomeIcon, homeIcon, x - width / 2 - gap - HOME_ICON_W / 2, m_theme.getInt("HOME/ICON", "y", 51));// the middle of the frame
+	else
+		m_btnMgr.hide(lblHomeIcon, true);// its picture is gone
 
 	if(!m_locked)
 	{	
@@ -382,20 +396,11 @@ void CMenu::_showExitTo(void)
 			m_btnMgr.show(m_exittoLblUser[i]);
 }
 
-void CMenu::_showShutdown(void)
-{
-	_setBg("SHUTDOWN/BG", "HOME/BG");
-
-	m_btnMgr.show(m_shutdownLblQuestion);
-	m_btnMgr.show(m_shutdownBtnFull);
-	if(IsOnWiiU() == false)
-		m_btnMgr.show(m_shutdownBtnStandby);
-	m_btnMgr.show(m_shutdownBtnCancel);
-}
-
 void CMenu::_hideHome(bool instant)
 {
 	m_btnMgr.hide(m_homeLblTitle, instant);
+	m_btnMgr.hide(btnHomeProfile, instant);
+	m_btnMgr.hide(lblHomeIcon, instant);
 
 	m_btnMgr.hide(m_homeBtnReloadCache, instant);
 	m_btnMgr.hide(m_homeBtnStream, instant);
@@ -428,20 +433,17 @@ void CMenu::_hideExitTo(bool instant)
 			m_btnMgr.hide(m_exittoLblUser[i], instant);
 }
 
-void CMenu::_hideShutdown(bool instant)
-{
-	m_btnMgr.hide(m_shutdownLblQuestion, instant);
-	m_btnMgr.hide(m_shutdownBtnFull, instant);
-	m_btnMgr.hide(m_shutdownBtnStandby, instant);
-	m_btnMgr.hide(m_shutdownBtnCancel, instant);
-}
-
 void CMenu::_initHomeAndExitToMenu()
 {
 	
 	//Home Menu
 	_addUserLabels(m_homeLblUser, ARRAY_SIZE(m_homeLblUser), "HOME");
 	m_homeLblTitle = _addLabel("HOME/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
+
+	_freeIcon(homeIcon);
+	lblHomeIcon = _addIconLabel();
+	btnHomeProfile = m_btnMgr.addButton(_font("HOME/TITLE", "font", theme.titleFont), L"", 0, 0, 260, 48, m_theme.getColor("HOME/TITLE", "color", theme.titleFontColor), SButtonTextureSet(), theme.clickSound);
+	_setHideAnim(btnHomeProfile, "HOME/TITLE", 0, 0, -2.f, 0.f);
 
 	/* one column, top to bottom: shutdown, stream, theme, reload cache, log out. Wii Menu is the small button in
 	   the title bar, right of the title. Themes set the two places as HOME/WII_MENU (under Shutdown)
@@ -504,19 +506,6 @@ void CMenu::_initHomeAndExitToMenu()
 	_textExitTo();
 	_hideExitTo(true);
 	
-	//Shutdown Menu
-	m_shutdownLblQuestion = _addLabel("SHUTDOWN/QUESTION", theme.lblFont, L"", 185, 120, 270, 48, theme.lblFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
-	m_shutdownBtnFull = _addButton("SHUTDOWN/FULL", theme.btnFont, L"", 185, 180, 270, 48, theme.btnFontColor);
-	m_shutdownBtnStandby = _addButton("SHUTDOWN/STANDBY", theme.btnFont, L"", 185, 240, 270, 48, theme.btnFontColor);
-	m_shutdownBtnCancel = _addButton("SHUTDOWN/CANCEL", theme.btnFont, L"", 185, 300, 270, 48, theme.btnFontColor);
-
-	_setHideAnim(m_shutdownLblQuestion, "SHUTDOWN/QUESTION", 0, 0, -4.f, 0.f);
-	_setHideAnim(m_shutdownBtnFull, "SHUTDOWN/FULL", 0, 0, -4.f, 0.f);
-	_setHideAnim(m_shutdownBtnStandby, "SHUTDOWN/STANDBY", 0, 0, -4.f, 0.f);
-	_setHideAnim(m_shutdownBtnCancel, "SHUTDOWN/CANCEL", 0, 0, -4.f, 0.f);
-
-	_textShutdown();
-	_hideShutdown(true);
 }
 
 /* who is logged in (the version is in the credits) */
@@ -552,13 +541,6 @@ void CMenu::_textExitTo(void)
 	m_btnMgr.setText(m_homeBtnExitToBootmii, _t("bootmii", L"Bootmii"));
 }
 
-void CMenu::_textShutdown(void)
-{
-	m_btnMgr.setText(m_shutdownLblQuestion, _t("shutdown1", L"Shutdown how?"));
-	m_btnMgr.setText(m_shutdownBtnFull, _t("shutdown2", L"Full Shutdown"));
-	m_btnMgr.setText(m_shutdownBtnStandby, _t("shutdown3", L"Standby"));
-	m_btnMgr.setText(m_shutdownBtnCancel, _t("shutdown4", L"Cancel"));
-}
 /*******************************************************************************/
 
 int CMenu::_cacheCovers()

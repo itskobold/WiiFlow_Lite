@@ -373,6 +373,7 @@ bool CMenu::init(bool usb_mounted)
 		m_cfg.getInt(WII_DOMAIN, "save_emulation", 0);// off by default
 		/* the saves drive (USB), and the saves played last time back to it (menu_saves.cpp) */
 		_mountUsbSaves();
+		_finishMove();// before the saves go to their users
 		_savesToUsb();
 		_miisToNand();
 	}
@@ -1198,6 +1199,7 @@ void CMenu::_buildMenus(void)
 	_initHomeAndExitToMenu();
 	_initThemeMenu();
 	_initUsersMenu();
+	_initIconMenus();
 	_initStreamMenu();
 	_initAboutMenu();
 	_initExplorer();
@@ -1230,8 +1232,8 @@ void CMenu::_updateText(void)
 	_textHome();
 	_textThemeMenu();
 	_textUsers();
+	_textIconMenus();
 	_textExitTo();
-	_textShutdown();
 	_textExplorer();
 	_textWad();
 	if(m_use_source)
@@ -1802,10 +1804,8 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 			m_reload = true;
 			m_exit = true;
 		}
-		else if(m_cfg.getBool("GENERAL", "idle_standby", false))
-			exitHandler(SHUTDOWN_IDLE);
 		else
-			exitHandler(SHUTDOWN_STANDBY);
+			_shutDown();
 	}
 
 	// check if we need to start playing the game/banner sound
