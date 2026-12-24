@@ -121,9 +121,6 @@ void CMenu::_showNandEmu(void)
 		m_btnMgr.setText(m_configLbl3, _t("cfgne40", L"Use Real NAND Config"));
 		m_btnMgr.setText(m_configBtn3, m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_config", false) ? _t("on", L"On") : _t("off", L"Off"));
 
-		m_btnMgr.setText(m_configLbl4, _t("cfgne41", L"Use Real NAND Miis"));
-		m_btnMgr.setText(m_configBtn4, m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_miis", false) ? _t("on", L"On") : _t("off", L"Off"));
-		
 		m_btnMgr.show(m_configLbl1);
 		m_btnMgr.show(m_configLbl1Val);
 		m_btnMgr.show(m_configBtn1P);
@@ -136,9 +133,6 @@ void CMenu::_showNandEmu(void)
 		
 		m_btnMgr.show(m_configLbl3);
 		m_btnMgr.show(m_configBtn3);
-		
-		m_btnMgr.show(m_configLbl4);
-		m_btnMgr.show(m_configBtn4);
 	}
 	else
 	{
@@ -284,11 +278,6 @@ int CMenu::_NandEmuCfg(void)
 					m_cfg.setBool(CHANNEL_DOMAIN, "real_nand_config", !m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_config"));
 					m_btnMgr.setText(m_configBtn3, m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_config", false) ? _t("on", L"On") : _t("off", L"Off"));
 				}
-				else if(m_btnMgr.selected(m_configBtn4))
-				{
-					m_cfg.setBool(CHANNEL_DOMAIN, "real_nand_miis", !m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_miis"));
-					m_btnMgr.setText(m_configBtn4, m_cfg.getBool(CHANNEL_DOMAIN, "real_nand_miis", false) ? _t("on", L"On") : _t("off", L"Off"));
-				}
 			}
 			else if(nandemuPage == 3)
 			{
@@ -406,6 +395,7 @@ void CMenu::_initNandEmuMenu()
 	m_nandemuLblPage = _addLabel("NANDEMU/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 	m_nandemuBtnPageM = _addPicButton("NANDEMU/PAGE_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 20, 400, 48, 48);
 	m_nandemuBtnPageP = _addPicButton("NANDEMU/PAGE_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 172, 400, 48, 48);
+	_setSpinner(m_nandemuBtnPageM, m_nandemuLblPage, m_nandemuBtnPageP, "NANDEMU/PAGE_BTN");
 
 	m_nandfilePBar = _addProgressBar("NANDEMU/FILEPROGRESS_BAR", 40, 80, 560, 20);
 	m_nandfileLblMessage = _addLabel("NANDEMU/FMESSAGE", theme.lblFont, L"", 40, 110, 560, 100, theme.lblFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_TOP);

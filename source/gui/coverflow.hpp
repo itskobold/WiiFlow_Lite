@@ -61,7 +61,6 @@ public:
 	bool _setCurPosToCurItem(const char *id, const char *filename, u32 sourceNumber, bool instant = false,
 		u32 variant = 0, u32 variantIdx = 0);
 	// 
-	void simulateOtherScreenFormat(bool s);
 	// Commands
 	void tick(void);
 	void setSelected(int i);

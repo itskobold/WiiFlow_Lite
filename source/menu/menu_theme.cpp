@@ -4,13 +4,6 @@
 #include <ogc/lwp_watchdog.h>
 #include "menu.hpp"
 
-#define VOLUME_MAX	255
-#define PRESS_STEP	5// left/right on a slider: one press
-#define HOLD_STEP	2// and per frame while it's held
-#define TRACK_H		24
-#define KNOB_W		24
-#define KNOB_H		40
-
 /* the soundscapes, in the spinner's order: <dir_soundscapes>/<file>.mp3. [GENERAL] soundscape holds the file's name */
 static const struct { const char *file; const wchar_t *name; } soundscapes[] = {
 	{ "rain", L"Rain" },
@@ -40,18 +33,7 @@ static s16 lblSpinVal[SPIN_COUNT];
 static s16 btnSpinM[SPIN_COUNT];
 static s16 btnSpinP[SPIN_COUNT];
 static s16 lblSlider[SLIDER_COUNT];
-static s16 btnTrack[SLIDER_COUNT];// what the pointer and the d-pad select
-static s16 lblKnob[SLIDER_COUNT];
-
-static TexData knobTex;
-static TexData knobTexS;// its slider is selected or held
-static struct { int x, y, w, h; } sliderPos[SLIDER_COUNT];// the row's height: the track is thinner
-static int sliderVal[SLIDER_COUNT];
-static bool knobHot[SLIDER_COUNT];
-
-static int dragSlider = -1;// the slider A holds, by the pointer of
-static int dragChan = 0;
-static int dragGrab = 0;// where on the knob
+static Slider slider[SLIDER_COUNT];
 
 static vector<string> themeNames;
 static int curTheme = 0;// 0: a random one, then themeNames from 1
@@ -78,89 +60,14 @@ string CMenu::_soundscapePath(void)
 	return m_cfg.getString("GENERAL", "dir_soundscapes", "usb1:/WIIFLOW SOUNDSCAPES") + "/" + soundscapes[curSoundscape(_themeCfg())].file + ".mp3";
 }
 
-static int knobX(int i)
-{
-	return sliderPos[i].x + (sliderPos[i].w - KNOB_W) * sliderVal[i] / VOLUME_MAX;
-}
-
-void CMenu::_drawThemeKnob(int i, bool hot)
-{
-	knobHot[i] = hot;
-	m_btnMgr.setTexture(lblKnob[i], hot ? knobTexS : knobTex, knobX(i), sliderPos[i].y + (sliderPos[i].h - KNOB_H) / 2, KNOB_W, KNOB_H);
-}
-
 /* heard at once */
-void CMenu::_setThemeSlider(int i, int volume)
+void CMenu::_setThemeVolume(int i, int volume)
 {
-	volume = min(max(volume, 0), VOLUME_MAX);
-	if(volume == sliderVal[i])
-		return;
-	sliderVal[i] = volume;
 	_themeCfg().setInt("GENERAL", sliderCfg[i].key, volume);
 	if(i == SLIDER_MUSIC)
 		MusicPlayer.SetMaxVolume(volume);
 	else
 		MusicPlayer.SetSoundscapeVolume(volume);
-	_drawThemeKnob(i, knobHot[i]);
-}
-
-/* The sliders: A on one and drag, or left/right while it's selected. Run every frame; true while a
-   slider has the A button. */
-bool CMenu::_themeSliders(void)
-{
-	if(dragSlider < 0 && BTN_A_PRESSED)
-	{
-		for(int chan = WPAD_MAX_WIIMOTES - 1; chan >= 0 && dragSlider < 0; chan--)
-		{
-			if(!WPadIR_Valid(chan) && !m_show_pointer[chan])
-				continue;
-			int px = m_cursor[chan].x();
-			int py = m_cursor[chan].y();
-			for(int i = 0; i < SLIDER_COUNT; ++i)
-			{
-				if(px < sliderPos[i].x || px >= sliderPos[i].x + sliderPos[i].w || py < sliderPos[i].y || py >= sliderPos[i].y + sliderPos[i].h)
-					continue;
-				dragSlider = i;
-				dragChan = chan;
-				dragGrab = px - knobX(i);
-				if(dragGrab < 0 || dragGrab >= KNOB_W)// beside the knob: it comes to the pointer
-					dragGrab = KNOB_W / 2;
-				break;
-			}
-		}
-	}
-	else if(dragSlider >= 0 && !BTN_A_HELD)
-		dragSlider = -1;
-
-	/* off the screen the slider waits where it was, until the pointer is back or A is let go */
-	if(dragSlider >= 0 && (WPadIR_Valid(dragChan) || m_show_pointer[dragChan]))
-	{
-		int range = sliderPos[dragSlider].w - KNOB_W;
-		int pos = min(max(m_cursor[dragChan].x() - dragGrab - sliderPos[dragSlider].x, 0), range);
-		if(pos != knobX(dragSlider) - sliderPos[dragSlider].x)// a still pointer doesn't round the volume
-			_setThemeSlider(dragSlider, (pos * VOLUME_MAX + range / 2) / range);
-	}
-
-	/* both are asked every frame: that's how they notice that the button was let go */
-	bool left = BTN_LEFT_REPEAT;
-	bool right = BTN_RIGHT_REPEAT;
-	int step = 0;
-	if(BTN_LEFT_PRESSED || BTN_RIGHT_PRESSED)
-		step = BTN_RIGHT_PRESSED ? PRESS_STEP : -PRESS_STEP;
-	else if(left != right)
-		step = right ? HOLD_STEP : -HOLD_STEP;
-
-	m_btnMgr.noClick(true);// only looking
-	for(int i = 0; i < SLIDER_COUNT; ++i)
-	{
-		bool selected = dragSlider < 0 ? m_btnMgr.selected(btnTrack[i]) : dragSlider == i;
-		if(selected != knobHot[i])
-			_drawThemeKnob(i, selected);
-		if(selected && dragSlider < 0 && step != 0)
-			_setThemeSlider(i, sliderVal[i] + step);
-	}
-	m_btnMgr.noClick();
-	return dragSlider >= 0;
 }
 
 /* This menu's colours and images, from the shown theme. Its places stay the loaded theme's */
@@ -179,14 +86,12 @@ void CMenu::_themeLook(void)
 		m_btnMgr.setTexture(lblSpinVal[i], bg);
 		_setPicBtnLook(btnSpinM[i], (row + "_MINUS").c_str(), theme.btnTexMinus, theme.btnTexMinusS);
 		_setPicBtnLook(btnSpinP[i], (row + "_PLUS").c_str(), theme.btnTexPlus, theme.btnTexPlusS);
+		_setSpinner(btnSpinM[i], lblSpinVal[i], btnSpinP[i], val.c_str());
 	}
-	knobTex = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS);
-	knobTexS = _texture("SOURCE/SERIES_THUMB", "texture_selected", knobTex);
 	for(int i = 0; i < SLIDER_COUNT; ++i)
 	{
 		m_btnMgr.setTextColor(lblSlider[i], m_theme.getColor(fmt("CONFIG/LINE%i", sliderRow[i]), "color", theme.lblFontColor));
-		_setBtnLook(btnTrack[i], fmt("THEME/SLIDER%i", i + 1), theme.btnFontColor);
-		_drawThemeKnob(i, knobHot[i]);
+		_sliderLook(slider[i], fmt("THEME/SLIDER%i", i + 1));
 	}
 }
 
@@ -292,11 +197,7 @@ void CMenu::_ThemeMenu(void)
 			if(themeNames[t] == m_themeName)
 				curTheme = t + 1;
 	for(int i = 0; i < SLIDER_COUNT; ++i)
-	{
-		sliderVal[i] = min(max(_themeCfg().getInt("GENERAL", sliderCfg[i].key, sliderCfg[i].def), 0), VOLUME_MAX);
-		_drawThemeKnob(i, false);
-	}
-	dragSlider = -1;
+		_drawSlider(slider[i], _themeCfg().getInt("GENERAL", sliderCfg[i].key, sliderCfg[i].def), false);
 	previewWait = -1;
 	previewIni = false;
 	lookNames.clear();
@@ -310,7 +211,10 @@ void CMenu::_ThemeMenu(void)
 	{
 		_mainLoopCommon();
 		_themePreview();
-		bool dragging = _themeSliders();
+		int changed;
+		bool dragging = _runSliders(slider, SLIDER_COUNT, changed);
+		if(changed >= 0)
+			_setThemeVolume(changed, slider[changed].val);
 		if(BTN_HOME_PRESSED)// a Home menu submenu: close the Home menu
 		{
 			_shortcutClick();
@@ -381,8 +285,8 @@ void CMenu::_applyThemeCfg(void)
 		m_texSet = &theme.menuSet;// its images beside the old theme's, as this menu's preview has them
 		_applyTheme();
 	}
-	MusicPlayer.SetMaxVolume(min(max(cfg.getInt("GENERAL", sliderCfg[SLIDER_MUSIC].key, sliderCfg[SLIDER_MUSIC].def), 0), VOLUME_MAX));
-	MusicPlayer.SetSoundscapeVolume(min(max(cfg.getInt("GENERAL", sliderCfg[SLIDER_SOUNDSCAPE].key, sliderCfg[SLIDER_SOUNDSCAPE].def), 0), VOLUME_MAX));
+	MusicPlayer.SetMaxVolume(min(max(cfg.getInt("GENERAL", sliderCfg[SLIDER_MUSIC].key, sliderCfg[SLIDER_MUSIC].def), 0), SLIDER_MAX));
+	MusicPlayer.SetSoundscapeVolume(min(max(cfg.getInt("GENERAL", sliderCfg[SLIDER_SOUNDSCAPE].key, sliderCfg[SLIDER_SOUNDSCAPE].def), 0), SLIDER_MAX));
 	MusicPlayer.SetSoundscape(_soundscapePath().c_str());
 }
 
@@ -403,8 +307,7 @@ void CMenu::_showThemeMenu(void)
 	for(int i = 0; i < SLIDER_COUNT; ++i)
 	{
 		m_btnMgr.show(lblSlider[i]);
-		m_btnMgr.show(btnTrack[i]);
-		m_btnMgr.show(lblKnob[i]);
+		_showSlider(slider[i]);
 	}
 }
 
@@ -422,8 +325,7 @@ void CMenu::_hideThemeMenu(bool instant)
 	for(int i = 0; i < SLIDER_COUNT; ++i)
 	{
 		m_btnMgr.hide(lblSlider[i], instant);
-		m_btnMgr.hide(btnTrack[i], instant);
-		m_btnMgr.hide(lblKnob[i], instant);
+		_hideSlider(slider[i], instant);
 	}
 }
 
@@ -445,36 +347,25 @@ void CMenu::_initThemeMenu(void)
 		lblSpinVal[i] = _addLabel(val.c_str(), theme.btnFont, L"", 468, y, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 		btnSpinM[i] = _addPicButton(minus.c_str(), theme.btnTexMinus, theme.btnTexMinusS, 420, y, 48, 48);
 		btnSpinP[i] = _addPicButton(plus.c_str(), theme.btnTexPlus, theme.btnTexPlusS, 572, y, 48, 48);
+		_setSpinner(btnSpinM[i], lblSpinVal[i], btnSpinP[i], val.c_str());
 		_setHideAnim(lblSpin[i], row.c_str(), 50, 0, -2.f, 0.f);
 		_setHideAnim(lblSpinVal[i], val.c_str(), -50, 0, 1.f, 0.f);
 		_setHideAnim(btnSpinM[i], minus.c_str(), -50, 0, 1.f, 0.f);
 		_setHideAnim(btnSpinP[i], plus.c_str(), -50, 0, 1.f, 0.f);
 	}
 
-	/* the sliders, as wide as the settings' spinners there. The knob is the scroll bar's
-	   thumb from Select Series */
-	knobTex = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS);
-	knobTexS = _texture("SOURCE/SERIES_THUMB", "texture_selected", knobTex);
+	/* the sliders, as wide as the settings' spinners there */
 	for(int i = 0; i < SLIDER_COUNT; ++i)
 	{
 		int y = 70 + 60 * sliderRow[i];
 		string row(fmt("CONFIG/LINE%i", sliderRow[i]));
 		string minus(row + "_MINUS");
 		string plus(row + "_PLUS");
-		sliderPos[i].x = m_theme.getInt(minus, "x", 420);
-		sliderPos[i].y = m_theme.getInt(minus, "y", y);
-		sliderPos[i].h = m_theme.getInt(minus, "height", 48);
-		sliderPos[i].w = max(m_theme.getInt(plus, "x", 572) + m_theme.getInt(plus, "width", 48) - sliderPos[i].x, 4 * KNOB_W);
-
-		string track(fmt("THEME/SLIDER%i", i + 1));
-		string knob(fmt("THEME/KNOB%i", i + 1));
+		const int x = m_theme.getInt(minus, "x", 420);
 		lblSlider[i] = _addLabel(row.c_str(), theme.lblFont, L"", 20, y - 5, 385, 56, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
-		btnTrack[i] = _addButton(track.c_str(), theme.btnFont, L"", sliderPos[i].x, sliderPos[i].y + (sliderPos[i].h - TRACK_H) / 2, sliderPos[i].w, TRACK_H, theme.btnFontColor);
-		m_btnMgr.setFixedSize(btnTrack[i]);// the knob on it doesn't grow with it
-		lblKnob[i] = _addLabel(knob.c_str(), theme.btnFont, L"", sliderPos[i].x, sliderPos[i].y, KNOB_W, KNOB_H, theme.btnFontColor, 0, knobTex);
 		_setHideAnim(lblSlider[i], row.c_str(), 50, 0, -2.f, 0.f);
-		_setHideAnim(btnTrack[i], track.c_str(), 0, 0, 1.f, -1.f);
-		_setHideAnim(lblKnob[i], knob.c_str(), 0, 0, 1.f, -1.f);
+		_initSlider(slider[i], sfmt("THEME/SLIDER%i", i + 1).c_str(), sfmt("THEME/KNOB%i", i + 1).c_str(), x, m_theme.getInt(minus, "y", y),
+			m_theme.getInt(plus, "x", 572) + m_theme.getInt(plus, "width", 48) - x, m_theme.getInt(minus, "height", 48));
 	}
 
 	_textThemeMenu();

@@ -48,6 +48,10 @@ public:
 	void setBtnTexture(s16 id, TexData &texNormal, TexData &texSelected, bool cleanup = true);
 	void freeBtnTexture(s16 id);
 	void setPointerOnly(s16 id, bool pointerOnly = true);// skipped by d-pad up/down
+	/* a value or page between its - and + buttons. For the d-pad these are one: it goes to + (never to -)
+	   and all three are highlighted, the value with texSel if it has data. The pointer has them as two */
+	void setSpinner(s16 minus, s16 value, s16 plus, const TexData &texSel);
+	bool getSpinner(s16 id, s16 &minus, s16 &plus) const;// the one id (its - or +) is of
 	void setDisabled(s16 id, bool disabled = true);// shown, but the pointer and the d-pad pass over it
 	void setHighlight(s16 id, bool highlight = true);// drawn as selected, whatever is selected
 	void setFixedSize(s16 id, bool fixedSize = true);// not enlarged when selected or clicked
@@ -132,6 +136,7 @@ private:
 		int moveByX;// keeps track of how much element has moved so when reset function is called x and y can be reset.
 		int moveByY;
 		s16 mix;// see setMix
+		s16 spinMinus = -1, spinValue = -1, spinPlus = -1;// the spinner it's in, see setSpinner
 	public:
 		virtual ~SElement(void) { }
 		virtual void tick(void);
@@ -167,6 +172,7 @@ private:
 		u16 textStyle;
 		TexData texBg;
 		TexData texMix;// see setMix
+		TexData texSel;// see setSpinner
 	public:
 		SLabel(void) { t = GUIELT_LABEL; }
 		virtual void tick(void);
@@ -198,9 +204,11 @@ private:
 	int m_navX;// column kept while stepping up/down through wider buttons
 	s32 m_navXFor;// the button m_navX was kept for
 private:
+	const SButton *_spinnerOf(s32 id) const;
+	float _spinnerGrowth(const SElement &e) const;
 	static float _selScale(const SElement &e, float scale);// how much a selected element grows
 	void _drawBtn(SButton &b, bool selected, bool click);
-	void _drawLbl(SLabel &b);
+	void _drawLbl(SLabel &b, bool selected);
 	void _drawPBar(const SProgressBar &b);
 	void _stepSelection(bool forward);
 	static bool _beginMix(const SElement &e, const TexData &second);

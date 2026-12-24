@@ -31,8 +31,8 @@ void CMenu::_hidePluginSettings(bool instant)
 			
 	for(u8 i = 1; i < 11; ++i)
 	{
-		m_btnMgr.hide(m_checkboxLblTxt[i]);
-		m_btnMgr.hide(m_checkboxBtn[i]);
+		m_btnMgr.hide(m_checkboxLblTxt[i], instant);
+		m_btnMgr.hide(m_checkboxBtn[i], instant);
 	}
 }
 
@@ -215,6 +215,7 @@ void CMenu::_initPluginSettingsMenu()
 	m_pluginLblPage = _addLabel("PLUGIN/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 	m_pluginBtnPageM = _addPicButton("PLUGIN/PAGE_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 20, 400, 48, 48);
 	m_pluginBtnPageP = _addPicButton("PLUGIN/PAGE_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 172, 400, 48, 48);
+	_setSpinner(m_pluginBtnPageM, m_pluginLblPage, m_pluginBtnPageP, "PLUGIN/PAGE_BTN");
 	m_pluginBtnAll = _addButton("PLUGIN/ALL_BTN", theme.btnFont, L"", 230, 400, 180, 48, theme.btnFontColor);
 	
 	_setHideAnim(m_pluginLblTitle, "PLUGIN/TITLE", 0, 0, -2.f, 0.f);
@@ -224,6 +225,23 @@ void CMenu::_initPluginSettingsMenu()
 	_setHideAnim(m_pluginBtnBack, "PLUGIN/BACK_BTN", 0, 0, 1.f, -1.f);
 	_setHideAnim(m_pluginBtnAll, "PLUGIN/ALL_BTN", 0, 0, 1.f, -1.f);
 	
+	/* the plugins: ten of them, 1 to 10 */
+	for(int i = 1; i < 6; ++i)// left
+	{
+		m_checkboxBtn[i] = _addPicButton(fmt("CHECKBOX/CHECKBOX_%i_OFF", i), theme.checkboxoff, theme.checkboxoffs, 30, (39+i*58), 44, 48);
+		m_checkboxLblTxt[i] = _addLabel(fmt("CHECKBOX/CHECKBOX_%i_TXT", i), theme.lblFont, L"", 85, (42+i*58), 230, 48, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
+	}
+	for(int i = 1; i < 6; ++i)// right
+	{
+		m_checkboxBtn[i+5] = _addPicButton(fmt("CHECKBOX/CHECKBOX_%i_OFF", i+5), theme.checkboxoff, theme.checkboxoffs, 325, (39+i*58), 44, 48);
+		m_checkboxLblTxt[i+5] = _addLabel(fmt("CHECKBOX/CHECKBOX_%i_TXT", i+5), theme.lblFont, L"", 380, (42+i*58), 230, 48, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
+	}
+
+	for(u8 i = 1; i < 11; ++i)
+	{
+		_setHideAnim(m_checkboxBtn[i], fmt("CHECKBOX/CHECKBOX_%i_OFF", i), 0, 0, 1.f, 0.f);
+		_setHideAnim(m_checkboxLblTxt[i], fmt("CHECKBOX/CHECKBOX_%i_TXT", i), 0, 0, 1.f, 0.f);
+	}
 	_hidePluginSettings(true);
 	_textPluginSettings();
 }

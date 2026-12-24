@@ -230,7 +230,7 @@ static u8 ctgprVideoIndex(const string &conf)
 	return 0;
 }
 
-void CMenu::_showConfigCtgpr(const string &conf, const GameKeys &keys)
+void CMenu::_showConfigCtgpr(const string &conf)
 {
 	_setBg("GAME_SETTINGS/BG");
 	_hideConfigButtons();
@@ -241,25 +241,20 @@ void CMenu::_showConfigCtgpr(const string &conf, const GameKeys &keys)
 	m_btnMgr.show(m_gameSettingsLblTitle);
 	m_btnMgr.show(m_gameSettingsBtnBack);
 
-	m_btnMgr.setText(m_configLbl1, _t("cfgg58", L"Adult only"));
-	m_btnMgr.setText(m_configBtn1, m_gcfg1.has(keys.adult(), keys.key) && m_gcfg1.testOptBool(keys.adult(), keys.key, false) ? _t("yes", L"Yes") : _t("no", L"No"));
-	m_btnMgr.show(m_configLbl1);
-	m_btnMgr.show(m_configBtn1);
-
 	/* only what this version of CTGP-R has in its file */
 	if(!iniValue(conf, "video", "video_mode").empty())
 	{
 		u8 v = ctgprVideoIndex(conf);
-		m_btnMgr.setText(m_configLbl2, _t("cfgg2", L"Video mode"));
-		m_btnMgr.setText(m_configLbl2Val, _t(ctgprVideo[v].id, ctgprVideo[v].text));
-		m_btnMgr.show(m_configLbl2);
-		m_btnMgr.show(m_configLbl2Val);
-		m_btnMgr.show(m_configBtn2M);
-		m_btnMgr.show(m_configBtn2P);
+		m_btnMgr.setText(m_configLbl1, _t("cfgg2", L"Video mode"));
+		m_btnMgr.setText(m_configLbl1Val, _t(ctgprVideo[v].id, ctgprVideo[v].text));
+		m_btnMgr.show(m_configLbl1);
+		m_btnMgr.show(m_configLbl1Val);
+		m_btnMgr.show(m_configBtn1M);
+		m_btnMgr.show(m_configBtn1P);
 	}
-	const s16 lbls[] = { m_configLbl3, m_configLbl4 }, btns[] = { m_configBtn3, m_configBtn4 };
-	m_btnMgr.setText(m_configLbl3, _t("cfgctgpr1", L"Remove 480p deflicker"));
-	m_btnMgr.setText(m_configLbl4, _t("cfgctgpr2", L"Remove glow blur"));
+	const s16 lbls[] = { m_configLbl2, m_configLbl3 }, btns[] = { m_configBtn2, m_configBtn3 };
+	m_btnMgr.setText(m_configLbl2, _t("cfgctgpr1", L"Remove 480p deflicker"));
+	m_btnMgr.setText(m_configLbl3, _t("cfgctgpr2", L"Remove glow blur"));
 	for(u8 i = 0; i < ARRAY_SIZE(ctgprSwitches); ++i)
 	{
 		string val = iniValue(conf, ctgprSwitches[i].section, ctgprSwitches[i].key);
@@ -274,8 +269,6 @@ void CMenu::_showConfigCtgpr(const string &conf, const GameKeys &keys)
 /* CTGP-R's settings: some of its own, saved to its file as the page is left */
 void CMenu::_configCtgpr(const dir_discHdr *hdr)
 {
-	GameKeys keys;
-	_gameKeys(hdr, keys);
 	const string file = _ctgprConfigFile(_gameApp(hdr));
 	string conf;
 	if(!file.empty())
@@ -290,7 +283,7 @@ void CMenu::_configCtgpr(const dir_discHdr *hdr)
 	}
 	const string before = conf;
 	size_t from, len;
-	_showConfigCtgpr(conf, keys);
+	_showConfigCtgpr(conf);
 	while(!m_exit)
 	{
 		_mainLoopCommon();
@@ -305,7 +298,7 @@ void CMenu::_configCtgpr(const dir_discHdr *hdr)
 			_hideConfigGame();
 			if(_homeFromMenu())
 				break;
-			_showConfigCtgpr(conf, keys);
+			_showConfigCtgpr(conf);
 		}
 		else if(BTN_UP_PRESSED)
 			m_btnMgr.up();
@@ -315,29 +308,22 @@ void CMenu::_configCtgpr(const dir_discHdr *hdr)
 		{
 			if(m_btnMgr.selected(m_gameSettingsBtnBack))
 				break;
-			if(m_btnMgr.selected(m_configBtn1))
-			{
-				if(m_gcfg1.has(keys.adult(), keys.key) && m_gcfg1.testOptBool(keys.adult(), keys.key, false))
-					m_gcfg1.remove(keys.adult(), keys.key);
-				else
-					m_gcfg1.setBool(keys.adult(), keys.key, true);
-			}
-			else if(m_btnMgr.selected(m_configBtn2M) || m_btnMgr.selected(m_configBtn2P))
+			if(m_btnMgr.selected(m_configBtn1M) || m_btnMgr.selected(m_configBtn1P))
 			{
 				const u8 n = ARRAY_SIZE(ctgprVideo);
-				u8 v = (ctgprVideoIndex(conf) + (m_btnMgr.selected(m_configBtn2P) ? 1 : n - 1)) % n;
+				u8 v = (ctgprVideoIndex(conf) + (m_btnMgr.selected(m_configBtn1P) ? 1 : n - 1)) % n;
 				if(findIniValue(conf, "video", "video_mode", from, len))
 					conf.replace(from, len, ctgprVideo[v].val);
 			}
-			else if(m_btnMgr.selected(m_configBtn3) || m_btnMgr.selected(m_configBtn4))
+			else if(m_btnMgr.selected(m_configBtn2) || m_btnMgr.selected(m_configBtn3))
 			{
-				u8 i = m_btnMgr.selected(m_configBtn3) ? 0 : 1;
+				u8 i = m_btnMgr.selected(m_configBtn2) ? 0 : 1;
 				if(findIniValue(conf, ctgprSwitches[i].section, ctgprSwitches[i].key, from, len))
 					conf.replace(from, len, conf.compare(from, len, "yes") == 0 ? "no" : "yes");
 			}
 			else
 				continue;
-			_showConfigCtgpr(conf, keys);
+			_showConfigCtgpr(conf);
 		}
 	}
 	_hideConfigGame();

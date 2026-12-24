@@ -57,6 +57,18 @@ struct ProfileIcon
 	TexData tex;
 };
 
+/* a volume, 0 to SLIDER_MAX: a knob on a track (menu_scroll.cpp) */
+#define SLIDER_MAX	255
+struct Slider
+{
+	s16 track, knob;// the track is what the pointer and the d-pad select
+	int x, y, w, h;// its row's height: the track is thinner
+	int val;
+	bool hot;// selected or held
+	bool shown;
+	TexData tex, texS;
+};
+
 class CMenu
 {
 public: // functions called from outside CMenu
@@ -251,9 +263,6 @@ private:
 #endif
 
 // Main Config menus
-	s16 m_configLblPage;
-	s16 m_configBtnPageM;
-	s16 m_configBtnPageP;
 	s16 m_configBtnBack;
 	s16 m_configLblTitle;	
 	s16 m_configLblUser[4];
@@ -430,47 +439,6 @@ private:
 		WO_FORMAT,
 		WO_COPY_GAME,
 	};
-//coverflow adjust menu
-	s16 m_cfThemeBtnAlt;
-	s16 m_cfThemeBtnSelect;
-	s16 m_cfThemeBtnWide;
-	s16 m_cfThemeLblParam;
-	s16 m_cfThemeBtnParamM;
-	s16 m_cfThemeBtnParamP;
-	s16 m_cfThemeBtnCopy;
-	s16 m_cfThemeBtnPaste;
-	s16 m_cfThemeBtnSave;
-	s16 m_cfThemeBtnCancel;
-	s16 m_cfThemeLblVal[4 * 4];
-	s16 m_cfThemeBtnValM[4 * 4];
-	s16 m_cfThemeBtnValP[4 * 4];
-	s16 m_cfThemeLblValTxt[4];
-	struct SCFParamDesc
-	{
-		enum
-		{
-			PDT_EMPTY,
-			PDT_FLOAT,
-			PDT_V3D,
-			PDT_COLOR,
-			PDT_BOOL,
-			PDT_INT, 
-			PDT_TXTSTYLE,
-		} paramType[4];
-		enum
-		{
-			PDD_BOTH,
-			PDD_NORMAL, 
-			PDD_SELECTED,
-		} domain;
-		bool scrnFmt;
-		const char name[32];
-		const char valName[4][64];
-		const char key[4][48];
-		float step[4];
-		float minMaxVal[4][2];
-	};
-	static const SCFParamDesc _cfParams[];
 //Game Settings menus
 	s16 m_gameSettingsLblPage;
 	s16 m_gameSettingsBtnPageM;
@@ -548,6 +516,7 @@ private:
 	bool  enable_wmote_roll;
 	
 	void SetupInput(bool reset_pos = false);
+	void _spinnerInput(void);
 	void ScanInput(void);
 	
 	void ButtonsPressed(void);
@@ -684,6 +653,7 @@ private:
 	u16 _textStyle(const char *domain, const char *key, u16 def, bool coverflow = false);
 	SButtonTextureSet _btnTexSet(const char *domain);
 	void _setBtnLook(s16 id, const char *domain, const CColor &color);
+	void _setSpinner(s16 minus, s16 value, s16 plus, const char *domain);
 	void _setPicBtnLook(s16 id, const char *domain, const TexData &texNormal, const TexData &texSelected);
 	s16 _addButton(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color);
 	s16 _addPicButton(const char *domain, const TexData &texNormal, const TexData &texSelected, int x, int y, u32 width, u32 height);
@@ -716,7 +686,6 @@ private:
 	void _initPathsMenu();
 	void _initDownloadMenu();
 	void _initCodeMenu();
-	void _initCFThemeMenu();
 	void _initGameMenu();
 	void _initConfigGameMenu();
 	void _initCheatSettingsMenu();
@@ -728,7 +697,6 @@ private:
 	void _initWad();
 	void _initSourceMenu();
 	void _initPluginSettingsMenu();
-	void _initCheckboxesMenu();
 // menu texts
 	void _textError(void);
 	void _textConfig(void);
@@ -752,7 +720,6 @@ private:
 	void _textWad(void);
 	void _textSource(void);
 	void _textPluginSettings(void);
-	void _textCheckboxesMenu(void);
 // menu hides
 	void _shortcutClick(void) { m_btnMgr.playClick(); }// a shortcut (B, Home, d-pad...) changed the screen
 	void _hideMain(bool instant = false);
@@ -768,7 +735,6 @@ private:
 	void _hidePaths(bool instant = true);
 	void _hideDownload(bool instant = true);
 	void _hideCode(bool instant = false);
-	void _hideCFTheme(bool instant = false);
 	void _hideGame(bool instant = false, bool keepVideo = false);
 	void _drawFullPreview(const TexData &tex);
 	void _hideConfigGame(bool instant = true);
@@ -783,7 +749,6 @@ private:
 	void _hideWad(bool instant = false);
 	void _hideSource(bool instant = false);
 	void _hidePluginSettings(bool instant = false);
-	void _hideCheckboxesMenu(bool instant = false);
 // menu shows
 	void _showMain(void);
 	void _showCF(bool refreshList = false);
@@ -798,7 +763,6 @@ private:
 	void _showPaths(void);
 	void _showDownload(void);
 	void _showCode(void);
-	void _showCFTheme(u32 curParam, int version, bool wide);
 	void _showGame(void);
 	void _showConfigGame(void);
 	void _showConfigGCGame(void);
@@ -813,7 +777,6 @@ private:
 	void _showSource(void);
 	void _updateSourceBeads(void);
 	void _showPluginSettings(void);
-	void _showCheckboxesMenu(void);
 // menu main functions
 	void _error(const wstringEx &msg);
 	void _configMain(void);
@@ -825,7 +788,6 @@ private:
 	void _Paths();
 	void _download(string gameId = string(), int dl_type = 0);
 	bool _code(char code[4], bool erase = false);
-	void _cfTheme(void);
 	void _game(bool launch = false);
 	bool _hasGameSettings(const dir_discHdr *hdr);// false: nothing of its own to set (button greyed out)
 	void _configGame(const dir_discHdr *GameHdr, bool disc = false);
@@ -917,9 +879,7 @@ private:
 	void _themeSpin(int i, int direction);
 	void _themeLook(void);
 	void _themePreview(bool now = false);
-	bool _themeSliders(void);
-	void _setThemeSlider(int i, int volume);
-	void _drawThemeKnob(int i, bool hot);
+	void _setThemeVolume(int i, int volume);
 	void _initThemeMenu(void);
 	void _textThemeMenu(void);
 	void _showThemeMenu(void);
@@ -954,7 +914,6 @@ private:
 	void _Wad(const char *wad_path = NULL);
 	bool _Source();
 	void _PluginSettings();
-	void _checkboxesMenu(u8 md);
 
 //nand emu functions
 	int _FindEmuPart(bool savesnand, bool searchvalid);
@@ -990,16 +949,15 @@ private:
 	void _saveSourceSel(void);
 	void _buildSeriesList(void);
 	void _sortSeriesList(void);
-	/* where a game's settings are kept: gameconfig1.ini's [FAVORITES], [ADULTONLY], [PLAYCOUNT]
-	   and [LASTPLAYED] (with _PLUGINS for plugin games), and titlesdump.ini (see _gameKeys) */
+	/* where a game's settings are kept: gameconfig1.ini's [FAVORITES], [PLAYCOUNT] and
+	   [LASTPLAYED] (with _PLUGINS for plugin games), and titlesdump.ini (see _gameKeys) */
 	struct GameKeys
 	{
 		bool plugin;
-		string key;// in [ADULTONLY], [PLAYCOUNT], [LASTPLAYED]
+		string key;// in [PLAYCOUNT], [LASTPLAYED]
 		string favKey;// in [FAVORITES]
 		string dumpDomain, dumpKey;// in titlesdump.ini
 		const char *fav() const { return plugin ? "FAVORITES_PLUGINS" : "FAVORITES"; }
-		const char *adult() const { return plugin ? "ADULTONLY_PLUGINS" : "ADULTONLY"; }
 		const char *playcount() const { return plugin ? "PLAYCOUNT_PLUGINS" : "PLAYCOUNT"; }
 		const char *lastplayed() const { return plugin ? "LASTPLAYED_PLUGINS" : "LASTPLAYED"; }
 	};
@@ -1007,23 +965,53 @@ private:
 	void _moveOldKeys(const dir_discHdr *hdr, const GameKeys &k);
 	bool _isFavorite(const GameKeys &k);
 	bool _isFavorite(const dir_discHdr *hdr);
-	bool _gameShown(const GameKeys &k);
 	string _foldTitle(const dir_discHdr *hdr);
 	string _countKey(const dir_discHdr *hdr);
 	string _seriesListSig(void);
 	static string _seriesKey(const string &series);
 	void _updateSeriesTiles(void);
 	void _selectSeriesTile(void);
-	bool _seriesScrollBar(void);
+//scrolling lists (menu_scroll.cpp)
+	struct ScrollBar
+	{
+		int x, y, w, h;
+		int thumbY, thumbH;// the thumb where it was last put
+		int grab;// dragging the thumb: where it was grabbed, from its top; -1 when not
+		bool hot;// held or pointed at: the selected image
+		s16 track, thumb;
+		TexData tex, texS;
+	};
+	void _initScrollBar(ScrollBar &bar, int x, int y, int w, int h);
+	void _hideScrollBar(ScrollBar &bar, bool instant);
+	void _updateScrollBar(ScrollBar &bar, u32 top, u32 shown, u32 n);
+	bool _dragScrollBar(ScrollBar &bar, u32 &top, u32 shown, u32 n);
+	bool _scrollList(u32 &top, int rows, u32 shown, u32 n);
+	int _listStep(bool &held);
+	int _listScroll(u32 shown);
+	void _initSlider(Slider &s, const char *track, const char *knob, int x, int y, int w, int h);
+	void _sliderLook(Slider &s, const char *track);
+	void _showSlider(Slider &s, bool instant = false);
+	void _hideSlider(Slider &s, bool instant);
+	void _drawSlider(Slider &s, int val, bool hot);
+	bool _runSliders(Slider *sliders, int count, int &changed);
+	ScrollBar m_seriesBar;
+	ScrollBar m_configBar;
+//main settings
+	void _buildConfigRows(void);
+	void _updateConfigRows(bool scrolled);
+	int _configSlot(void);
+	void _selectConfigRow(int row);
+	void _stepConfigRow(int dir, bool held);
+	void _configSection(int dir);
+	void _loadReturnChannels(void);
+	wstringEx _configValue(int id);
+	void _configChange(int id, int dir);
+	void _configSlide(int r, int val);
+	void _configGo(int id);
 	void _switchSourceMenu(bool fromSetupBtn);
 //select plugins menu
 	void _updatePluginText(void);
 	void _updatePluginCheckboxes(void);
-	void _updateCheckboxesText(void);
-	void _updateCheckboxes(void);
-//adjust coverflow menu
-	void _cfParam(bool inc, int i, const SCFParamDesc &p, int cfVersion, bool wide);
-	const char *_cfDomain(bool selected = false);
 //download menu functions
 	void _setThrdMsg(const wstringEx &msg, float progress);
 	void _setDumpMsg(const wstringEx &msg, float progress, float fileprog);
@@ -1158,7 +1146,7 @@ private:
 	string _gameAppCodes(const GameAppEntry *app);
 	string _gameAppNand(const dir_discHdr *hdr);
 	string _ctgprConfigFile(const GameAppEntry *app);
-	void _showConfigCtgpr(const string &conf, const GameKeys &keys);
+	void _showConfigCtgpr(const string &conf);
 	void _configCtgpr(const dir_discHdr *hdr);
 	string _savesNandName(void);
 	void _addGameApps(size_t firstGame);
@@ -1226,7 +1214,6 @@ private:
 	const char *_domainFromView(void);
 	void _showWaitMessage();
 	void _hideWaitMessage();
-	void _updateText(void);
 	const wstringEx _t(const char *key, const wchar_t *def = L"") { return m_loc.getWString(m_curLanguage, key, def); }
 	const wstringEx _fmt(const char *key, const wchar_t *def);
 	wstringEx _getNoticeTranslation(int sorting, wstringEx curLetter);
@@ -1263,7 +1250,6 @@ private:
 	static const SOption _vidModePatch[4];
 	static const SOption _debugger[3];
 	static const SOption _hooktype[8];
-	static const SOption _exitTo[3];
 	static const SOption _privateServer[3];
 	
 	static const SOption _GlobalGCvideoModes[6];
@@ -1274,7 +1260,6 @@ private:
 	static const SOption _GCLoader[3];
 	static const SOption _NinEmuCard[5];
 
-	static const SOption _ChannelsType[3];
 	static const SOption _NandEmu[2];
 	static const SOption _SaveEmu[4];
 	static const SOption _GlobalSaveEmu[3];

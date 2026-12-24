@@ -545,6 +545,7 @@ void CMenu::_initIconMenus(void)
 	lblSet = _addLabel("ICONS/SET", theme.btnFont, L"", 94, 96, 452, 40, theme.btnFontColor, centre, theme.btnTexC);
 	btnSetM = _addPicButton("ICONS/SET_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 54, 96, 40, 40);
 	btnSetP = _addPicButton("ICONS/SET_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 546, 96, 40, 40);
+	_setSpinner(btnSetM, lblSet, btnSetP, "ICONS/SET");
 	iconGlass = _img("buttons/icons_bead.png").data != NULL;
 	cell.x = m_theme.getInt("ICONS/TILE", "x", 54);
 	cell.y = m_theme.getInt("ICONS/TILE", "y", 142);
@@ -563,6 +564,7 @@ void CMenu::_initIconMenus(void)
 	lblIconPage = _addLabel("ICONS/PAGE_BTN", theme.btnFont, L"", 466, 410, 88, 48, theme.btnFontColor, centre, theme.btnTexC);
 	btnIconPageM = _addPicButton("ICONS/PAGE_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 410, 410, 56, 48);
 	btnIconPageP = _addPicButton("ICONS/PAGE_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 554, 410, 56, 48);
+	_setSpinner(btnIconPageM, lblIconPage, btnIconPageP, "ICONS/PAGE_BTN");
 	_setHideAnim(lblIconTitle, "ICONS/TITLE", 0, 0, -2.f, 0.f);
 	_setHideAnim(lblSet, "ICONS/SET", 0, 0, 1.f, 1.f);
 	_setHideAnim(btnSetM, "ICONS/SET_MINUS", 0, 0, 1.f, 1.f);

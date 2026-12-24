@@ -127,13 +127,6 @@ u8 Plugin::GetPluginPosition(u32 magic)
 
 /* pos usually comes from GetPluginPosition(), which returns 255 for a magic that has no
    plugin (e.g. a cached game from a plugin that was removed): check it before indexing */
-string Plugin::GetPluginPath(u8 pos)
-{
-	if(pos < Plugins.size())
-		return Plugins[pos].path;
-	return "";
-}
-
 u32 Plugin::GetPluginMagic(u8 pos)
 {
 	if(pos < Plugins.size())
@@ -204,23 +197,11 @@ int Plugin::GetRomPartition(u8 pos)
 	return -1;
 }
 
-void Plugin::SetRomPartition(u8 pos, int part)
-{
-	if(pos < Plugins.size())
-		Plugins[pos].romPartition = part;
-}
-
 const char *Plugin::GetRomDir(u8 pos)
 {
 	if(pos < Plugins.size())
 		return Plugins[pos].romDir.c_str();
 	return "";
-}
-
-void Plugin::SetRomDir(u8 pos, const string &rd)
-{
-	if(pos < Plugins.size())
-		Plugins[pos].romDir = rd;
 }
 
 const string& Plugin::GetFileTypes(u8 pos)

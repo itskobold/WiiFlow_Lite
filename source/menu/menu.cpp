@@ -397,7 +397,7 @@ bool CMenu::init(bool usb_mounted)
 
 	/* set WIIFLOW_DEF exit to option */
 	/* 0 thru 2 of exit to enum (EXIT_TO_MENU, EXIT_TO_HBC, EXIT_TO_WIIU) in sys.h */
-	int exit_to = min(max(0, m_cfg.getInt("GENERAL", "exit_to", 0)), (int)ARRAY_SIZE(CMenu::_exitTo) - 1);
+	int exit_to = min(max(0, m_cfg.getInt("GENERAL", "exit_to", 0)), (int)EXIT_TO_WIIU);
 	Sys_ExitTo(exit_to);
 
 	/* load misc config files */
@@ -1189,7 +1189,6 @@ void CMenu::_buildMenus(void)
 	_initPathsMenu();
 	_initDownloadMenu();
 	_initCodeMenu();
-	_initCFThemeMenu();
 	_initGameMenu();
 	_initConfigGameMenu();
 	_initConfigControlsMenu();
@@ -1206,40 +1205,10 @@ void CMenu::_buildMenus(void)
 	_initWad();
 	_initSourceMenu();
 	_initPluginSettingsMenu();
-	_initCheckboxesMenu();
 
 	if(m_rebuilding)
 		m_btnMgr.endRebuild();
 	_loadCFCfg();
-}
-
-void CMenu::_updateText(void)
-{
-	_textConfig();
-	_textConfigGC();
-	_textConfigHB();
-	_textBoot();
-	_textNandEmu();
-	_textPartitionsCfg();
-	_textPaths();
-	_textDownload();
-	_textCode();
-	_textGame();
-	_textConfigGame();
-	_textCheatSettings();
-	_textCoverBanner();
-	_textWBFS();
-	_textHome();
-	_textThemeMenu();
-	_textUsers();
-	_textIconMenus();
-	_textExitTo();
-	_textExplorer();
-	_textWad();
-	if(m_use_source)
-		_textSource();
-	_textPluginSettings();
-	_textCheckboxesMenu();
 }
 
 typedef struct
@@ -1519,6 +1488,13 @@ void CMenu::_setPicBtnLook(s16 id, const char *domain, const TexData &texNormal,
 	TexData tex1 = _texture(domain, "texture_normal", texNormal);
 	TexData tex2 = _texture(domain, "texture_selected", texSelected);
 	m_btnMgr.setBtnTexture(id, tex1, tex2, false);
+}
+
+/* makes a spinner of the - and + buttons and the label between them, domain: the label's */
+void CMenu::_setSpinner(s16 minus, s16 value, s16 plus, const char *domain)
+{
+	/* there's a highlighted picture for the usual background only */
+	m_btnMgr.setSpinner(minus, value, plus, m_theme.has(domain, "background_texture") ? TexData() : theme.btnTexCS);
 }
 
 s16 CMenu::_addButton(const char *domain, SFont font, const wstringEx &text, int x, int y, u32 width, u32 height, const CColor &color)
@@ -2138,9 +2114,8 @@ static void moveKey(Config &cfg, const string &fromDomain, const string &from, c
 	cfg.remove(fromDomain, from);
 }
 
-/* Moves a game's favourite and adult-only flag to its keys from older ones: homebrew
-   apps and plugin games without an ID were known by their title, and plugin games the database
-   knows were magic/<title> before WiiFlow Lite 5.4.4. Done as games are listed. */
+/* Moves a game's favourite flag to its key from older ones: homebrew apps and plugin
+   games without an ID were known by their title, and plugin games the database knows were magic/<title> before WiiFlow Lite 5.4.4. Done as games are listed. */
 void CMenu::_moveOldKeys(const dir_discHdr *hdr, const GameKeys &k)
 {
 	if(hdr->type != TYPE_HOMEBREW && !k.plugin)
@@ -2151,7 +2126,6 @@ void CMenu::_moveOldKeys(const dir_discHdr *hdr, const GameKeys &k)
 	if(hdr->type == TYPE_HOMEBREW)
 	{
 		moveKey(m_gcfg1, k.fav(), title, k.fav(), k.favKey);
-		moveKey(m_gcfg1, k.adult(), title, k.adult(), k.key);
 		return;
 	}
 	string magic = sfmt("%08x", hdr->settings[0]);
@@ -2161,7 +2135,6 @@ void CMenu::_moveOldKeys(const dir_discHdr *hdr, const GameKeys &k)
 	for(size_t o = 0; o < olds.size(); ++o)
 	{
 		moveKey(m_gcfg1, k.fav(), magic + "/" + olds[o], k.fav(), k.favKey);
-		moveKey(m_gcfg1, k.adult(), magic + "/" + olds[o], k.adult(), k.key);
 	}
 }
 
@@ -2176,12 +2149,6 @@ bool CMenu::_isFavorite(const dir_discHdr *hdr)
 	GameKeys k;
 	_gameKeys(hdr, k);
 	return _isFavorite(k);
-}
-
-/* whether the parental lock lets a game be listed */
-bool CMenu::_gameShown(const GameKeys &k)
-{
-	return !m_locked || !m_gcfg1.has(k.adult(), k.key) || !m_gcfg1.testOptBool(k.adult(), k.key, false);
 }
 
 /* a title for counting games: discs of one game are one */
@@ -2242,7 +2209,7 @@ void CMenu::_initCF(void)
 	CoverFlow.reserve(m_gameList.size());
 	_applyTitles();
 
-	/* list the games the series, favourites and parental lock let through */
+	/* list the games the series and favourites let through */
 	bool favSeries = m_series == SERIES_FAVORITES;// the Favorites series: every favourite
 	for(vector<dir_discHdr>::iterator hdr = m_gameList.begin(); hdr != m_gameList.end(); ++hdr)
 	{
@@ -2253,8 +2220,6 @@ void CMenu::_initCF(void)
 		_gameKeys(&(*hdr), k);
 		_moveOldKeys(&(*hdr), k);
 		if((m_favorites || favSeries) && !_isFavorite(k))
-			continue;
-		if(!_gameShown(k))
 			continue;
 		bool hasID = hdr->type != TYPE_HOMEBREW && strcmp(hdr->id, "PLUGIN") != 0;
 		if(dumpGameLst && hasID)
