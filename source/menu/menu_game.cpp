@@ -91,6 +91,8 @@ void CMenu::_hideGame(bool instant, bool keepVideo)
 
 	m_btnMgr.hide(m_gameBtnPlay, instant);
 	m_btnMgr.hide(m_gameBtnBack, instant);
+	m_btnMgr.hide(m_gameBtnPlayingAs, instant);
+	m_btnMgr.hide(m_gameLblPlayingAs, instant);
 	m_btnMgr.hide(m_gameBtnPlayFull, instant);
 	m_btnMgr.hide(m_gameBtnBackFull, instant);
 	m_btnMgr.hide(m_gameBtnControls, instant);
@@ -114,6 +116,8 @@ void CMenu::_showGame(void)
 	const dir_discHdr *GameHdr = CoverFlow.getHdr();
 	const char *FanartPath = NULL;
 	
+	m_btnMgr.setText(m_gameBtnPlayingAs, _t("gm3", L"Playing as:") + L"\n" + _userLabel());
+
 	/* set fanart path */
 	if(GameHdr->type == TYPE_PLUGIN)
 		FanartPath = fmt("%s/%s", m_fanartDir.c_str(), m_plugin.GetCoverFolderName(GameHdr->settings[0]));
@@ -397,6 +401,29 @@ void CMenu::_game(bool launch)
 				if(m_favorites && m_series != SERIES_FAVORITES)
 					m_refreshGameList = true;
 			}
+			/* another user, and back to this game */
+			else if(m_btnMgr.selected(m_gameBtnPlayingAs))
+			{
+				_hideGame();
+				m_banner.SetShowBanner(false);
+				m_gameSelected = false;
+				const bool switched = _switchUser();
+				m_gameSelected = true;
+				if(m_exit || m_reloadCacheReq)
+				{
+					_cleanupBanner();
+					break;
+				}
+				_showGame();
+				_updateControlsBtn(hdr);// their images are new after another theme
+				_updateSettingsBtn(hdr);
+				m_banner.SetShowBanner(true);
+				if(switched && hdr->type == TYPE_PLUGIN)// its picture may be of the user's own save
+				{
+					startGameSound = -6;
+					movedGame = true;// its sound isn't replayed
+				}
+			}
 			else if(m_btnMgr.selected(m_gameBtnBack) || m_btnMgr.selected(m_gameBtnBackFull))
 			{
 				_cleanupBanner();
@@ -505,6 +532,8 @@ void CMenu::_game(bool launch)
 				m_btnMgr.hide(m_gameBtnControls);
 				m_btnMgr.hide(m_gameBtnPlay);
 				m_btnMgr.hide(m_gameBtnBack);
+				m_btnMgr.hide(m_gameBtnPlayingAs);
+				m_btnMgr.hide(m_gameLblPlayingAs);
 				for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
 					if(m_gameLblUser[i] != -1)
 						m_btnMgr.hide(m_gameLblUser[i]);
@@ -515,6 +544,7 @@ void CMenu::_game(bool launch)
 				{
 					m_btnMgr.show(m_gameBtnPlay);
 					m_btnMgr.show(m_gameBtnBack);
+					_showPlayingAs();
 					m_btnMgr.show(m_gameBtnSettings);
 					m_btnMgr.show(m_gameBtnControls);
 					bool b = _isFavorite(hdr);
@@ -532,6 +562,8 @@ void CMenu::_game(bool launch)
 					m_btnMgr.hide(m_gameBtnControls);
 					m_btnMgr.hide(m_gameBtnPlay);
 					m_btnMgr.hide(m_gameBtnBack);
+					m_btnMgr.hide(m_gameBtnPlayingAs);
+					m_btnMgr.hide(m_gameLblPlayingAs);
 					for(u8 i = 0; i < ARRAY_SIZE(m_gameLblUser); ++i)
 						if (m_gameLblUser[i] != -1)
 							m_btnMgr.hide(m_gameLblUser[i]);
@@ -589,6 +621,8 @@ void CMenu::_game(bool launch)
 			m_btnMgr.hide(m_gameBtnToggleFull);
 			m_btnMgr.hide(m_gameBtnPlay);
 			m_btnMgr.hide(m_gameBtnBack);
+			m_btnMgr.hide(m_gameBtnPlayingAs);
+			m_btnMgr.hide(m_gameLblPlayingAs);
 			m_btnMgr.hide(m_gameBtnControls);
 			m_btnMgr.hide(m_gameBtnSettings);
 			m_btnMgr.hide(m_gameBtnFavoriteOn);
@@ -704,6 +738,29 @@ void CMenu::_fitPreview(int srcW, int srcH, int &x, int &y, int &w, int &h)
 	y = m_previewY + m_previewH - h;
 }
 
+#define PLAYING_AS_GAP	4
+
+/* who is logged in, right above the preview, or where a 4:3 one would be */
+void CMenu::_showPlayingAs(void)
+{
+	if(m_user.empty())
+		return;
+	int x, y, w, h;
+	if(m_snapshot_loaded && !m_banner_loaded)
+		y = m_snapY;
+	else if(m_banner_loaded)
+		_fitPreview(BANNER_PREVIEW_W, BANNER_PREVIEW_H, x, y, w, h);
+	else
+		_fitPreview(4, 3, x, y, w, h);
+	const int height = m_theme.getInt("GAME/PLAYING_AS", "height", 42);
+	m_btnMgr.setPosition(m_gameLblPlayingAs, m_previewX + m_previewW / 2, y - PLAYING_AS_GAP - height / 2);
+	m_btnMgr.setPosition(m_gameBtnPlayingAs, m_previewX + m_previewW / 2, y - PLAYING_AS_GAP - height / 2);
+	m_btnMgr.show(m_gameLblPlayingAs);
+	m_btnMgr.show(m_gameBtnPlayingAs);
+}
+
+#define PREVIEW_FEATHER	7.f// their edges fade out over this many lines
+
 /* The game menu's trailer, banner or screenshot / boot screen, drawn in front of the covers */
 void CMenu::_drawPreview(void)
 {
@@ -715,7 +772,7 @@ void CMenu::_drawPreview(void)
 		{
 			int x, y, w, h;
 			_fitPreview(movie.Frame->width, movie.Frame->height, x, y, w, h);
-			DrawTextureRect(*movie.Frame, x, y, w, h);
+			DrawTextureRect(*movie.Frame, x, y, w, h, 0xFF, PREVIEW_FEATHER);
 		}
 		return;
 	}
@@ -723,14 +780,14 @@ void CMenu::_drawPreview(void)
 	{
 		int x, y, w, h;
 		_fitPreview(m_bannerTex.width, m_bannerTex.height, x, y, w, h);
-		DrawTextureRect(m_bannerTex, x, y, w, h);
+		DrawTextureRect(m_bannerTex, x, y, w, h, 0xFF, PREVIEW_FEATHER);
 		return;
 	}
 	if(!m_previewShown || !m_snapshot_loaded || m_game_snap.data == NULL)
 		return;
-	DrawTextureRect(m_game_snap, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha);
+	DrawTextureRect(m_game_snap, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha, PREVIEW_FEATHER);
 	if(m_game_overlay.data != NULL)
-		DrawTextureRect(m_game_overlay, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha);
+		DrawTextureRect(m_game_overlay, m_snapX, m_snapY, m_snapW, m_snapH, m_previewAlpha, PREVIEW_FEATHER);
 }
 
 /* Behind the game's settings and controller menus: a trailer, screenshot or boot screen fills the
@@ -804,6 +861,18 @@ void CMenu::_initGameMenu()
 	int bnrX, bnrY, bnrW, bnrH;
 	_fitPreview(BANNER_PREVIEW_W, BANNER_PREVIEW_H, bnrX, bnrY, bnrW, bnrH);
 	m_banner.SetSmallRect(bnrX, bnrY, bnrW, bnrH);
+	/* on a plate like the login screen's names, in their colour */
+	const SFont asFont = _font("GAME/PLAYING_AS", "font", theme.lblFont);
+	const int asW = m_theme.getInt("GAME/PLAYING_AS", "width", 160), asH = m_theme.getInt("GAME/PLAYING_AS", "height", 42);
+	const int asX = m_previewX + (m_previewW - asW) / 2;
+	const CColor asColor = m_theme.getColor("GAME/PLAYING_AS", "color", m_theme.getColor("USERS/NAME", "color", theme.lblFontColor));
+	TexData plate = _texture("USERS/NAME", "background_texture", TexData());
+	m_gameLblPlayingAs = m_btnMgr.addLabel(asFont, L"", asX, 0, asW, asH, asColor, 0, plate);
+	m_gameBtnPlayingAs = m_btnMgr.addButton(asFont, L"", asX, 0, asW, asH, asColor, SButtonTextureSet(), theme.clickSound);
+	m_btnMgr.setOwnLines(m_gameBtnPlayingAs, _boldFont(asFont));
+	m_btnMgr.setSelTextColor(m_gameBtnPlayingAs, m_theme.getColor("GAME/PLAYING_AS", "color_selected", asColor));
+	m_btnMgr.hide(m_gameLblPlayingAs, 0, 0, 1.f, 1.f, true);
+	m_btnMgr.hide(m_gameBtnPlayingAs, 0, 0, 1.f, 1.f, true);
 	TexData blank = _img("blank.png");
 	m_gameBtnToggle = m_btnMgr.addPicButton(blank, blank, bnrX, bnrY, bnrW, bnrH, theme.clickSound, NULL);
 	m_gameBtnToggleFull = _addPicButton("GAME/TOOGLE_FULL_BTN", "blank.png", "blank.png", 20, 12, 608, 344);
@@ -1009,7 +1078,11 @@ void * CMenu::_gameSoundThread(void *obj)
 				}
 			}
 
-			snap_file = _savePreview(m_plugin.GetPreviewDir(GameHdr->settings[0]), fileName);
+			string previewDir = m_plugin.GetPreviewDir(GameHdr->settings[0]);
+			const size_t userPos = previewDir.find("{user}");
+			if(userPos != string::npos)
+				previewDir.replace(userPos, 6, m->_savesUser());
+			snap_file = _savePreview(previewDir.c_str(), fileName);
 			
 			if(snap_file.empty() && strlen(platformName) != 0 && strcasecmp(GameID, "PLUGIN") != 0)
 			{	

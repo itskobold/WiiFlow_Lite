@@ -33,6 +33,7 @@ public:
 	void SetFadeRate(u8 faderate);
 	void SetVolume(u8 volume);
 	void SetMaxVolume(u8 volume);
+	void SetStartVolume(u8 volume) { Volume = volume; };// what it fades in to
 	/* the louder of the music and the soundscape: 0 once both have faded out */
 	u8 GetVolume() { return CurrentVolume > SoundscapeCurrentVolume ? CurrentVolume : SoundscapeCurrentVolume; };
 	u8 GetMaxVolume() { return Volume; };
@@ -69,7 +70,7 @@ protected:
 	void LoadSoundscape();
 	u8 StartupTarget(u8 volume);
 
-	u8 Volume;
+	u8 Volume = 255;
 	u8 CurrentVolume;
 	u8 FadeRate;
 	u8 SoundscapeVolume = 0;

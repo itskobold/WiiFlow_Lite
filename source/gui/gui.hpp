@@ -51,12 +51,14 @@ public:
 	void setDisabled(s16 id, bool disabled = true);// shown, but the pointer and the d-pad pass over it
 	void setHighlight(s16 id, bool highlight = true);// drawn as selected, whatever is selected
 	void setFixedSize(s16 id, bool fixedSize = true);// not enlarged when selected or clicked
+	void setOwnLines(s16 id, const SFont &firstFont);// a button's text keeps its line breaks
 	void setSelTextColor(s16 id, const CColor &color);// a button's text colour while selected
 	void setBtnLook(s16 id, const SButtonTextureSet &texSet, const CColor &color);// all its images and its text's colour, selected or not
 	void setTextColor(s16 id, const CColor &color);
 	void setTexture(s16 id ,TexData &bg);
 	void setTexture(s16 id, TexData &bg, int width, int height);
 	void setTexture(s16 id, TexData &bg, int x_pos, int y_pos, int width, int height);
+	void setPosition(s16 id, int x, int y);// its middle, at once
 	void setProgress(s16 id, float f, bool instant = false);
 	void reset(s16 id, bool instant = false);
 	void moveBy(s16 id, int x, int y, bool instant = false);
@@ -151,6 +153,8 @@ private:
 		bool highlighted;// drawn as selected
 		bool fixedSize;
 		bool hasTextColorSel;
+		bool ownLines = false;// its text keeps its line breaks
+		SFont firstFont;// and its first line is in this one
 		CColor textColorSel;// the text's colour while selected, when hasTextColorSel
 		SButton(void) { t = GUIELT_BUTTON; pointerOnly = false; disabled = false; highlighted = false; fixedSize = false; hasTextColorSel = false; }
 		virtual void tick(void);

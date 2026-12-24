@@ -784,6 +784,7 @@ bool CMenu::_Source()
 			_shortcutClick();
 			_hideSource();
 			bool exitWiiflow = _Home();
+			_endLoginLoad();// another user logged in: back to this menu
 			if(exitWiiflow || m_exit)
 			{
 				// exiting or reloading - leave the source menu and let the main menu handle it
@@ -1273,23 +1274,9 @@ void CMenu::_initSourceMenu()
 		m_sourceBtnSource[i] = _addPicButton(fmt("SOURCE/SOURCE_BTN_%i", i), noImg, noImg, (100 + 120 * col), (90 + 100 * row), 100, 80);
 		_setHideAnim(m_sourceBtnSource[i], fmt("SOURCE/SOURCE_BTN_%i", i), 0, 0, -2.f, 0.f);
 	}
-	/* Select Series tiles: a button with two labels on it. The name is in the button font made
-	   bold: FreeType thickens glyphs by the weight rounded to whole pixels (64ths), so 32 = 1 px.
+	/* Select Series tiles: a button with two labels on it. The name is in the button font's bold.
 	   Both fonts get a line height of their size, which centres a line in its label. */
-	SFont boldFont = theme.btnFont;
-	SFont bold;
-	string boldName = sfmt("%s (bold)", theme.btnFont.name);
-	vector<SFont>::iterator b = theme.fontSet.begin();
-	while(b != theme.fontSet.end() && (boldName != b->name || b->fSize != theme.btnFont.fSize))
-		++b;
-	if(b != theme.fontSet.end())// there from the last theme
-		boldFont = *b;
-	else if(bold.fromFile(_themePath(theme.btnFont.name).c_str(), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str())
-		|| bold.fromFile(fmt("%s/font.ttf", m_imgsDir.c_str()), theme.btnFont.fSize, theme.btnFont.fSize, 32, 1, boldName.c_str()))
-	{
-		theme.fontSet.push_back(bold);// freed with the theme's fonts
-		boldFont = bold;
-	}
+	SFont boldFont = _boldFont(theme.btnFont);
 	boldFont.lineSpacing = boldFont.fSize;
 	SFont gamesFont = theme.lblFont;
 	gamesFont.lineSpacing = gamesFont.fSize;

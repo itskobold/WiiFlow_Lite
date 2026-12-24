@@ -314,6 +314,16 @@ void CButtonsMgr::setFixedSize(s16 id, bool fixedSize)
 		((SButton*)m_elts[id])->fixedSize = fixedSize;
 }
 
+/* the button's text keeps its line breaks, and its first line has its own font */
+void CButtonsMgr::setOwnLines(s16 id, const SFont &firstFont)
+{
+	if(id < 0 || id >= (s32)m_elts.size() || m_elts[id]->t != GUIELT_BUTTON)
+		return;
+	((SButton*)m_elts[id])->ownLines = true;
+	((SButton*)m_elts[id])->firstFont = firstFont;
+	((SButton*)m_elts[id])->text.setFirstFont(firstFont);
+}
+
 void CButtonsMgr::setSelTextColor(s16 id, const CColor &color)
 {
 	if(id >= 0 && id < (s32)m_elts.size() && m_elts[id]->t == GUIELT_BUTTON)
@@ -414,6 +424,17 @@ void CButtonsMgr::setTexture(s16 id, TexData &bg, int x_pos, int y_pos, int widt
 				break;
 		}
 	}
+}
+
+void CButtonsMgr::setPosition(s16 id, int x, int y)
+{
+	if(id < 0 || id >= (s32)m_elts.size())
+		return;
+	SElement &e = *m_elts[id];
+	e.x = x;
+	e.y = y;
+	e.targetPos = Vector3D((float)x, (float)y, 0.f);
+	e.pos = e.targetPos;
 }
 
 void CButtonsMgr::setProgress(s16 id, float f, bool instant)
@@ -1087,9 +1108,15 @@ void CButtonsMgr::_drawBtn(CButtonsMgr::SButton &b, bool selected, bool click)
 	b.font.font->reset();
 	b.font.font->setXScale(scaleX);
 	b.font.font->setYScale(scaleY);
+	if(b.firstFont.font != NULL)
+	{
+		b.firstFont.font->reset();
+		b.firstFont.font->setXScale(scaleX);
+		b.firstFont.font->setYScale(scaleY);
+	}
 	const CColor &tc = selected && b.hasTextColorSel ? b.textColorSel : b.textColor;
 	b.text.setColor(CColor(tc.r, tc.g, tc.b, (u8)((int)tc.a * (int)alpha / 0xFF)));
-	b.text.setFrame(b.w, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, true, true);
+	b.text.setFrame(b.w, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, !b.ownLines, true);
 	b.text.draw();
 }
 

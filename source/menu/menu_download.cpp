@@ -872,6 +872,8 @@ void * CMenu::_pThread(void *obj)
 	while(m->m_thrdInstalling)
 	{
 		m->_mainLoopCommon();
+		if(m->m_loginLoad)
+			m_btnMgr.setProgress(m->m_downloadPBar, m->m_loginProgress);
 		if(m->m_thrdUpdated)
 		{
 			m->m_thrdUpdated = false;

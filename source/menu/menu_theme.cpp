@@ -1,6 +1,6 @@
 /* The Theme menu, opened from the Home menu: the theme, the music's volume, the soundscape (the sound
-   looped under the music) and its volume. One page, laid out as the settings pages: it uses the
-   theme's CONFIG places, so it fits every theme. */
+   looped under the music) and its volume. Each user has their own (_themeCfg, menu_users.cpp). One
+   page, laid out as the settings pages: it uses the theme's CONFIG places, so it fits every theme. */
 #include <ogc/lwp_watchdog.h>
 #include "menu.hpp"
 
@@ -75,7 +75,7 @@ static int curSoundscape(Config &cfg)
 
 string CMenu::_soundscapePath(void)
 {
-	return m_cfg.getString("GENERAL", "dir_soundscapes", "usb1:/WIIFLOW SOUNDSCAPES") + "/" + soundscapes[curSoundscape(m_cfg)].file + ".mp3";
+	return m_cfg.getString("GENERAL", "dir_soundscapes", "usb1:/WIIFLOW SOUNDSCAPES") + "/" + soundscapes[curSoundscape(_themeCfg())].file + ".mp3";
 }
 
 static int knobX(int i)
@@ -96,7 +96,7 @@ void CMenu::_setThemeSlider(int i, int volume)
 	if(volume == sliderVal[i])
 		return;
 	sliderVal[i] = volume;
-	m_cfg.setInt("GENERAL", sliderCfg[i].key, volume);
+	_themeCfg().setInt("GENERAL", sliderCfg[i].key, volume);
 	if(i == SLIDER_MUSIC)
 		MusicPlayer.SetMaxVolume(volume);
 	else
@@ -245,7 +245,8 @@ string CMenu::_randomTheme(const string &not_this)
 	if(themes[t] == not_this)// one of the others, each as likely
 		t = (t + 1 + (now >> 4) % max(themes.size() - 1, (size_t)1)) % themes.size();
 	const string name = themes[t];
-	m_cfg.setString("GENERAL", "random_theme", name);
+	_themeCfg().setString("GENERAL", "random_theme", name);
+	m_profile.save();
 	gprintf("Random theme: %s\n", name.c_str());
 	return name;
 }
@@ -265,7 +266,7 @@ void CMenu::_themeSpin(int i, int direction)
 		int count = themeNames.size() + 1;
 		curTheme = (curTheme + direction + count) % count;
 		m_themeName = curTheme == 0 ? _randomTheme(m_themeName) : themeNames[curTheme - 1];
-		m_cfg.setString("GENERAL", "theme", curTheme == 0 ? RANDOM_THEME : m_themeName);
+		_themeCfg().setString("GENERAL", "theme", curTheme == 0 ? RANDOM_THEME : m_themeName);
 		m_btnMgr.setText(lblSpinVal[i], _themeLabel());
 		/* what was being loaded isn't on the screen */
 		_freeTexSet(theme.nextSet);
@@ -275,8 +276,8 @@ void CMenu::_themeSpin(int i, int direction)
 	else
 	{
 		int count = ARRAY_SIZE(soundscapes);
-		int soundscape = (curSoundscape(m_cfg) + direction + count) % count;
-		m_cfg.setString("GENERAL", "soundscape", soundscapes[soundscape].file);
+		int soundscape = (curSoundscape(_themeCfg()) + direction + count) % count;
+		_themeCfg().setString("GENERAL", "soundscape", soundscapes[soundscape].file);
 		m_btnMgr.setText(lblSpinVal[i], soundscapes[soundscape].name);
 		MusicPlayer.SetSoundscape(_soundscapePath().c_str());
 	}
@@ -286,13 +287,13 @@ void CMenu::_ThemeMenu(void)
 {
 	listThemes(m_themeDir.c_str(), themeNames);
 	curTheme = 0;
-	if(m_cfg.getString("GENERAL", "theme") != RANDOM_THEME)
+	if(_themeCfg().getString("GENERAL", "theme") != RANDOM_THEME)
 		for(u32 t = 0; t < themeNames.size() && curTheme == 0; ++t)
 			if(themeNames[t] == m_themeName)
 				curTheme = t + 1;
 	for(int i = 0; i < SLIDER_COUNT; ++i)
 	{
-		sliderVal[i] = min(max(m_cfg.getInt("GENERAL", sliderCfg[i].key, sliderCfg[i].def), 0), VOLUME_MAX);
+		sliderVal[i] = min(max(_themeCfg().getInt("GENERAL", sliderCfg[i].key, sliderCfg[i].def), 0), VOLUME_MAX);
 		_drawThemeKnob(i, false);
 	}
 	dragSlider = -1;
@@ -343,8 +344,46 @@ void CMenu::_ThemeMenu(void)
 	if(!m_exit)
 		_themePreview(true);// left before it was there
 	_hideThemeMenu();
+	m_profile.save();// the user's own settings (nothing to do with nobody logged in)
 	if(!m_exit && m_themeName != m_themeLoaded)
 		_applyTheme();
+}
+
+/* the theme the user's settings ask for; Random: at the login the one that's there will do, another at the
+   next start, but a switch to another user has picked a new one (_newRandomTheme) */
+string CMenu::_cfgTheme(void)
+{
+	string name = _themeCfg().getString("GENERAL", "theme", m_themeLoaded);
+	if(name == RANDOM_THEME)
+		name = m_switchingUser ? _themeCfg().getString("GENERAL", "random_theme", m_themeLoaded) : m_themeLoaded;
+	return _themeExists(name) ? name : m_themeLoaded;
+}
+
+/* another theme than the one that's there, if the user has Random */
+void CMenu::_newRandomTheme(void)
+{
+	if(_themeCfg().getString("GENERAL", "theme") == RANDOM_THEME)
+		_randomTheme(m_themeLoaded);
+}
+
+/* everything this menu sets, from the settings of the user who just logged in. Call it with every
+   menu hidden */
+void CMenu::_applyThemeCfg(void)
+{
+	Config &cfg = _themeCfg();
+	const string name = _cfgTheme();
+	if(cfg.getString("GENERAL", "theme") == RANDOM_THEME)
+		cfg.setString("GENERAL", "random_theme", name);
+	if(name != m_themeLoaded)
+	{
+		m_themeName = name;
+		_loadThemeIni();
+		m_texSet = &theme.menuSet;// its images beside the old theme's, as this menu's preview has them
+		_applyTheme();
+	}
+	MusicPlayer.SetMaxVolume(min(max(cfg.getInt("GENERAL", sliderCfg[SLIDER_MUSIC].key, sliderCfg[SLIDER_MUSIC].def), 0), VOLUME_MAX));
+	MusicPlayer.SetSoundscapeVolume(min(max(cfg.getInt("GENERAL", sliderCfg[SLIDER_SOUNDSCAPE].key, sliderCfg[SLIDER_SOUNDSCAPE].def), 0), VOLUME_MAX));
+	MusicPlayer.SetSoundscape(_soundscapePath().c_str());
 }
 
 void CMenu::_showThemeMenu(void)
@@ -353,7 +392,7 @@ void CMenu::_showThemeMenu(void)
 	m_btnMgr.show(lblTitle);
 	m_btnMgr.show(btnBack);
 	m_btnMgr.setText(lblSpinVal[SPIN_THEME], _themeLabel());
-	m_btnMgr.setText(lblSpinVal[SPIN_SOUNDSCAPE], soundscapes[curSoundscape(m_cfg)].name);
+	m_btnMgr.setText(lblSpinVal[SPIN_SOUNDSCAPE], soundscapes[curSoundscape(_themeCfg())].name);
 	for(int i = 0; i < SPIN_COUNT; ++i)
 	{
 		m_btnMgr.show(lblSpin[i]);

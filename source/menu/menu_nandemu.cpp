@@ -476,7 +476,7 @@ string CMenu::_nandPath(bool savesnand, const string &name)
 	return dir[0] ? sfmt("/%s/%s", dir, name.c_str()) : sfmt("/%s", name.c_str());
 }
 
-/* the folder an emuNAND is chosen from ("usb1:/WII SAVES/nands", "usb1:/") */
+/* the folder an emuNAND is chosen from ("usb1:/WIIFLOW PROFILES/nands", "usb1:/") */
 string CMenu::_nandsDir(bool savesnand, int part)
 {
 	return sfmt("%s:/%s", DeviceName[part], savesnand ? save_nands_dir : emu_nands_dir);
@@ -601,8 +601,8 @@ string CMenu::_savesNandName(void)
 int CMenu::_FindEmuPart(bool savesnand, bool skipchecks)
 {
 	int emuPart;
-	char tmpPath[32];
-	tmpPath[31] = '\0';
+	char tmpPath[64];
+	tmpPath[63] = '\0';
 	if(savesnand)
 	{
 		emuPart = m_cfg.getInt(WII_DOMAIN, "savepartition");

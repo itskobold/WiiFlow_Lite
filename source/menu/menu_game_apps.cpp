@@ -113,6 +113,12 @@ string CMenu::_gameAppCodes(const GameAppEntry *app)
 	return m_cfg.has(section, "codes") ? m_cfg.getString(section, "codes") : string();
 }
 
+/* the name of the emuNAND it plays from then */
+string CMenu::_gameAppNand(const dir_discHdr *hdr)
+{
+	return m_cfg.getString("APP_" + upperCase(_gameApp(hdr)->folder), "nand", lowerCase(string(hdr->id, 4)) + "app");
+}
+
 /* "<ID6>_<folder>" when that art exists, else NULL: the game's cover */
 const char *CMenu::_gameAppCoverName(const dir_discHdr *hdr)
 {
@@ -363,7 +369,7 @@ void CMenu::_launchGameApp(dir_discHdr *hdr)
 	{
 		string section = "APP_" + upperCase(_gameApp(hdr)->folder);
 		m_appCard = m_cfg.getString(section, "virtual_sd_dir");
-		m_appNand = m_cfg.getString(section, "nand", lowerCase(string(hdr->id, 4)) + "app");
+		m_appNand = _gameAppNand(hdr);
 		gprintf("Game app: codes %s, SD card %s, NAND %s\n", m_appCodes.c_str(), m_appCard.c_str(), m_appNand.c_str());
 		_launchWii(hdr, false);
 		return;

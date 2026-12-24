@@ -3,12 +3,13 @@
 #define __COMMON_CONFIG_H__
 
 #define NIN_CFG_VERSION		0x00000009
-/* The user's Nintendont fork (Wii Repos/Nintendont): config version 13, with the memory cards on
-   the USB drive, a Slot B library card and a modified game's own Slot A card. Found by a string
+/* The user's Nintendont fork (Wii Repos/Nintendont): config version 14, with the memory cards on
+   the USB drive in the user's folder, a Slot B library card and a modified game's own Slot A card. Found by a string
    only its loader has. */
-#define NIN_CFG_VERSION_FORK	0x0000000D
-#define NIN_FORK_MARKER			"The saves drive (USB) was not found!"
+#define NIN_CFG_VERSION_FORK	0x0000000E
+#define NIN_FORK_MARKER			"The saves drive (USB) wasn't found!"
 #define NIN_CFG_SLOTB_CARD_LEN	48
+#define NIN_CFG_CARDS_PATH_LEN	64
 #define NIN_CFG_MAXPAD 4
 #define MEM_CARD_MAX (5)
 #define MEM_CARD_CODE(x) (1<<(x+2))
@@ -34,6 +35,7 @@ typedef struct NIN_CFG
 	unsigned int		WiiUGamepadSlot;	// v10
 	char	SlotBCard[NIN_CFG_SLOTB_CARD_LEN];	// fork v12: the Slot B card, GameCube/Cards/<name>.raw
 	char	SlotACard[NIN_CFG_SLOTB_CARD_LEN];	// fork v13: a hack's own card, GameCube/Hacks/<name>.raw
+	char	CardsPath[NIN_CFG_CARDS_PATH_LEN];	// fork v14: the cards' folder, /WIIFLOW PROFILES/<user>/GameCube
 } NIN_CFG;
 
 // NIN_CFG_REMLIMIT is disc read speed limt enabled by default. It keeps loading speed at GC speed.
@@ -62,7 +64,7 @@ enum ninconfig
 	NIN_CFG_SKIP_IPL 		= (1<<18),	// v4.435 cfg version 8
 	NIN_CFG_BBA_EMU			= (1<<19), // v6.487 cfg version 9
 	NIN_CFG_HYBRID_EXI		= (1<<20), // cfg version 11
-	NIN_CFG_SAVES_USB		= (1<<21), // fork cfg version 12: memory cards in usb:/GameCube
+	NIN_CFG_SAVES_USB		= (1<<21), // fork cfg version 12: memory cards on the USB drive
 };
 
 enum ninvideomode

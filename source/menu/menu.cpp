@@ -353,7 +353,7 @@ bool CMenu::init(bool usb_mounted)
 		memset(emu_nands_dir, 0, sizeof(emu_nands_dir));
 		bool vwiinands = IsOnWiiU() && m_cfg.getBool(CHANNEL_DOMAIN, "use_vwiinands", true);
 		strncpy(emu_nands_dir, vwiinands ? "vwiinands" : "nands", sizeof(emu_nands_dir) - 1);
-		/* each emuNAND's folder on its device: the channels one on the saves drive is in WII SAVES/nands,
+		/* each emuNAND's folder on its device: the channels one on the saves drive is in WIIFLOW PROFILES/nands,
 		   the saves one (Guitar Hero's DLC) is a folder of its own at the top, WII DLC ("/") */
 		memset(save_nands_dir, 0, sizeof(save_nands_dir));
 		if(m_cfg.has(CHANNEL_DOMAIN, "emunand_dir"))
@@ -495,9 +495,10 @@ bool CMenu::init(bool usb_mounted)
 	CoverFlow.init(m_base_font, m_base_font_size, m_vid.vid_50hz());
 
 	/* Load theme and coverflow files */
-	m_themeName = m_cfg.getString("GENERAL", "theme", "default");
+	_loadProfiles();// the theme is the logged in user's
+	m_themeName = _themeCfg().getString("GENERAL", "theme", "default");
 	if(m_themeName == RANDOM_THEME)
-		m_themeName = _randomTheme(m_cfg.getString("GENERAL", "random_theme"));// not the last start's
+		m_themeName = _randomTheme(_themeCfg().getString("GENERAL", "random_theme"));// not the last start's
 	else if(!_themeExists(m_themeName))
 	{
 		/* not there (or never set): the first theme there is; "default", WiiFlow's built-in look,
@@ -518,10 +519,11 @@ bool CMenu::init(bool usb_mounted)
 
 	/* Init background Music Player and song info */
 	MusicPlayer.Init(m_cfg, m_musicDir, fmt("%s/music", m_themeDataDir.c_str()));
+	MusicPlayer.SetStartVolume(min(max(0, _themeCfg().getInt("GENERAL", "sound_volume_music", 255)), 255));
 	m_music_info = m_cfg.getBool("GENERAL", "display_music_info", false);
 	MusicPlayer.SetResampleSetting(m_cfg.getBool("general", "resample_to_48khz", false));
 	/* the soundscape under the music (menu_theme.cpp), looped, at its own volume */
-	MusicPlayer.SetSoundscapeVolume(min(max(0, m_cfg.getInt("GENERAL", "sound_volume_rain", 64)), 255));
+	MusicPlayer.SetSoundscapeVolume(min(max(0, _themeCfg().getInt("GENERAL", "sound_volume_rain", 64)), 255));
 	MusicPlayer.SetSoundscape(_soundscapePath().c_str());
 
 	/* set sound volumes */
@@ -669,7 +671,11 @@ void CMenu::_applyTheme(void)
 	u32 next = 0;
 	/* until the fades are over and a game's banner thread is done, which uses the menus' elements */
 	while(!_loadSome(names, next) || m_bgCrossFade > 0 || m_soundThrdBusy)
+	{
+		if(m_loginLoad && !names.empty())
+			_setLoginProgress((m_switchingUser ? 1.f : .6f) * next / names.size());
 		_mainLoopCommon();
+	}
 	const u32 loaded = ticks_to_millisecs(gettime() - start);
 
 	/* from here to the end no frame is drawn, the last one stays. The GPU is done with it (render) */
@@ -1191,6 +1197,7 @@ void CMenu::_buildMenus(void)
 	_initWBFSMenu();
 	_initHomeAndExitToMenu();
 	_initThemeMenu();
+	_initUsersMenu();
 	_initStreamMenu();
 	_initAboutMenu();
 	_initExplorer();
@@ -1222,6 +1229,7 @@ void CMenu::_updateText(void)
 	_textWBFS();
 	_textHome();
 	_textThemeMenu();
+	_textUsers();
 	_textExitTo();
 	_textShutdown();
 	_textExplorer();
@@ -1353,6 +1361,26 @@ SFont CMenu::_font(const char *domain, const char *key, SFont def_font)
 	// if different fs, ls, w are needed make sure to also specify the font filename in the theme ini even if already used/specified 
 	// then fromFile will create a new font (same name) but different fs, ls, and w
 	return def_font;
+}
+
+/* the bold one of a font, in its size and line height: [GENERAL] bold_font, else (or without that file)
+   the font itself, thickened: FreeType does so by whole pixels, and a weight of 32 is one */
+SFont CMenu::_boldFont(const SFont &like)
+{
+	const string file = m_theme.getString("GENERAL", "bold_font");
+	const string thick = sfmt("%s (bold)", like.name);
+	for(vector<SFont>::iterator f = theme.fontSet.begin(); f != theme.fontSet.end(); ++f)
+		if((file == f->name || thick == f->name) && f->fSize == like.fSize && f->lineSpacing == like.lineSpacing)
+			return *f;
+	SFont bold;
+	if((!file.empty() && bold.fromFile(_themePath(file).c_str(), like.fSize, like.lineSpacing, 1, 1, file.c_str()))
+		|| bold.fromFile(_themePath(like.name).c_str(), like.fSize, like.lineSpacing, 32, 1, thick.c_str())
+		|| bold.fromFile(fmt("%s/font.ttf", m_imgsDir.c_str()), like.fSize, like.lineSpacing, 32, 1, thick.c_str()))
+	{
+		theme.fontSet.push_back(bold);// freed with the theme's fonts
+		return bold;
+	}
+	return like;
 }
 
 /* where a file of the theme is: in the theme's folder, else in the shared imgs folder. Names may
@@ -1628,8 +1656,9 @@ void CMenu::_mainLoopCommon(bool withCF, bool adjusting)
 	StreamPlayer.FlushLog();
 	if(m_thrdWorking)
 	{
-		musicPaused = true;
-		MusicPlayer.Pause();//note - bg music is paused but sound thread is still running. so banner gamesound still plays
+		musicPaused = !m_loginLoad;// (after the login the music plays on)
+		if(musicPaused)
+			MusicPlayer.Pause();//note - bg music is paused but sound thread is still running. so banner gamesound still plays
 		m_btnMgr.tick();
 		m_vid.prepare();
 		m_vid.setup2DProjection(false, true);// false = prepare() already set view port, true = no scaling - draw at 640x480
@@ -2992,6 +3021,8 @@ bool CMenu::_loadPluginList()
 		if(romsPartition < 0)
 			romsPartition = m_cfg.getInt(PLUGIN_DOMAIN, "partition", 0);
 		currentPartition = romsPartition;
+		if(m_loginLoad)// the rest of the bar
+			_setLoginProgress(m_loginProgress + (1.f - m_loginProgress) * .15f);
 		if(!DeviceHandle.IsInserted(currentPartition))
 			continue;
 		strncpy(m_plugin.PluginMagicWord, fmt("%08x", m_plugin.GetPluginMagic(i)), 8);

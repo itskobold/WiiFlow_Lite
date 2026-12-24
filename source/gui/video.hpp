@@ -132,7 +132,7 @@ private:
 
 void DrawTexture(TexData * &tex);
 void DrawTexturePos(const TexData *tex);
-void DrawTextureRect(const TexData &tex, float x, float y, float w, float h, u8 alpha = 0xFF, float z = 0.f, bool depthTest = false);
+void DrawTextureRect(const TexData &tex, float x, float y, float w, float h, u8 alpha = 0xFF, float feather = 0.f);
 void DrawRectangle(f32 x, f32 y, f32 width, f32 height, GXColor color);
 
 extern CVideo m_vid;
