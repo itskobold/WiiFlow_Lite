@@ -13,6 +13,8 @@
 #include "fileOps/fileOps.h"
 
 extern s16 m_errorLblMessage;
+extern s16 m_welcomeLblPage;
+extern s16 m_welcomeLblHint;
 extern s16 m_errorLblIcon;
 
 /* ------------------------------------------------------------------ the USB drive */
@@ -92,7 +94,7 @@ bool CMenu::_requireUsb(bool backAllowed)
 
 /* ------------------------------------------------------------------ the welcome message */
 
-/* <wiiflow folder>/message.txt as pages: \n (or a line break) a new line, \p (or \f) a new
+/* <themes folder>/message.txt as pages: \n (or a line break) a new line, \p (or \f) a new
    page, \t a tab (4 spaces), \\ a backslash. Empty pages are left out. */
 static vector<wstringEx> welcomePages(const char *path)
 {
@@ -142,36 +144,39 @@ static vector<wstringEx> welcomePages(const char *path)
 
 /* The welcome message, on the very first start only ([GENERAL] welcome_shown, which the
    settings' "Restore welcome message" clears): A the next page (closing it on the last), B the
-   page before. Without a message.txt, a one-line welcome of WiiFlow's own. */
+   page before. The text is the user's message.txt in the themes folder (dir_themes_lite); without
+   one, a one-line welcome of WiiFlow's own. It's private: never log it. */
 void CMenu::_welcome(void)
 {
 	if(m_cfg.getBool("GENERAL", "welcome_shown", false))
 		return;
-	vector<wstringEx> pages = welcomePages(fmt("%s/message.txt", m_dataDir.c_str()));
+	vector<wstringEx> pages = welcomePages(fmt("%s/message.txt", m_themeDir.c_str()));
 	if(pages.empty())// no message.txt (or an empty one): a short one of WiiFlow's own
 		pages.push_back(_t("welcome0", L"Welcome to WiiFlow Lite!"));
 	SetupInput();
 	_hideWaitMessage();
 	_setBg("WELCOME/BG", "ERROR/BG");
 	m_btnMgr.show(m_errorLblMessage);
+	m_btnMgr.show(m_welcomeLblHint);
+	if(pages.size() > 1)
+		m_btnMgr.show(m_welcomeLblPage);
 	size_t page = 0;
 	bool update = true;
 	while(!m_exit)
 	{
 		if(update)
 		{
-			wstringEx text = pages[page];
-			text.append(L"\n\n");
-			if(pages.size() > 1)
-				text.append(wfmt(_fmt("welcome1", L"Page %i of %i"), (int)page + 1, (int)pages.size()));
-			text.append(L"\n");
-			text.append(page + 1 < pages.size() ? _t("welcome2", L"A: next page") : _t("welcome3", L"A: close"));
+			wstringEx hint;
 			if(page > 0)
 			{
-				text.append(L"   ");
-				text.append(_t("welcome4", L"B: previous page"));
+				hint.append(_t("welcome4", L"B: previous page"));
+				hint.append(L" / ");
 			}
-			m_btnMgr.setText(m_errorLblMessage, text);
+			hint.append(page + 1 < pages.size() ? _t("welcome2", L"A: next page") : _t("welcome3", L"A: close"));
+			m_btnMgr.setText(m_errorLblMessage, pages[page]);
+			m_btnMgr.setText(m_welcomeLblHint, hint);
+			if(pages.size() > 1)
+				m_btnMgr.setText(m_welcomeLblPage, wfmt(_fmt("welcome1", L"Page %i of %i"), (int)page + 1, (int)pages.size()));
 			update = false;
 		}
 		_mainLoopCommon();
@@ -191,6 +196,8 @@ void CMenu::_welcome(void)
 		}
 	}
 	m_btnMgr.hide(m_errorLblMessage);
+	m_btnMgr.hide(m_welcomeLblPage);
+	m_btnMgr.hide(m_welcomeLblHint);
 	if(!m_exit)
 	{
 		m_cfg.setBool("GENERAL", "welcome_shown", true);

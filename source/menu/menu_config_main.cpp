@@ -368,7 +368,7 @@ void CMenu::_showConfigMain()
 		m_btnMgr.setText(m_configBtn2, m_cfg.getBool("GENERAL", "source_on_start") ? _t("yes", L"Yes") : _t("no", L"No"));
 		m_btnMgr.setText(m_configLbl3, _t("cfg727", L"Use Plugin Database Titles"));
 		m_btnMgr.setText(m_configBtn3, m_cfg.getBool(PLUGIN_DOMAIN, "database_titles", true) ?  _t("yes", L"Yes") : _t("no", L"No"));
-		/* the welcome message (<wiiflow folder>/message.txt) is shown once; this shows it at the next start again */
+		/* the welcome message (<themes folder>/message.txt) is shown once; this shows it at the next start again */
 		m_btnMgr.setText(m_configLbl4, _t("cfg731", L"Restore welcome message"));
 		m_btnMgr.setText(m_configBtn4, m_cfg.getBool("GENERAL", "welcome_shown", false) ? _t("cfg732", L"Restore") : _t("cfg733", L"At next start"));
 	}
