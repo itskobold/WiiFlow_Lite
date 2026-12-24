@@ -19,10 +19,11 @@
      Controller's buttons count on the DS4's pages too, read the same way.
 
    A Wii game's saved pages go to fakemote in its launch hint (_savedWiiMaps), a plugin game's to
-   its emulator (_launchControls). A game app (menu_game_apps.cpp) has mappings of its own.
+   its emulator (_launchControls), a GameCube game's to Nintendont in its config, and the DS4's to
+   fakemote as for a plugin game (_launchGCControls). A game app (menu_game_apps.cpp) has mappings of its own.
 
-   Greyed out (no schemes): homebrew, GameCube games, the
-   Homebrew Channel, plugins that aren't one of the six emulators, and the Wii games fakemote
+   Greyed out (no schemes): homebrew, GameCube games that start in Devolution or the Slippi
+   Nintendont, the Homebrew Channel, plugins that aren't one of the six emulators, and the Wii games fakemote
    can't stand in for (a guitar or MotionPlus is required). */
 
 #include <stdlib.h>
@@ -89,7 +90,11 @@ int CMenu::_controlSchemes(const dir_discHdr *hdr, const Scheme **out)
 			bool gba = m_platform.has("PLUGINS", magic) && strcasecmp(m_platform.getString("PLUGINS", magic).c_str(), "GBA") == 0;
 			return emulatorSchemes(emu, gba, out);
 		}
-		default:// homebrew, GameCube
+		case TYPE_GC_GAME:
+			if(!m_nintendont_installed || _gcLoader(hdr->id) != NINTENDONT || _gcSlippi(hdr->id))
+				return 0;
+			return gameCubeSchemes(out);
+		default:// homebrew
 			return 0;
 	}
 }
@@ -567,6 +572,32 @@ bool CMenu::_launchControls(const dir_discHdr *hdr, string &arg, u8 *ds4Map, u8 
 		ds4Count = ds4ClassicMap(ds4, classic, ds4Scheme->count, ds4Map);
 	gprintf("controls for %s: %s, %u DS4 buttons\n", domain.c_str(), saved ? arg.c_str() : "default", ds4Count);
 	return saved;
+}
+
+/* A GameCube game's pages, saved or default: Nintendont's two maps (NIN_CFG's PadMap: Classic
+   Controller, then Nunchuk) and the DS4's for fakemote's launch hint, which shows it to Nintendont
+   as a Classic Controller */
+void CMenu::_launchGCControls(const char *id, u16 *padMaps, u8 *ds4Map, u8 &ds4Count)
+{
+	const Scheme *schemes[MAX_SCHEMES];
+	const int count = gameCubeSchemes(schemes);
+	const string domain = controlsDomain(string(id, strnlen(id, 6)));
+	m_ctrlCfg.load(fmt("%s/" CTRL_FILENAME, m_settingsDir.c_str()));
+	Assign ds4[MAX_INPUTS], classic[MAX_INPUTS], nunchuk[MAX_INPUTS];
+	int ds4Inputs = 0;
+	for(int k = 0; k < count; ++k)
+	{
+		const Scheme &s = *schemes[k];
+		Assign *vals = s.kind == K_DS4 ? ds4 : s.kind == K_CLASSIC ? classic : nunchuk;
+		for(int i = 0; i < s.count; ++i)
+			vals[i] = savedAssign(m_ctrlCfg, domain, s, i);
+		if(s.kind == K_DS4)
+			ds4Inputs = s.count;
+		else
+			nintendontMap(s, vals, padMaps + (s.kind == K_CLASSIC ? 0 : NIN_MAP_INPUTS));
+	}
+	ds4Count = ds4ClassicMap(ds4, classic, ds4Inputs, ds4Map);
+	gprintf("controls for %s: %s, %u DS4 buttons\n", domain.c_str(), m_ctrlCfg.hasDomain(upperCase(domain)) ? "saved" : "default", ds4Count);
 }
 
 /* The pages of a Wii game, mod, game app or channel that have been saved, for fakemote's launch

@@ -3,14 +3,19 @@
 #define __COMMON_CONFIG_H__
 
 #define NIN_CFG_VERSION		0x00000009
-/* The user's Nintendont fork (Wii Repos/Nintendont): config version 14, with the memory cards on
-   the USB drive in the user's folder, a Slot B library card and a modified game's own Slot A card. Found by a string
+/* The user's Nintendont fork (Wii Repos/Nintendont): config version 15, with the memory cards on
+   the USB drive in the user's folder, a Slot B library card and a modified game's own Slot A card,
+   and the game's own Bluetooth controller buttons. Found by a string
    only its loader has. */
-#define NIN_CFG_VERSION_FORK	0x0000000E
+#define NIN_CFG_VERSION_FORK	0x0000000F
 #define NIN_FORK_MARKER			"The saves drive (USB) wasn't found!"
 #define NIN_CFG_SLOTB_CARD_LEN	48
 #define NIN_CFG_CARDS_PATH_LEN	64
 #define NIN_CFG_MAXPAD 4
+#define NIN_PADMAP_CLASSIC	0
+#define NIN_PADMAP_NUNCHUK	1
+#define NIN_PADMAP_KINDS	2
+#define NIN_PAD_INPUTS		18
 #define MEM_CARD_MAX (5)
 #define MEM_CARD_CODE(x) (1<<(x+2))
 #define MEM_CARD_SIZE(x) (1<<(x+19))
@@ -36,6 +41,8 @@ typedef struct NIN_CFG
 	char	SlotBCard[NIN_CFG_SLOTB_CARD_LEN];	// fork v12: the Slot B card, GameCube/Cards/<name>.raw
 	char	SlotACard[NIN_CFG_SLOTB_CARD_LEN];	// fork v13: a hack's own card, GameCube/Hacks/<name>.raw
 	char	CardsPath[NIN_CFG_CARDS_PATH_LEN];	// fork v14: the cards' folder, /WIIFLOW PROFILES/<user>/GameCube
+	unsigned int		PadMapSet;	// fork v15: a bit for each kind of controller with a map
+	unsigned short		PadMap[NIN_PADMAP_KINDS][NIN_PAD_INPUTS];	// each GameCube input's buttons (ctl::nintendontMap)
 } NIN_CFG;
 
 // NIN_CFG_REMLIMIT is disc read speed limt enabled by default. It keeps loading speed at GC speed.

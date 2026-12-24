@@ -203,6 +203,37 @@ int emulatorSchemes(int emu, bool gba, const Scheme **out)
 	return n;
 }
 
+/* GameCube games in Nintendont, which reads these over Bluetooth. The sticks are the pad's (the right
+   one the C-stick) on the DS4 and the Classic Controller. "Half press" held, L and R go halfway only,
+   as on the pad before the click: a Classic Controller's own triggers are analog and don't need it.
+   The DS4's face buttons are by the pad's shape, as in the PlayStation's GameCube page. */
+#define GCN_CC(a, b, x, y, z, l, r, st, half, dpad) { \
+	{ "a", L"A", ONE(a) }, { "b", L"B", ONE(b) }, { "x", L"X", ONE(x) }, { "y", L"Y", ONE(y) }, { "z", L"Z", ONE(z) }, \
+	{ "l", L"L", ONE(l) }, { "r", L"R", ONE(r) }, { "start", L"Start", ONE(st) }, dpad, { "half", L"Half press", ONE(half) }, \
+}
+static const Input gcnDs4[] = GCN_CC(D_CROSS, D_SQUARE, D_CIRCLE, D_TRIANGLE, D_R1, D_L2, D_R2, D_OPTIONS, D_L1, DS4_DPAD);
+static const Input gcnClassic[] = GCN_CC(C_A, C_B, C_X, C_Y, C_ZR, C_L, C_R, C_PLUS, C_ZL, CC_DPAD);
+/* the Remote's d-pad is the C-stick, as the N64's C buttons are, so the pad's d-pad has none */
+static const Input gcnNunchuk[] = {
+	{ "a", L"A", ONE(W_A) }, { "b", L"B", ONE(W_B) }, { "x", L"X", ONE(W_1) }, { "y", L"Y", ONE(W_2) }, { "z", L"Z", ONE(W_MINUS) },
+	{ "l", L"L", ONE(N_Z) }, { "r", L"R", ONE(N_C) }, { "start", L"Start", ONE(W_PLUS) },
+	{ "c_up", L"C-stick Up", ONE(W_UP) }, { "c_down", L"C-stick Down", ONE(W_DOWN) },
+	{ "c_left", L"C-stick Left", ONE(W_LEFT) }, { "c_right", L"C-stick Right", ONE(W_RIGHT) }, NO_DPAD,
+};
+static const Scheme gcnSchemes[] = {
+	{ "ds4", L"DualShock 4", K_DS4, gcnDs4, 13, false },
+	{ "nunchuk", L"Wii Remote + Nunchuk", K_NUNCHUK, gcnNunchuk, 16, false },
+	{ "classic", L"Classic Controller", K_CLASSIC, gcnClassic, 13, false },
+};
+
+int gameCubeSchemes(const Scheme **out)
+{
+	const int n = sizeof(gcnSchemes) / sizeof(gcnSchemes[0]);
+	for(int i = 0; i < n; ++i)
+		out[i] = &gcnSchemes[i];
+	return n;
+}
+
 /* Wii games: the DS4 as each controller the game reads, with fakemote's maps */
 static const Input ds4Upright[] = {
 	{ "a", L"A", ONE(D_CROSS) }, { "b", L"B", ONE(D_CIRCLE) }, { "1", L"1", ONE(D_TRIANGLE) }, { "2", L"2", ONE(D_SQUARE) },
@@ -383,6 +414,35 @@ static uint16_t classicBits(uint8_t b)
 		0x0001, 0x4000, 0x0002, 0x8000,// up down left right
 	};
 	return (b >= C_A && b <= C_RIGHT) ? bits[b - C_A] : 0;
+}
+
+/* A Wii Remote or Nunchuk button as Nintendont has it (WM_BUTTON_*, NUN_BUTTON_*) */
+static uint16_t wiimoteBits(uint8_t b)
+{
+	static const uint16_t bits[] = {// W_A .. W_RIGHT, N_C, N_Z
+		0x0008, 0x0004, 0x0002, 0x0001,// A B 1 2
+		0x1000, 0x0010, 0x0080,// Plus Minus Home
+		0x0800, 0x0400, 0x0100, 0x0200,// up down left right
+		0x0040, 0x0020,
+	};
+	return (b >= W_A && b <= N_Z) ? bits[b - W_A] : 0;
+}
+
+void nintendontMap(const Scheme &s, const Assign *vals, uint16_t out[NIN_MAP_INPUTS])
+{
+	/* in the order of ninpadinput (Nintendont's CommonConfig.h) */
+	static const char names[][8] = { "a", "b", "x", "y", "z", "l", "r", "start", "up", "down", "left", "right",
+		"c_up", "c_down", "c_left", "c_right", "half" };
+	memset(out, 0, NIN_MAP_INPUTS * sizeof(uint16_t));
+	for(int i = 0; i < s.count; ++i)
+	{
+		if(vals[i].combo && vals[i].b[1] != NONE)
+			continue;
+		for(unsigned k = 0; k < sizeof(names) / sizeof(names[0]); ++k)
+			if(strcmp(s.inputs[i].key, names[k]) == 0)
+				for(int j = 0; j < 2; ++j)
+					out[k] |= s.kind == K_NUNCHUK ? wiimoteBits(vals[i].b[j]) : classicBits(vals[i].b[j]);
+	}
 }
 
 int ds4ClassicMap(const Assign *ds4, const Assign *classic, int count, uint8_t out[3 * DS4_MAP_MAX])

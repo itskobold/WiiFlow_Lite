@@ -869,14 +869,31 @@ vector<string> CMenu::_getMetaXML(const char *bootpath)
 	return args;
 }
 
+/* The loader a GameCube game on a drive starts in: its own choice, or the default */
+u8 CMenu::_gcLoader(const char *id)
+{
+	const bool loaded = m_gcfg2.loaded();// not on the game page
+	if(!loaded)
+		m_gcfg2.load(fmt("%s/" GAME_SETTINGS2_FILENAME, m_settingsDir.c_str()));
+	u8 loader = min(m_gcfg2.getUInt(id, "gc_loader", 0), ARRAY_SIZE(CMenu::_GCLoader) - 1u);
+	if(!loaded)
+		m_gcfg2.unload();
+	return (loader == 0) ? min(m_cfg.getUInt(GC_DOMAIN, "default_loader", 1), ARRAY_SIZE(CMenu::_GlobalGCLoaders) - 1u) : loader-1;
+}
+
+/* project slippi is a mod of nintendont to play patched version of smash bros melee */
+bool CMenu::_gcSlippi(const char *id)
+{
+	return m_cfg.getBool(GC_DOMAIN, "use_slippi", false) && strncasecmp(id, "GAL", 3) == 0;
+}
+
 void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 {
 	/* note for a disc boot hdr->id is set to the disc id before _launchGC is called */
 	const char *id = hdr->id;
 	
 	/* Get loader choice*/
-	u8 loader = min(m_gcfg2.getUInt(id, "gc_loader", 0), ARRAY_SIZE(CMenu::_GCLoader) - 1u);
-	loader = (loader == 0) ? min(m_cfg.getUInt(GC_DOMAIN, "default_loader", 1), ARRAY_SIZE(CMenu::_GlobalGCLoaders) - 1u) : loader-1;
+	u8 loader = _gcLoader(id);
 	
 	if(disc)
 		loader = NINTENDONT;
@@ -888,7 +905,7 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		return;
 	}
 
-	/* GameCube games keep fakemote's own choice */
+	/* fakemote's own choice for the controllers, but in Nintendont (below) */
 	NandHandle.Init_ISFS();
 	FakemoteHint_Clear();
 	
@@ -1000,9 +1017,14 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		u8 netprofile = 0;
 		if(!IsOnWiiU())
 			netprofile = m_gcfg2.getUInt(id, "net_profile", 0);
-		// project slippi is a mod of nintendont to play patched version of smash bros melee
-		bool use_slippi = (m_cfg.getBool(GC_DOMAIN, "use_slippi", false) && strncasecmp(hdr->id, "GAL", 3) == 0);
+		bool use_slippi = _gcSlippi(id);
 		gprintf("use slippi %s\n", use_slippi ? "yes" : "no");
+
+		/* the game's controller buttons, for the user's Nintendont and for fakemote */
+		u16 padMaps[2 * ctl::NIN_MAP_INPUTS];
+		u8 ds4Map[3 * ctl::DS4_MAP_MAX];
+		u8 ds4Count = 0;
+		_launchGCControls(id, padMaps, ds4Map, ds4Count);
 
 		/* configs no longer needed */
 		m_gcfg1.save(true);
@@ -1019,6 +1041,14 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		/* no more error msgs - remove btns and sounds */
 		cleanup();
 		
+		/* a DS4 is a Classic Controller in Nintendont, with the game's buttons */
+		if(!use_slippi)
+		{
+			NandHandle.Init_ISFS();
+			if(!FakemoteHint_Set(FMHINT_START_CLASSIC, FMHINT_HOLD_UPRIGHT, 0, 0, ds4Map, ds4Count))
+				FakemoteHint_Clear();
+		}
+
 		//GameID for Video mode when booting a Disc
 		memcpy((u8*)Disc_ID, id, 6);
 		DCFlushRange((u8*)Disc_ID, 6);
@@ -1167,7 +1197,7 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		}
 
 		Nintendont_SetOptions(path, id, CheatPath, GClanguage, n_config, n_videomode, vidscale, vidoffset, netprofile,
-			slotBCard.c_str(), slotACard.c_str(), (_savesPath() + "/GameCube").c_str());
+			slotBCard.c_str(), slotACard.c_str(), (_savesPath() + "/GameCube").c_str(), padMaps);
 		ShutdownBeforeExit();// before launching nintendont
 		NandHandle.Patch_AHB();
 		IOS_ReloadIOS(58);

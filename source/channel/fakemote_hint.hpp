@@ -7,7 +7,7 @@
  * include/input_device.h.
  *
  * WiiFlow writes the hint before it reloads the IOS a title runs on, and deletes it
- * for everything else (homebrew, GameCube loaders, unlisted games, guitar games). */
+ * for everything else (homebrew, Devolution, unlisted games, guitar games). */
 #ifndef FAKEMOTE_HINT_HPP
 #define FAKEMOTE_HINT_HPP
 

@@ -84,6 +84,15 @@ enum { EMU_FCEU, EMU_SNES9X, EMU_VBA, EMU_GENPLUS, EMU_WIISX, EMU_NOT64 };
 /* An emulator's schemes, the DS4 first. gba: vbagx running a Game Boy Advance game (L and R). */
 int emulatorSchemes(int emu, bool gba, const Scheme **out);
 
+/* A GameCube game's schemes, in Nintendont */
+int gameCubeSchemes(const Scheme **out);
+
+/* One of gameCubeSchemes' pages for Nintendont's config, as assigned: for each GameCube input the
+   controller's buttons that press it (PadMap in its CommonConfig.h, NIN_CFG in gc/nin_cfg.h). The DS4's
+   page isn't one of them: it goes to fakemote (ds4ClassicMap), as an emulator's does. */
+enum { NIN_MAP_INPUTS = 18 };
+void nintendontMap(const Scheme &s, const Assign *vals, uint16_t out[NIN_MAP_INPUTS]);
+
 /* A Wii disc, WiiWare, VC or other channel's schemes, all the DS4's, by its game ID (any
    region) and whether it's a Virtual Console title */
 int wiiSchemes(const char *id, bool vc, const Scheme **out);
@@ -102,7 +111,7 @@ std::wstring assignText(const Assign &a);// "None" for none
    another loses both) */
 void assignButton(Assign *vals, int count, int idx, uint8_t b);
 
-/* An emulator game's DS4 page, for fakemote's launch hint (version 2: fakemote's
+/* An emulator or GameCube game's DS4 page, for fakemote's launch hint (version 2: fakemote's
    include/input_device.h): the DS4 reaches the emulator as a Classic Controller, so each DS4
    button presses the Classic buttons that the Classic page puts its input on. ds4 and classic: the
    two pages' buttons, input by input. Writes the entries (the DS4 button as fakemote numbers it,
