@@ -81,7 +81,7 @@ we will use argsboot and version detection every time. */
 
 void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char *CheatPath, u8 lang, 
 							u32 n_cfg, u32 n_vm, s8 vidscale, s8 vidoffset, u8 netprofile, const char *slotBCard,
-							const char *slotACard, const char *cardsPath)
+							const char *slotACard, const char *cardsPath, const u16 *padMaps)
 {
 	memset(&NinCfg, 0, sizeof(NIN_CFG));
 	NinCfg.Magicbytes = 0x01070CF6;
@@ -152,6 +152,11 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 		snprintf(NinCfg.SlotACard, sizeof(NinCfg.SlotACard), "%s", slotACard);
 	if(ninFork && cardsPath != NULL)
 		snprintf(NinCfg.CardsPath, sizeof(NinCfg.CardsPath), "%s", cardsPath);
+	if(ninFork && padMaps != NULL)
+	{
+		NinCfg.PadMapSet = (1 << NIN_PADMAP_CLASSIC) | (1 << NIN_PADMAP_NUNCHUK);
+		memcpy(NinCfg.PadMap, padMaps, sizeof(NinCfg.PadMap));
+	}
 
 	/* VideoMode setup */
 	NinCfg.VideoMode = n_vm;
@@ -220,7 +225,7 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 	gprintf("Writing Arguments\n");
 	/* older configs are shorter: send only what that version has */
 	AddBootArgument((char*)&NinCfg, ninFork ? sizeof(NIN_CFG) :
-		sizeof(NIN_CFG) - sizeof(NinCfg.SlotACard) - sizeof(NinCfg.SlotBCard) - sizeof(NinCfg.WiiUGamepadSlot));
+		sizeof(NIN_CFG) - sizeof(NinCfg.PadMap) - sizeof(NinCfg.PadMapSet) - sizeof(NinCfg.CardsPath) - sizeof(NinCfg.SlotACard) - sizeof(NinCfg.SlotBCard) - sizeof(NinCfg.WiiUGamepadSlot));
 }
 
 bool Nintendont_Installed()
