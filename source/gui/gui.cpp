@@ -287,6 +287,49 @@ void CButtonsMgr::setPointerOnly(s16 id, bool pointerOnly)
 		((SButton*)m_elts[id])->pointerOnly = pointerOnly;
 }
 
+void CButtonsMgr::setSpinner(s16 minus, s16 value, s16 plus, const TexData &texSel)
+{
+	const s16 ids[] = { minus, value, plus };
+	for(int i = 0; i < 3; ++i)
+		if(ids[i] < 0 || ids[i] >= (s32)m_elts.size() || m_elts[ids[i]]->t != (i == 1 ? GUIELT_LABEL : GUIELT_BUTTON))
+			return;
+	for(int i = 0; i < 3; ++i)
+	{
+		m_elts[ids[i]]->spinMinus = minus;
+		m_elts[ids[i]]->spinValue = value;
+		m_elts[ids[i]]->spinPlus = plus;
+	}
+	((SLabel*)m_elts[value])->texSel = texSel;
+}
+
+/* the button, if it's a spinner's - or + */
+const CButtonsMgr::SButton *CButtonsMgr::_spinnerOf(s32 id) const
+{
+	if(id < 0 || id >= (s32)m_elts.size() || m_elts[id]->t != GUIELT_BUTTON)
+		return NULL;
+	const SButton *b = (const SButton*)m_elts[id];
+	return b->spinPlus >= 0 ? b : NULL;
+}
+
+/* the d-pad's highlight enlarges a spinner as one: all of it has the size of the half that's selected
+   (or was, going back). 1: as it is */
+float CButtonsMgr::_spinnerGrowth(const SElement &e) const
+{
+	if(m_mouse || e.spinPlus < 0 || !e.visible)
+		return 1.f;
+	return std::max(1.f, std::max(m_elts[e.spinMinus]->scaleX, m_elts[e.spinPlus]->scaleX));
+}
+
+bool CButtonsMgr::getSpinner(s16 id, s16 &minus, s16 &plus) const
+{
+	const SButton *b = _spinnerOf(id);
+	if(b == NULL)
+		return false;
+	minus = b->spinMinus;
+	plus = b->spinPlus;
+	return true;
+}
+
 void CButtonsMgr::setDisabled(s16 id, bool disabled)
 {
 	if(id < 0 || id >= (s32)m_elts.size() || m_elts[id]->t != GUIELT_BUTTON)
@@ -561,8 +604,10 @@ void CButtonsMgr::show(s16 id, bool instant)
 	{
 		SElement &e = *m_elts[id];
 		e.visible = true;
-		e.targetScaleX = 1.0f;
-		e.targetScaleY = 1.0f;
+		/* shown again while the d-pad is on it (its menu turned a page): it stays enlarged */
+		const float scale = !m_mouse && m_selected[0] == id ? _selScale(e, 1.1f) : 1.f;
+		e.targetScaleX = scale;
+		e.targetScaleY = scale;
 		e.targetPos = Vector3D((float)e.x, (float)e.y, 0);
 		e.targetAlpha = 0xFF;
 		if (instant)
@@ -811,11 +856,13 @@ void CButtonsMgr::_stepSelection(bool forward)
 		}
 		m_selected[chan] = -1;
 	}
+	if(_spinnerOf(current) != NULL)
+		current = _spinnerOf(current)->spinPlus;
 	vector<SNavEntry> order;
 	for(u32 i = 0; i < m_elts.size(); ++i)
 	{
 		SElement &e = *m_elts[i];
-		if(e.t == GUIELT_BUTTON && e.visible && !((SButton*)&e)->pointerOnly && !((SButton*)&e)->disabled)
+		if(e.t == GUIELT_BUTTON && e.visible && !((SButton*)&e)->pointerOnly && !((SButton*)&e)->disabled && ((SButton*)&e)->spinMinus != (s32)i)
 		{
 			SNavEntry n = { i, e.x, e.y, 0 };
 			order.push_back(n);
@@ -870,6 +917,8 @@ int CButtonsMgr::stepDir(int dx, int dy)
 		_stepSelection(true);
 		return 1;
 	}
+	if(_spinnerOf(current) != NULL)
+		current = _spinnerOf(current)->spinPlus;
 	SElement &cur = *m_elts[current];
 	int navX = (m_navXFor == current) ? m_navX : cur.x;
 	s32 best = -1;
@@ -877,7 +926,7 @@ int CButtonsMgr::stepDir(int dx, int dy)
 	for(u32 i = 0; i < m_elts.size(); ++i)
 	{
 		SElement &e = *m_elts[i];
-		if((s32)i == current || e.t != GUIELT_BUTTON || !e.visible || ((SButton*)&e)->pointerOnly || ((SButton*)&e)->disabled)
+		if((s32)i == current || e.t != GUIELT_BUTTON || !e.visible || ((SButton*)&e)->pointerOnly || ((SButton*)&e)->disabled || ((SButton*)&e)->spinMinus == (s32)i)
 			continue;
 		int rx = e.x - cur.x, ry = e.y - cur.y;
 		if(dx != 0)// same row, that side, nearest
@@ -1179,8 +1228,9 @@ static void drawFrame(const TexData &tex, float w, float h, float scaleX, float 
 	GX_End();
 }
 
-void CButtonsMgr::_drawLbl(CButtonsMgr::SLabel &b)
+void CButtonsMgr::_drawLbl(CButtonsMgr::SLabel &b, bool selected)
 {
+	const TexData &texBg = selected && b.texSel.data != NULL ? b.texSel : b.texBg;
 	GXTexObj texObj;
 	Mtx modelViewMtx;
 	u8 alpha = b.alpha;
@@ -1194,12 +1244,12 @@ void CButtonsMgr::_drawLbl(CButtonsMgr::SLabel &b)
 	guMtxIdentity(modelViewMtx);
 	guMtxTransApply(modelViewMtx, modelViewMtx, b.pos.x, b.pos.y, 0.f);
 	GX_LoadPosMtxImm(modelViewMtx, GX_PNMTX0);
-	if (b.texBg.data != NULL)
+	if (texBg.data != NULL)
 	{
-		GX_InitTexObj(&texObj, b.texBg.data, b.texBg.width, b.texBg.height, b.texBg.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+		GX_InitTexObj(&texObj, texBg.data, texBg.width, texBg.height, texBg.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
 		GX_LoadTexObj(&texObj, GX_TEXMAP0);
-		if(b.texBg.capX > 0 || b.texBg.capY > 0)
-			drawFrame(b.texBg, (float)(b.w / 2 * 2), (float)(b.h / 2 * 2), scaleX, scaleY, alpha);
+		if(texBg.capX > 0 || texBg.capY > 0)
+			drawFrame(texBg, (float)(b.w / 2 * 2), (float)(b.h / 2 * 2), scaleX, scaleY, alpha);
 		else
 		{
 			const bool mixed = _beginMix(b, b.texMix);
@@ -1400,17 +1450,29 @@ void CButtonsMgr::draw(void)
 	GX_SetCullMode(GX_CULL_NONE);
 	GX_SetZMode(GX_DISABLE, GX_LEQUAL, GX_TRUE);
 
+	/* the spinner the d-pad is on */
+	const SButton *spin = m_mouse ? NULL : _spinnerOf(m_selected[0]);
 	for(s32 i = 0; i < (s32)m_elts.size(); ++i)
 	{
 		SButton *btn = NULL;
 		SLabel *lbl = NULL;
 		SProgressBar *prg = NULL;
-		switch(m_elts[i]->t)
+		SElement &e = *m_elts[i];
+		const float ownX = e.scaleX, ownY = e.scaleY, ownPos = e.pos.x;
+		const float growth = _spinnerGrowth(e);
+		if(growth > 1.f)// around its middle
+		{
+			const float middle = m_elts[e.spinValue]->pos.x;
+			e.scaleX = growth;
+			e.scaleY = growth;
+			e.pos.x = middle + (ownPos - middle) * growth;
+		}
+		switch(e.t)
 		{
 			case GUIELT_BUTTON:
 			{
 				btn = (SButton*)m_elts[i];
-				bool drawSelected = btn->highlighted;
+				bool drawSelected = btn->highlighted || (spin != NULL && (i == spin->spinMinus || i == spin->spinPlus));
 				for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
 				{
 					if (i == m_selected[chan])
@@ -1428,7 +1490,7 @@ void CButtonsMgr::draw(void)
 			case GUIELT_LABEL:
 			{
 				lbl = (SLabel*)m_elts[i];
-				_drawLbl(*lbl);
+				_drawLbl(*lbl, spin != NULL && i == spin->spinValue);
 				break;
 			}
 			case CButtonsMgr::GUIELT_PROGRESS:
@@ -1438,5 +1500,8 @@ void CButtonsMgr::draw(void)
 				break;
 			}
 		}
+		e.scaleX = ownX;
+		e.scaleY = ownY;
+		e.pos.x = ownPos;
 	}
 }

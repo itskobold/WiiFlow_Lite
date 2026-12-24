@@ -129,6 +129,44 @@ void CMenu::ScanInput()
 	ShowPrevZone();
 	ShowNextZone();
 	ShowGameZone();
+	_spinnerInput();
+}
+
+/* The d-pad on a spinner: right and A are the next value, left the one before. The menus know A on its
+   - or + button, as the pointer presses them, so that's what they get, and left/right (which turn the
+   page in some) are gone. Held goes along: some values run then */
+void CMenu::_spinnerInput(void)
+{
+	static int heldDir = 0;
+	s16 minus, plus;
+	if(ShowPointer() || !m_btnMgr.getSpinner(m_btnMgr.getSelected(), minus, plus))
+	{
+		heldDir = 0;
+		return;
+	}
+	const bool left = BTN_LEFT_PRESSED;
+	if(left || BTN_RIGHT_PRESSED)
+	{
+		heldDir = left ? -1 : 1;
+		m_btnMgr.setSelected(left ? minus : plus);
+		gc_btnsPressed = (gc_btnsPressed & ~(GBTN_LEFT | GBTN_RIGHT)) | GBTN_A;
+		for(int chan = WPAD_MAX_WIIMOTES-1; chan >= 0; chan--)
+		{
+			wii_btnsPressed[chan] &= ~(WPAD_BUTTON_LEFT | WPAD_BUTTON_RIGHT);
+			if(wd[chan]->exp.type == WPAD_EXP_CLASSIC)// other bits on a Nunchuk
+				wii_btnsPressed[chan] &= ~(WPAD_CLASSIC_BUTTON_LEFT | WPAD_CLASSIC_BUTTON_RIGHT);
+			wupc_btnsPressed[chan] &= ~(WPAD_CLASSIC_BUTTON_LEFT | WPAD_CLASSIC_BUTTON_RIGHT);
+		}
+	}
+	else if(BTN_A_PRESSED)
+	{
+		heldDir = 0;
+		m_btnMgr.setSelected(plus);
+	}
+	if((heldDir < 0 && BTN_LEFT_HELD) || (heldDir > 0 && BTN_RIGHT_HELD))
+		gc_btnsHeld |= GBTN_A;
+	else
+		heldDir = 0;
 }
 
 extern "C" { extern bool shutdown; };
@@ -426,7 +464,6 @@ bool CMenu::WPadIR_ANY(void)
 
 /* all _btnRepeat's are used the same as right stick below */
 /* only called from menu_main and menu_game to move the coverflow up, down, left, right */
-/* btn A repeat is used in config screen, sound, and adjust coverflow */
 bool CMenu::wii_btnRepeat(u8 btn)
 {
 	bool b = false;

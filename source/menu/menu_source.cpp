@@ -22,16 +22,8 @@ s16 m_sourceBtnSeries[SERIES_TILES];// the tile
 s16 m_sourceLblSeriesName[SERIES_TILES];// on it: the series name, bold
 s16 m_sourceLblSeriesGames[SERIES_TILES];// and under that its number of games
 s16 m_sourceLblSeriesLogo[SERIES_TILES];// on its left: the series' logo
-s16 m_sourceLblSeriesTrack;// the scroll bar's track
-s16 m_sourceLblSeriesThumb;// and its thumb, which the pointer drags
-TexData m_seriesThumb;
-TexData m_seriesThumbS;// held or pointed at
 static bool seriesMenu = false;// showing Select Series, not Select Console
 static u32 seriesTop = 0;// m_seriesList index of the top tile
-static int trackX, trackY, trackW, trackH;// the scroll bar
-static int thumbY, thumbH;// the thumb where it was last put
-static int thumbGrab = -1;// dragging the thumb: where it was grabbed, from its top; -1 when not
-static bool thumbHot = false;// showing the thumb's selected texture
 
 /* Themes with buttons/source_bead.png and series_bead.png have the tiles of both menus in the
    backgrounds, as drops of glass. The buttons are only the logos then, and under the selected one's
@@ -250,9 +242,7 @@ void CMenu::_hideSource(bool instant)
 		m_btnMgr.hide(m_sourceLblBead[i], instant);
 	for(i = 0; i < SERIES_TILES; ++i)
 		m_btnMgr.hide(m_sourceLblSeriesBead[i], instant);
-	m_btnMgr.hide(m_sourceLblSeriesTrack, instant);
-	m_btnMgr.hide(m_sourceLblSeriesThumb, instant);
-	thumbGrab = -1;
+	_hideScrollBar(m_seriesBar, instant);
 
 	for(i = 0; i < ARRAY_SIZE(m_sourceLblUser); ++i)
 		if(m_sourceLblUser[i] != -1)
@@ -457,8 +447,7 @@ void CMenu::_updateSourceBtns(void)
 	}
 	for(i = 0; i < SERIES_TILES; ++i)
 		m_btnMgr.hide(m_sourceLblSeriesLogo[i], true);
-	m_btnMgr.hide(m_sourceLblSeriesTrack, true);
-	m_btnMgr.hide(m_sourceLblSeriesThumb, true);
+	_hideScrollBar(m_seriesBar, true);
 
 	if(numPages > 1)
 	{
@@ -506,10 +495,9 @@ void CMenu::_updateSourceBtns(void)
 
 /* The Select Series tiles: every series in titles.ini that has games in the library, with how
    many. A game counts once per console, as the series' flow lists it: the discs of a multi-disc
-   game, "<Title> (Disc N)", are one game, and games the parental lock hides
-   are left out. Favorites, every favourite, comes first when there is one, Other (the franchises
-   of one game each) last. Making the list loads every console's games, so it is kept
-   (m_seriesGames) until the game lists change; favourites, the lock and the filters are read
+   game, "<Title> (Disc N)", are one game. Favorites, every favourite, comes first when there is
+   one, Other (the franchises of one game each) last. Making the list loads every console's games,
+   so it is kept (m_seriesGames) until the game lists change; favourites and the filters are read
    anew each time. The coverflow is rebuilt anyway once a console or series is picked. */
 void CMenu::_buildSeriesList(void)
 {
@@ -535,8 +523,6 @@ void CMenu::_buildSeriesList(void)
 	for(size_t g = 0; g < m_seriesGames.size(); ++g)
 	{
 		const SeriesGame &game = m_seriesGames[g];
-		if(!_gameShown(game.keys))
-			continue;
 		if(!game.series.empty())
 			games[game.series].insert(game.countKey);
 		if(_isFavorite(game.keys))
@@ -635,83 +621,7 @@ void CMenu::_updateSeriesTiles(void)
 		m_btnMgr.setText(m_sourceLblSeriesName[0], _t("srcseries5", L"No series found"));
 		m_btnMgr.show(m_sourceLblSeriesName[0]);
 	}
-	/* the scroll bar, when there's more than fits: the thumb's size is the part shown */
-	if(n > SERIES_TILES)
-	{
-		thumbH = max(m_seriesThumb.capY > 0 ? 2 * m_seriesThumb.capY : 48, trackH * SERIES_TILES / (int)n);// at least its two caps
-		thumbY = trackY + (trackH - thumbH) * (int)seriesTop / (int)(n - SERIES_TILES);
-		m_btnMgr.setTexture(m_sourceLblSeriesThumb, thumbHot ? m_seriesThumbS : m_seriesThumb, trackX, thumbY, trackW, thumbH);
-		m_btnMgr.show(m_sourceLblSeriesTrack);
-		m_btnMgr.show(m_sourceLblSeriesThumb);
-	}
-	else
-	{
-		m_btnMgr.hide(m_sourceLblSeriesTrack, true);
-		m_btnMgr.hide(m_sourceLblSeriesThumb, true);
-	}
-}
-
-/* The scroll bar with the pointer: A on the thumb and drag, or A on the track above or below it
-   for a page. Run every frame in Select Series; true while it has the A button. */
-bool CMenu::_seriesScrollBar(void)
-{
-	u32 n = m_seriesList.size();
-	if(n <= SERIES_TILES)
-		return false;
-	int px = 0, py = 0;
-	bool pointer = false;
-	for(int chan = WPAD_MAX_WIIMOTES - 1; chan >= 0 && !pointer; chan--)
-	{
-		if(WPadIR_Valid(chan) || m_show_pointer[chan])
-		{
-			px = m_cursor[chan].x();
-			py = m_cursor[chan].y();
-			pointer = true;
-		}
-	}
-	bool onBar = pointer && px >= trackX - 10 && px < trackX + trackW + 10 && py >= trackY && py < trackY + trackH;
-	bool onThumb = onBar && py >= thumbY && py < thumbY + thumbH;
-	bool used = false;
-
-	if(thumbGrab >= 0)
-	{
-		if(!BTN_A_HELD || !pointer)
-			thumbGrab = -1;
-		else
-		{
-			int range = trackH - thumbH;
-			int top = min(max(py - thumbGrab - trackY, 0), range);
-			u32 newTop = range > 0 ? (u32)((top * (int)(n - SERIES_TILES) + range / 2) / range) : 0;
-			if(newTop != seriesTop)
-			{
-				seriesTop = newTop;
-				_updateSeriesTiles();
-			}
-			used = true;
-		}
-	}
-	else if(onBar && BTN_A_PRESSED)
-	{
-		if(onThumb)
-			thumbGrab = py - thumbY;
-		else
-		{
-			if(py < thumbY)
-				seriesTop = seriesTop > SERIES_TILES ? seriesTop - SERIES_TILES : 0;
-			else
-				seriesTop += SERIES_TILES;// _updateSeriesTiles stops at the last page
-			_updateSeriesTiles();
-		}
-		used = true;
-	}
-
-	bool hot = thumbGrab >= 0 || onThumb;
-	if(hot != thumbHot)
-	{
-		thumbHot = hot;
-		m_btnMgr.setTexture(m_sourceLblSeriesThumb, thumbHot ? m_seriesThumbS : m_seriesThumb, trackX, thumbY, trackW, thumbH);
-	}
-	return used;
+	_updateScrollBar(m_seriesBar, seriesTop, SERIES_TILES, n);
 }
 
 /* highlight the series highlighted last, else the one listed, scrolled into view */
@@ -777,8 +687,18 @@ bool CMenu::_Source()
 		_updateSourceBeads();
 		_mainLoopCommon();
 		_saveSourceSel();
-		if(seriesMenu && _seriesScrollBar())
-			;// the pointer is on the scroll bar
+		bool stepHeld = false;
+		const int step = seriesMenu ? _listStep(stepHeld) : 0;
+		const int scroll = seriesMenu ? _listScroll(SERIES_TILES) : 0;
+		u32 newTop = seriesTop;
+		if(seriesMenu && _dragScrollBar(m_seriesBar, newTop, SERIES_TILES, m_seriesList.size()))// the pointer is on the scroll bar
+		{
+			if(newTop != seriesTop)
+			{
+				seriesTop = newTop;
+				_updateSeriesTiles();
+			}
+		}
 		else if(BTN_HOME_PRESSED)// open Home Menu, same as from the games list
 		{
 			_shortcutClick();
@@ -889,7 +809,8 @@ bool CMenu::_Source()
 		else if(seriesMenu)
 		{
 			/* d-pad: up/down through the tiles, scrolling at the top and bottom, or while pointing
-			   (no highlight to move then) a series at a time; left/right a page */
+			   (no highlight to move then) a series at a time; left/right a page. The sticks and L/R
+			   scroll too (menu_scroll.cpp) */
 			int tile = -1;
 			m_btnMgr.noClick(true);// only looking: selected() clicks the button otherwise, every frame
 			for(i = 0; i < SERIES_TILES; ++i)
@@ -897,42 +818,30 @@ bool CMenu::_Source()
 					tile = i;
 			m_btnMgr.noClick();
 			u32 n = m_seriesList.size();
-			if(BTN_UP_PRESSED)
+			if(scroll != 0)
 			{
-				if(tile == 0 && seriesTop > 0)
-				{
-					seriesTop--;
+				if(_scrollList(seriesTop, scroll, SERIES_TILES, n))
 					_updateSeriesTiles();
-				}
-				else if(m_btnMgr.stepDir(0, -1) < 0 && seriesTop > 0)// pointing
-				{
-					seriesTop--;
-					_updateSeriesTiles();
-				}
 			}
-			else if(BTN_DOWN_PRESSED)
+			else if(step != 0)
 			{
-				if(tile == SERIES_TILES - 1 && seriesTop + SERIES_TILES < n)
-				{
-					seriesTop++;
+				if(tile == (step < 0 ? 0 : SERIES_TILES - 1) && _scrollList(seriesTop, step, SERIES_TILES, n))
 					_updateSeriesTiles();
-				}
-				else if(m_btnMgr.stepDir(0, 1) < 0 && seriesTop + SERIES_TILES < n)// pointing
-				{
-					seriesTop++;
+				else if(stepHeld && (tile < 0 || tile == (step < 0 ? 0 : (int)min(n, (u32)SERIES_TILES) - 1)) && !ShowPointer())
+					;// held: stops at the end of the list
+				else if(m_btnMgr.stepDir(0, step) < 0 && _scrollList(seriesTop, step, SERIES_TILES, n))// pointing
 					_updateSeriesTiles();
-				}
 			}
 			else if((BTN_LEFT_PRESSED || BTN_RIGHT_PRESSED) && tile < 0)
 				m_btnMgr.stepDir(BTN_LEFT_PRESSED ? -1 : 1, 0);
 			else if(BTN_LEFT_PRESSED)// a page up
 			{
-				seriesTop = seriesTop > SERIES_TILES ? seriesTop - SERIES_TILES : 0;
+				_scrollList(seriesTop, -SERIES_TILES, SERIES_TILES, n);
 				_updateSeriesTiles();
 			}
 			else if(BTN_RIGHT_PRESSED)// a page down
 			{
-				seriesTop += SERIES_TILES;// _updateSeriesTiles stops at the last page
+				_scrollList(seriesTop, SERIES_TILES, SERIES_TILES, n);
 				_updateSeriesTiles();
 			}
 			else if(BTN_A_PRESSED && tile >= 0 && seriesTop + tile < n)
@@ -1237,6 +1146,7 @@ void CMenu::_initSourceMenu()
 	m_sourceLblPage = _addLabel("SOURCE/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 	m_sourceBtnPageM = _addPicButton("SOURCE/PAGE_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 20, 400, 48, 48);
 	m_sourceBtnPageP = _addPicButton("SOURCE/PAGE_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 172, 400, 48, 48);
+	_setSpinner(m_sourceBtnPageM, m_sourceLblPage, m_sourceBtnPageP, "SOURCE/PAGE_BTN");
 	/* bottom row, under the source buttons: Read Disc and Settings, half the grid's width each */
 	m_sourceBtnDisc = _addButton("SOURCE/DISC_BTN", theme.btnFont, L"", 100, 400, 220, 48, theme.btnFontColor);
 	m_sourceBtnConfig = _addButton("SOURCE/CONFIG_BTN", theme.btnFont, L"", 340, 400, 220, 48, theme.btnFontColor);
@@ -1285,11 +1195,9 @@ void CMenu::_initSourceMenu()
 	   which ends 10 above Read Disc, with the same space around them inside it */
 	int discX = m_theme.getInt("SOURCE/DISC_BTN", "x", 100);
 	int discY = m_theme.getInt("SOURCE/DISC_BTN", "y", 400);
-	const int top = 105, gap = 10;
-	trackW = 36;
-	trackX = 640 - discX - trackW;
-	trackY = top;
-	trackH = discY - 25 - top;
+	const int top = 105, gap = 10, trackW = 36;
+	const int trackX = 640 - discX - trackW;
+	const int trackH = discY - 25 - top;
 	int tileW = trackX - gap - discX;
 	int tileH = (trackH - gap * (SERIES_TILES - 1)) / SERIES_TILES;
 	/* a tile is [SOURCE/SERIES_TILE]'s picture (texture, texture_selected), like the console
@@ -1317,13 +1225,7 @@ void CMenu::_initSourceMenu()
 		_setHideAnim(m_sourceLblSeriesName[i], fmt("SOURCE/SERIES_NAME_%i", i), 0, 0, -2.f, 0.f);
 		_setHideAnim(m_sourceLblSeriesGames[i], fmt("SOURCE/SERIES_GAMES_%i", i), 0, 0, -2.f, 0.f);
 	}
-	TexData trackTex = _texture("SOURCE/SERIES_SCROLL", "texture", theme.btnTexC);
-	m_seriesThumb = _texture("SOURCE/SERIES_THUMB", "texture", theme.btnTexCS);
-	m_seriesThumbS = _texture("SOURCE/SERIES_THUMB", "texture_selected", m_seriesThumb);
-	m_sourceLblSeriesTrack = _addLabel("SOURCE/SERIES_SCROLL", gamesFont, L"", trackX, trackY, trackW, trackH, theme.lblFontColor, 0, trackTex);
-	m_sourceLblSeriesThumb = _addLabel("SOURCE/SERIES_THUMB", gamesFont, L"", trackX, trackY, trackW, 48, theme.lblFontColor, 0, m_seriesThumb);
-	_setHideAnim(m_sourceLblSeriesTrack, "SOURCE/SERIES_SCROLL", 0, 0, 0.f, 0.f);
-	_setHideAnim(m_sourceLblSeriesThumb, "SOURCE/SERIES_THUMB", 0, 0, 0.f, 0.f);
+	_initScrollBar(m_seriesBar, trackX, top, trackW, trackH);
 
 	_setHideAnim(m_sourceLblTitle, "SOURCE/TITLE", 0, 0, -2.f, 0.f);
 	_setHideAnim(m_sourceLblPage, "SOURCE/PAGE_BTN", 0, 0, 1.f, -1.f);

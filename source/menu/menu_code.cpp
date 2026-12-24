@@ -109,6 +109,8 @@ bool CMenu::_code(char code[4], bool erase)
 				m_btnMgr.setText(m_codeLblTitle, codeLbl);
 			}
 		}
+		if(n >= 4)// all of it
+			break;
 	}
 	_hideCode();
 	return n == 4;

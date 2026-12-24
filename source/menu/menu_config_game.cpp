@@ -143,12 +143,6 @@ const CMenu::SOption CMenu::_languages[11] = {
 	{ "lngkor", L"Korean" }
 };
 
-const CMenu::SOption CMenu::_ChannelsType[3] = {
-	{ "ChanReal", L"Real NAND" },
-	{ "ChanEmu", L"Emu NAND" },
-	{ "ChanBoth", L"Both" },
-};
-
 const CMenu::SOption CMenu::_NandEmu[2] = {
 	{ "NANDpart", L"Partial" },
 	{ "NANDfull", L"Full" },
@@ -244,10 +238,8 @@ void CMenu::_showConfigGame()
 {
 	vector<string> custom_servers = stringToVector(m_cfg.getString("custom_servers", "servers"), '|');
 	
-	bool b;
 	GameKeys keys;
 	_gameKeys(GameHdr, keys);
-	string adultDomain = keys.adult();
 	u8 i;
 	string id = keys.key;// its ID, or a homebrew app's or plugin game's key (see _gameKeys)
 	if(GameHdr->type == TYPE_PLUGIN)
@@ -268,14 +260,6 @@ void CMenu::_showConfigGame()
 	if(GameHdr->type == TYPE_PLUGIN || GameHdr->type == TYPE_HOMEBREW)
 	{
 		m_configGameMaxPgs = 1;
-		m_btnMgr.setText(m_configLbl1, _t("cfgg58", L"Adult only"));
-		b = m_gcfg1.getBool(adultDomain, id, false);
-		if(!b)
-			m_gcfg1.remove(adultDomain, id);
-		m_btnMgr.setText(m_configBtn1, b ? _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.show(m_configLbl1);
-		m_btnMgr.show(m_configBtn1);
-		
 		m_btnMgr.setText(m_configLbl2, _t("cfgg62", L"Reload cached cover"));
 		m_btnMgr.setText(m_configBtn2, _t("Yes", L"Yes"));
 		m_btnMgr.show(m_configLbl2);
@@ -519,20 +503,11 @@ void CMenu::_showConfigGame()
 			m_btnMgr.show(m_configLbl2);
 			m_btnMgr.show(m_configBtn2);
 		}
-
-		/* adult only: here since the virtual SD card took its place on page 1 */
-		m_btnMgr.setText(m_configLbl3, _t("cfgg58", L"Adult only"));
-		b = m_gcfg1.getBool(adultDomain, id, false);
-		if(!b)
-			m_gcfg1.remove(adultDomain, id);
-		m_btnMgr.setText(m_configBtn3, b ? _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.show(m_configLbl3);
-		m_btnMgr.show(m_configBtn3);
 	}
 }
 
 /* Does this title have settings of its own? Homebrew and plugin games don't (their menu only had
-   the adult only flag and the cover reload), nor does a mod with one option, nor a game app
+   the cover reload), nor does a mod with one option, nor a game app
    unless WiiFlow starts its game itself (Project+) or knows its settings file (CTGP-R). */
 bool CMenu::_hasGameSettings(const dir_discHdr *hdr)
 {
@@ -564,7 +539,6 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 	}
 	GameKeys keys;
 	_gameKeys(GameHdr, keys);
-	string adultDomain = keys.adult();
 	u8 i;
 	//s8 direction;
 	string id = keys.key;// its ID, or a homebrew app's or plugin game's key (see _gameKeys)
@@ -917,22 +891,6 @@ void CMenu::_configGame(const dir_discHdr *hdr, bool disc)
 					m_gcfg2.setBool(id, "led", !m_gcfg2.getBool(id, "led", 0));
 					m_btnMgr.setText(m_configBtn2, _optBoolToString(m_gcfg2.getOptBool(id, "led", 0)));
 				}
-				else if(m_btnMgr.selected(m_configBtn3))// adult only
-				{
-					if(disc)
-					{
-						_error(_t("cfgg57", L"Not allowed for disc!"));
-						_showConfigGame();
-					}
-					else
-					{
-						m_gcfg1.setBool(adultDomain, id, !m_gcfg1.getBool(adultDomain, id, false));
-						bool b = m_gcfg1.getBool(adultDomain, id);
-						if(!b)
-							m_gcfg1.remove(adultDomain, id);
-						m_btnMgr.setText(m_configBtn3, b ? _t("yes", L"Yes") : _t("no", L"No"));
-					}
-				}
 			}
 		}
 	}
@@ -948,6 +906,7 @@ void CMenu::_initConfigGameMenu()
 	m_gameSettingsLblPage = _addLabel("GAME_SETTINGS/PAGE_BTN", theme.btnFont, L"", 68, 400, 104, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 	m_gameSettingsBtnPageM = _addPicButton("GAME_SETTINGS/PAGE_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 20, 400, 48, 48);
 	m_gameSettingsBtnPageP = _addPicButton("GAME_SETTINGS/PAGE_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 172, 400, 48, 48);
+	_setSpinner(m_gameSettingsBtnPageM, m_gameSettingsLblPage, m_gameSettingsBtnPageP, "GAME_SETTINGS/PAGE_BTN");
 	m_gameSettingsBtnBack = _addButton("GAME_SETTINGS/BACK_BTN", theme.btnFont, L"", 420, 400, 200, 48, theme.btnFontColor);
 
 	_setHideAnim(m_gameSettingsLblTitle, "GAME_SETTINGS/TITLE", 0, 0, -2.f, 0.f);

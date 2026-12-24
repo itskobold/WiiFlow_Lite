@@ -41,7 +41,6 @@ void CMenu::_error(const wstringEx &msg)
 	_hideGame();
 	_hideMain();
 	_hideWBFS();
-	_hideCFTheme();
 	_hideConfigGame();
 	_hideWaitMessage();
 	m_btnMgr.setText(m_errorLblMessage, msg);

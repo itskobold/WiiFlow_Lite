@@ -590,6 +590,7 @@ void CMenu::_initDownloadMenu()
 	m_downloadLblPrio = _addLabel("DOWNLOAD/PRIO_BTN", theme.btnFont, L"", 394, 110, 178, 48, theme.btnFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE, theme.btnTexC);
 	m_downloadBtnPrioM = _addPicButton("DOWNLOAD/PRIO_MINUS", theme.btnTexMinus, theme.btnTexMinusS, 346, 110, 48, 48);
 	m_downloadBtnPrioP = _addPicButton("DOWNLOAD/PRIO_PLUS", theme.btnTexPlus, theme.btnTexPlusS, 572, 110, 48, 48);
+	_setSpinner(m_downloadBtnPrioM, m_downloadLblPrio, m_downloadBtnPrioP, "DOWNLOAD/PRIO_BTN");
 	m_downloadLblRegion = _addLabel("DOWNLOAD/REGION", theme.lblFont, L"", 20, 160, 600, 56, theme.lblFontColor, FTGX_JUSTIFY_LEFT | FTGX_ALIGN_MIDDLE);
 	/* the flags, each twice: off (drpEN.png), and chosen (drpENS.png) */
 	const struct { const char *lang; s16 *off; s16 *on; int x, y; } flags[] = {

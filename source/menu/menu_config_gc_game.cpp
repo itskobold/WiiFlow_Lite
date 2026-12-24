@@ -142,25 +142,24 @@ void CMenu::_showConfigGCGame()
 	
 	if(m_configGCGamePage == 1)
 	{
-		m_btnMgr.setText(m_configLbl1, _t("cfgg58", L"Adult only"));
-		m_btnMgr.setText(m_configLbl2, _t("cfgg35", L"GameCube Loader"));
-		m_btnMgr.setText(m_configLbl3, _t("cfgg3", L"Language"));
-		m_btnMgr.setText(m_configLbl4, _t("cfgg2", L"Video mode"));
-		
-		m_btnMgr.setText(m_configBtn1, m_gcfg1.getBool("ADULTONLY", id, false) ? _t("yes", L"Yes") : _t("no", L"No"));
+		m_btnMgr.setText(m_configLbl1, _t("cfgg35", L"GameCube Loader"));
+		m_btnMgr.setText(m_configLbl2, _t("cfgg3", L"Language"));
+		m_btnMgr.setText(m_configLbl3, _t("cfgg2", L"Video mode"));
 		
 		i = min(m_gcfg2.getUInt(id, "gc_loader", 0), ARRAY_SIZE(CMenu::_GCLoader) - 1u);
-		m_btnMgr.setText(m_configLbl2Val, _t(CMenu::_GCLoader[i].id, CMenu::_GCLoader[i].text));
+		m_btnMgr.setText(m_configLbl1Val, _t(CMenu::_GCLoader[i].id, CMenu::_GCLoader[i].text));
 		
 		i = min(m_gcfg2.getUInt(id, "language", 0), ARRAY_SIZE(CMenu::_GClanguages) - 1u);
-		m_btnMgr.setText(m_configLbl3Val, _t(CMenu::_GClanguages[i].id, CMenu::_GClanguages[i].text));
+		m_btnMgr.setText(m_configLbl2Val, _t(CMenu::_GClanguages[i].id, CMenu::_GClanguages[i].text));
 		
 		i = min(m_gcfg2.getUInt(id, "video_mode", 0), ARRAY_SIZE(CMenu::_GCvideoModes) - 1u);
-		m_btnMgr.setText(m_configLbl4Val, _t(CMenu::_GCvideoModes[i].id, CMenu::_GCvideoModes[i].text));
+		m_btnMgr.setText(m_configLbl3Val, _t(CMenu::_GCvideoModes[i].id, CMenu::_GCvideoModes[i].text));
 		
 		m_btnMgr.show(m_configLbl1);
-		m_btnMgr.show(m_configBtn1);
-		
+		m_btnMgr.show(m_configLbl1Val);
+		m_btnMgr.show(m_configBtn1P);
+		m_btnMgr.show(m_configBtn1M);
+
 		m_btnMgr.show(m_configLbl2);
 		m_btnMgr.show(m_configLbl2Val);
 		m_btnMgr.show(m_configBtn2P);
@@ -170,11 +169,6 @@ void CMenu::_showConfigGCGame()
 		m_btnMgr.show(m_configLbl3Val);
 		m_btnMgr.show(m_configBtn3P);
 		m_btnMgr.show(m_configBtn3M);
-
-		m_btnMgr.show(m_configLbl4);
-		m_btnMgr.show(m_configLbl4Val);
-		m_btnMgr.show(m_configBtn4P);
-		m_btnMgr.show(m_configBtn4M);
 	}
 	else if(m_configGCGamePage == 2)
 	{
@@ -479,43 +473,29 @@ void CMenu::_configGCGame(const dir_discHdr *hdr, bool disc)
 				break;
 			if(m_configGCGamePage == 1)
 			{
-				//Adult only
 				//GameCube Loader
 				//Video mode
 				//Language
-				if(m_btnMgr.selected(m_configBtn1))
+				if(m_btnMgr.selected(m_configBtn1P) || m_btnMgr.selected(m_configBtn1M))
 				{
-					if(disc)
-					{
-						_error(_t("cfgg57", L"Not allowed for disc!"));
-						_showConfigGCGame();
-					}
-					else
-					{
-						m_gcfg1.setBool("ADULTONLY", id, !m_gcfg1.getBool("ADULTONLY", id, false));
-						m_btnMgr.setText(m_configBtn1, m_gcfg1.getBool("ADULTONLY", id, false) ? _t("yes", L"Yes") : _t("no", L"No"));
-					}
+					s8 direction = m_btnMgr.selected(m_configBtn1P) ? 1 : -1;
+					m_gcfg2.setInt(id, "gc_loader", loopNum(m_gcfg2.getUInt(id, "gc_loader", 0) + direction, ARRAY_SIZE(CMenu::_GCLoader)));
+					i = m_gcfg2.getUInt(id, "gc_loader");
+					m_btnMgr.setText(m_configLbl1Val, _t(CMenu::_GCLoader[i].id, CMenu::_GCLoader[i].text));
 				}
 				else if(m_btnMgr.selected(m_configBtn2P) || m_btnMgr.selected(m_configBtn2M))
 				{
 					s8 direction = m_btnMgr.selected(m_configBtn2P) ? 1 : -1;
-					m_gcfg2.setInt(id, "gc_loader", loopNum(m_gcfg2.getUInt(id, "gc_loader", 0) + direction, ARRAY_SIZE(CMenu::_GCLoader)));
-					i = m_gcfg2.getUInt(id, "gc_loader");
-					m_btnMgr.setText(m_configLbl2Val, _t(CMenu::_GCLoader[i].id, CMenu::_GCLoader[i].text));
+					m_gcfg2.setInt(id, "language", loopNum(m_gcfg2.getUInt(id, "language", 0) + direction, ARRAY_SIZE(CMenu::_GClanguages)));
+					i = m_gcfg2.getUInt(id, "language");
+					m_btnMgr.setText(m_configLbl2Val, _t(CMenu::_GClanguages[i].id, CMenu::_GClanguages[i].text));
 				}
 				else if(m_btnMgr.selected(m_configBtn3P) || m_btnMgr.selected(m_configBtn3M))
 				{
 					s8 direction = m_btnMgr.selected(m_configBtn3P) ? 1 : -1;
-					m_gcfg2.setInt(id, "language", loopNum(m_gcfg2.getUInt(id, "language", 0) + direction, ARRAY_SIZE(CMenu::_GClanguages)));
-					i = m_gcfg2.getUInt(id, "language");
-					m_btnMgr.setText(m_configLbl3Val, _t(CMenu::_GClanguages[i].id, CMenu::_GClanguages[i].text));
-				}
-				else if(m_btnMgr.selected(m_configBtn4P) || m_btnMgr.selected(m_configBtn4M))
-				{
-					s8 direction = m_btnMgr.selected(m_configBtn4P) ? 1 : -1;
 					m_gcfg2.setInt(id, "video_mode", loopNum(m_gcfg2.getUInt(id, "video_mode", 0) + direction, ARRAY_SIZE(CMenu::_GCvideoModes)));
 					i = m_gcfg2.getUInt(id, "video_mode");
-					m_btnMgr.setText(m_configLbl4Val, _t(CMenu::_GCvideoModes[i].id, CMenu::_GCvideoModes[i].text));
+					m_btnMgr.setText(m_configLbl3Val, _t(CMenu::_GCvideoModes[i].id, CMenu::_GCvideoModes[i].text));
 				}
 			}
 			else if(m_configGCGamePage == 2)
