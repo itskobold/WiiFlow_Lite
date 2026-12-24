@@ -173,8 +173,8 @@ private:
 	dump_callback_t dumper;
 	u32 Partition ATTRIBUTE_ALIGN(32);
 	u32 FullMode ATTRIBUTE_ALIGN(32);
-	char NandPath[32] ATTRIBUTE_ALIGN(32);
-	char FullNANDPath[64] ATTRIBUTE_ALIGN(32);
+	char NandPath[64] ATTRIBUTE_ALIGN(32);
+	char FullNANDPath[96] ATTRIBUTE_ALIGN(32);
 	char cfgpath[1024];
 	char settxtpath[1024];
 };

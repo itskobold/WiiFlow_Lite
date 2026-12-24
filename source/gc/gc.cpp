@@ -81,7 +81,7 @@ we will use argsboot and version detection every time. */
 
 void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char *CheatPath, u8 lang, 
 							u32 n_cfg, u32 n_vm, s8 vidscale, s8 vidoffset, u8 netprofile, const char *slotBCard,
-							const char *slotACard)
+							const char *slotACard, const char *cardsPath)
 {
 	memset(&NinCfg, 0, sizeof(NIN_CFG));
 	NinCfg.Magicbytes = 0x01070CF6;
@@ -92,7 +92,7 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 	u32 NIN_cfg_version = NIN_CFG_VERSION;
 	char NINVersion[7]= "";
 	u32 NINRev = 0;
-	bool ninFork = false;// the user's fork: config version 12
+	bool ninFork = false;// the user's fork
 	const char *dol_path = NULL;
 	for(u8 i = SD; i < MAXDEVICES; ++i)
 	{
@@ -150,6 +150,8 @@ void Nintendont_SetOptions(const char *gamePath, const char *gameID, const char 
 		snprintf(NinCfg.SlotBCard, sizeof(NinCfg.SlotBCard), "%s", slotBCard);
 	if(ninFork && slotACard != NULL)
 		snprintf(NinCfg.SlotACard, sizeof(NinCfg.SlotACard), "%s", slotACard);
+	if(ninFork && cardsPath != NULL)
+		snprintf(NinCfg.CardsPath, sizeof(NinCfg.CardsPath), "%s", cardsPath);
 
 	/* VideoMode setup */
 	NinCfg.VideoMode = n_vm;

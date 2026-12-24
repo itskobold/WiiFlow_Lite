@@ -1,25 +1,29 @@
 /* Every save on the saves drive (USB, [GENERAL] usb_saves, on by default), for easy backing up.
 
-   The drive (its first partition, usb1:/) holds, in its WII SAVES folder (USB_SAVES_DIR; since
-   2026-12-17, when the saves moved to a 16 GB drive beside the Guitar Hero DLC's WII DLC emuNAND),
-   the master copy of:
+   The drive (its first partition, usb1:/) holds, in its WIIFLOW PROFILES folder (USB_PROFILES_DIR),
+   a folder for each user and the Guest (menu_users.cpp), with the master copy of their:
      Wii/<ID4> <title>/        a Wii game's saves, one slot (folder) for each way it's played:
          Game/                 the game itself
          Mod - <xml>/          each Riivolution mod (Friivolution leaves the save to WiiFlow)
          App - <folder>/       each game app (Project+, CTGP-R: see menu_game_apps.cpp)
          <slot>.attr           each file's NAND owner and permissions
-         real_nand.txt         whose save is on the console's NAND now ("" = nobody's)
      GameCube/<ID4>.raw        Nintendont's memory cards, made by Nintendont itself: Slot A, and
      GameCube/<ID4>_B.raw      Slot B
      GameCube/Hacks/<ID6>.raw  a modified disc image's own cards (titles.ini gives it a parent),
      GameCube/Hacks/<ID6>_B.raw  Slot A and Slot B
      GameCube/Cards/<name>.raw the Slot B card library, chosen per game in its settings (in place
                                of the game's own Slot B card)
+     Channels/<ID4> <title>/   each WiiWare/VC channel's save (its emuNAND data folder)
+     <console>/saves ...       the emulators' save folders, written there by the emulators
+   and beside the users, for all of them:
+     nands/                    the emuNANDs: the installed channels, the Miis, and as a working copy
+                               the save of whoever played each title last
+     Real NAND/<ID4>.txt       whose save is on the console's NAND now, "<user>|game", "<user>|mod:<xml>"
+                               or "<user>|app:<folder>" ("" = nobody's)
      Miis/                     the console's own Miis, before the emuNAND's replaced them
                                (only with [CHANNELS] emunand_miis_only=yes)
-     Channels/<ID4> <title>/   each WiiWare/VC channel's save (its emuNAND data folder)
-     <emulator>/saves ...      the emulators' save folders, written there by the emulators
-   Nothing that saves there starts without the drive.
+   Nothing that saves there starts without the drive. A save found on a NAND that no profile has
+   (from before the profiles) is the Guest's; a user who hasn't played something starts without one.
 
    Where each plays from, and how it gets there:
    - A Wii game uses its save on the console's NAND. Before it (a mod, an app) starts, the save of
@@ -27,10 +31,9 @@
      afterwards the NAND's save is copied back to its slot, only the files that changed. The first
      time, the save already on the NAND becomes the game's. A game started with save emulation
      uses the SD's emuNAND instead, and isn't swapped.
-   - A channel plays from the channel emuNAND. On the drive (WII SAVES/nands, since 2026-12-16: the
-     cIOS's writes hung on the full 256 GB SD) its saves are there already. On the SD, the
-     drive's copy is put there before it starts (only the files that differ), and copied back
-     after. The emulators (the user's forks) save on the drive themselves.
+   - A channel plays from the channel emuNAND (and Project+ from its own): the user's save is put
+     there before it starts (only the files that differ), and copied back after. The emulators and
+     Nintendont (the user's forks) save on the drive themselves, in the folder WiiFlow gives them.
    "After" is when WiiFlow starts next. Copies back still owed are listed in
    <settings>/usb_saves_pending.txt; one that couldn't be done (no drive) is done before that game
    starts again, so a save is never overwritten by an older one.
@@ -54,7 +57,7 @@
 #define SAVE_MARKER_FILE	"real_nand.txt"
 #define SAVE_BLOCK			0x8000
 #define USB_SAVES_DEV		USB1
-#define USB_SAVES_DIR		"WII SAVES"	// the saves' folder on the drive (Nintendont and the emulator forks use it too)
+#define USB_REAL_NAND_DIR	"Real NAND"
 #define USB_PENDING_FILE	"usb_saves_pending.txt"
 #define PENDING_WII			"wii|"
 #define PENDING_WII_EMU		"wiiemu|"// a game with full save emulation: its save on the saves emuNAND
@@ -560,9 +563,51 @@ static string slotName(const string &owner)
 	return s;
 }
 
+/* whose saves are used: the logged in user's, the Guest's with nobody logged in */
+static string savesUser = USERS_GUEST;
+
+static string profilesRoot(void)
+{
+	return sfmt("%s:/" USB_PROFILES_DIR, DeviceName[USB_SAVES_DEV]);
+}
+
+static string userRoot(const string &user)
+{
+	return profilesRoot() + "/" + user;
+}
+
 static string usbRoot(void)
 {
-	return sfmt("%s:/" USB_SAVES_DIR, DeviceName[USB_SAVES_DEV]);
+	return userRoot(savesUser);
+}
+
+/* a user's folders, as every profile has them */
+static bool makeUserFolders(const string &user)
+{
+	static const char *dirs[] = { "Channels", "Game Boy/cheats", "Game Boy/saves", "GameCube/Cards", "GameCube/Hacks",
+		"Genesis/saves", "N64/saves", "NES/cheats", "NES/saves", "PS1/saves", "PS1/savestates", "SNES/cheats", "SNES/saves", "Wii" };
+	bool ok = true;
+	for(size_t i = 0; i < ARRAY_SIZE(dirs); ++i)
+		ok = fsop_MakeFolder((userRoot(user) + "/" + dirs[i]).c_str()) && ok;
+	return ok;
+}
+
+void CMenu::_setSavesUser(const string &user)
+{
+	savesUser = user;
+	if(_usbSavesOn() && !makeUserFolders(user))
+		gprintf("Saves: %s's folders can't be made\n", user.c_str());
+}
+
+const string &CMenu::_savesUser(void)
+{
+	return savesUser;
+}
+
+/* the user's folder as Nintendont and the emulators take it, without the drive */
+string CMenu::_savesPath(void)
+{
+	return "/" USB_PROFILES_DIR "/" + savesUser;
 }
 
 /* the game's title folder on an emuNAND (as nandTitleDir) */
@@ -661,9 +706,7 @@ bool CMenu::_usbSavesReady(void)
 	}
 	if(!DeviceHandle.IsInserted(USB_SAVES_DEV))
 		return false;
-	string root = usbRoot();
-	return fsop_MakeFolder((root + "/GameCube/Cards").c_str()) && fsop_MakeFolder((root + "/GameCube/Hacks").c_str())
-		&& fsop_MakeFolder((root + "/Channels").c_str()) && fsop_MakeFolder((root + "/Wii").c_str());
+	return makeUserFolders(savesUser);
 }
 
 /* A Wii game's saves folder: on the drive (title given: made if new), or with usb_saves off on
@@ -713,31 +756,64 @@ static bool emuSaveToSlot(const string &root, const string &dir, const char *id4
 	return ok;
 }
 
-/* The save on the NAND back to its slot in dir (only the files that changed). false if it
-   couldn't be copied. */
-static bool saveFromNand(const string &dir, const char *id4)
+/* where it says whose save of this game is on the NAND */
+static string nandMarker(bool usb, const string &dir, const char *id4)
 {
+	return usb ? profilesRoot() + "/" USB_REAL_NAND_DIR "/" + string(id4, 4) + ".txt" : dir + "/" SAVE_MARKER_FILE;
+}
+
+/* a marker's "<user>|<owner>" */
+static void splitMarker(const string &text, string &user, string &owner)
+{
+	const size_t bar = text.find('|');
+	user = bar == string::npos ? string(USERS_GUEST) : text.substr(0, bar);
+	owner = bar == string::npos ? text : text.substr(bar + 1);
+}
+
+/* The save on the NAND back to its slot (only the files that changed), on the drive in the folder of
+   the user it belongs to, else in dir. title names a new folder. false if it couldn't be copied. */
+static bool saveFromNand(bool usb, string dir, const char *id4, const wchar_t *title)
+{
+	const string marker = nandMarker(usb, dir, id4);
+	const bool known = fsop_FileExist(marker.c_str());
+	const string nandData = nandTitleDir(id4) + "/data";
+	string user, owner;
+	if(known)
+	{
+		owner = readText(marker);
+		if(owner.empty())
+			return true;// none: the NAND holds nobody's save
+		if(usb)
+			splitMarker(string(owner), user, owner);
+	}
+	if(usb)
+	{
+		if(!known)
+		{
+			vector<string> names;
+			if(!nandList(nandData, names))
+				return false;
+			if(names.empty())
+				return true;// never played
+			user = USERS_GUEST;// from before the profiles
+		}
+		dir = usbTitleDir(userRoot(user) + "/Wii", id4, title);
+		if(!fsop_MakeFolder((profilesRoot() + "/" USB_REAL_NAND_DIR).c_str()))
+			return false;
+	}
 	if(dir.empty() || !fsop_MakeFolder(dir.c_str()))
 		return false;
-	string marker = dir + "/" SAVE_MARKER_FILE;
-	string owner;
-	if(fsop_FileExist(marker.c_str()))
-		owner = readText(marker);
-	else if(!fsop_FolderExist((dir + "/" + slotName(SAVE_OWNER_GAME)).c_str()))
-		owner = SAVE_OWNER_GAME;// the first time: the save on the NAND is the game's
-	else
-		owner = "nand_backup";// a save of the game is there already: keep the NAND's beside it
-	if(owner.empty())
-		return true;// none: the NAND holds nobody's save
+	if(!known)// the first time the save on the NAND is the game's; if that's there already, it's kept beside it
+		owner = fsop_FolderExist((dir + "/" + slotName(SAVE_OWNER_GAME)).c_str()) ? "nand_backup" : SAVE_OWNER_GAME;
 	string slot = slotName(owner);
 	string attrs;
-	if(!mirrorNandToCard(nandTitleDir(id4) + "/data", dir + "/" + slot, "", attrs))
+	if(!mirrorNandToCard(nandData, dir + "/" + slot, "", attrs))
 		return false;
 	string attrFile = dir + "/" + slot + ".attr";
 	if(readText(attrFile) + "\n" != attrs && !attrs.empty())
 		fsop_WriteFile(attrFile.c_str(), attrs.c_str(), attrs.size());
-	if(!fsop_FileExist(marker.c_str()))
-		writeText(marker, owner);
+	if(!known && !writeText(marker, usb ? user + "|" + owner : owner))
+		return false;
 	gprintf("Saves: %.4s: NAND save (%s) copied to %s\n", id4, owner.c_str(), dir.c_str());
 	return true;
 }
@@ -749,7 +825,7 @@ static bool folderToUsb(const string &line)
 	if(bar == string::npos)
 		return true;
 	string sd = line.substr(0, bar), usb = line.substr(bar + 1);
-	if(usb.compare(0, usbRoot().size(), usbRoot()) != 0 || !DeviceHandle.IsInserted(USB_SAVES_DEV))
+	if(usb.compare(0, profilesRoot().size(), profilesRoot()) != 0 || !DeviceHandle.IsInserted(USB_SAVES_DEV))
 		return false;
 	if(!fsop_FolderExist(sd.c_str()))
 		return true;// it has no save
@@ -758,20 +834,12 @@ static bool folderToUsb(const string &line)
 	return ok;
 }
 
-/* Until 2026-12-16b (Not64's: 2026-12-16r), emulator save folders were copied between the SD
-   and the drive: a copy back still owed for one would put the stale SD folder over the saves
-   made on the drive since */
-static bool retiredEmulatorCopy(const string &line)
+/* a "wiiemu|<ID4>|<user>" line's save back to that user's slot */
+static bool emuLineToSlot(const string &root, const string &line)
 {
-	static const char *dirs[] = { "snes9xgx/", "fceugx/", "vbagx/", "WiiSXRX/", "not64/" };
-	size_t bar = line.find('|');
-	if(bar == string::npos)
-		return false;
-	string usb = line.substr(bar + 1);
-	for(size_t i = 0; i < ARRAY_SIZE(dirs); ++i)
-		if(strncasecmp(usb.c_str(), (usbRoot() + "/" + dirs[i]).c_str(), usbRoot().size() + 1 + strlen(dirs[i])) == 0)
-			return true;
-	return false;
+	const string rest = line.substr(strlen(PENDING_WII_EMU)), id4 = rest.substr(0, 4);
+	const string user = rest.size() > 5 && rest[4] == '|' ? rest.substr(5) : string(USERS_GUEST);
+	return emuSaveToSlot(root, usbTitleDir(userRoot(user) + "/Wii", id4.c_str(), NULL), id4.c_str());
 }
 
 /* at start: the saves played since back to their master copies */
@@ -788,21 +856,22 @@ void CMenu::_savesToUsb(void)
 		bool done;
 		if(line.compare(0, strlen(PENDING_WII_EMU), PENDING_WII_EMU) == 0)
 		{
-			string id4 = line.substr(strlen(PENDING_WII_EMU));
+			string id4 = line.substr(strlen(PENDING_WII_EMU), 4);
 			if(id4.size() == 4)
 				barStep(from, to, cardDirBytes(emuTitleDir(_savesNandRoot(), id4.c_str()) + "/data"));
-			done = id4.size() != 4 || emuSaveToSlot(_savesNandRoot(), _saveTitleDir(id4.c_str(), NULL), id4.c_str());
+			done = id4.size() != 4 || (DeviceHandle.IsInserted(USB_SAVES_DEV) && emuLineToSlot(_savesNandRoot(), line));
 		}
 		else if(line.compare(0, strlen(PENDING_WII), PENDING_WII) == 0)
 		{
 			string id4 = line.substr(strlen(PENDING_WII));
 			if(id4.size() == 4)
 				barStep(from, to, nandDirBytes(nandTitleDir(id4.c_str()) + "/data"));
-			done = id4.size() == 4 && saveFromNand(_saveTitleDir(id4.c_str(), NULL), id4.c_str());
-			done = done || id4.size() != 4;
+			const bool usb = _usbSavesOn();
+			done = id4.size() != 4 || ((!usb || DeviceHandle.IsInserted(USB_SAVES_DEV))
+				&& saveFromNand(usb, usb ? string() : _saveTitleDir(id4.c_str(), NULL), id4.c_str(), NULL));
 		}
 		else
-			done = retiredEmulatorCopy(line) || folderToUsb(line);
+			done = folderToUsb(line);
 		if(!done)
 			left.push_back(line);
 	}
@@ -927,7 +996,7 @@ void CMenu::_miisToNand(void)
 		gprintf("Miis: the emuNAND's drive isn't there: the NAND's are left alone\n");
 		return;
 	}
-	emuMiisToNand(root + MIIPATH, _usbSavesOn() ? usbRoot() + "/Miis" : m_settingsDir + "/miis");
+	emuMiisToNand(root + MIIPATH, _usbSavesOn() ? profilesRoot() + "/Miis" : m_settingsDir + "/miis");
 }
 
 static void addPending(const string &file, const string &line)
@@ -967,14 +1036,15 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 	string id4 = upperCase(string(hdr->id, 4));
 	gprintf("Saves: %s: preparing (saves drive %s)\n", id4.c_str(), usb ? "USB" : "SD");
 	string dir = _saveTitleDir(id4.c_str(), hdr->title);
-	string marker = dir + "/" SAVE_MARKER_FILE;
+	string marker = nandMarker(usb, dir, id4.c_str());
+	const string fullOwner = usb ? savesUser + "|" + owner : owner;
 	const wstringEx where = usb ? _t("errsave6", L"the saves drive (USB)") : _t("errsave7", L"the SD card");
 
 	/* 1. the slots up to date with the save on the NAND (also a copy back still owed): the whole
 	   bar if that's all there is to do, or the first third */
-	const bool swap = dir.empty() || readText(marker) != owner;
+	const bool swap = dir.empty() || readText(marker) != fullOwner;
 	barStep(0.f, swap ? .33f : 1.f, nandDirBytes(nandTitleDir(id4.c_str()) + "/data"));
-	if(dir.empty() || !saveFromNand(dir, id4.c_str()))
+	if(dir.empty() || !saveFromNand(usb, dir, id4.c_str(), hdr->title) || !fsop_MakeFolder(dir.c_str()))
 	{
 		_error(wfmt(_fmt("errsave1", L"Couldn't copy the game's save from the NAND to %ls, so it was not started."), where.c_str()));
 		return false;
@@ -1001,17 +1071,19 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 			return true;// the slots are on the saves emuNAND itself
 		wstringEx err;
 		string root = _savesNandRoot();
-		string line = PENDING_WII_EMU + id4;
+		const string anyone = PENDING_WII_EMU + id4, line = anyone + "|" + savesUser;
 		if(root.empty())
 			err = wfmt(_fmt("errsave2", L"Couldn't put this game's save on the NAND, so it was not started. The saves are kept on %ls."), where.c_str());
 		else
 		{
 			/* last time's copy back first, or that save would be lost */
 			vector<string> pending = readPending(pendingFile);
-			vector<string>::iterator it = std::find(pending.begin(), pending.end(), line);
+			vector<string>::iterator it = pending.begin();
+			while(it != pending.end() && it->compare(0, anyone.size(), anyone) != 0)// whoever it was
+				++it;
 			if(it != pending.end())
 			{
-				if(emuSaveToSlot(root, dir, id4.c_str()))
+				if(emuLineToSlot(root, *it))
 				{
 					pending.erase(it);
 					writePending(pendingFile, pending);
@@ -1049,7 +1121,7 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 		gprintf("Saves: %s: game's save put on the saves emuNAND\n", id4.c_str());
 		return true;
 	}
-	if(current == owner)
+	if(current == fullOwner)
 	{
 		addPending(pendingFile, PENDING_WII + id4);
 		return true;
@@ -1086,15 +1158,19 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 	string titleDir = nandTitleDir(id4.c_str());
 	string nandData = titleDir + "/data";
 	barStep(.33f, 1.f, cardDirBytes(slot));
-	bool ok = (nandIsDir(titleDir) || ISFS_CreateDir(titleDir.c_str(), 0, 3, 3, 3) >= 0)
+	/* nothing to put there and nothing there: left to the game, which makes its folders itself */
+	bool ok = (!nandIsDir(nandData) && cardDirBytes(slot) == 0) || ((nandIsDir(titleDir) || ISFS_CreateDir(titleDir.c_str(), 0, 3, 3, 3) >= 0)
 		&& (nandIsDir(nandData) || ISFS_CreateDir(nandData.c_str(), 0, 3, 3, 3) >= 0)
-		&& clearNandDir(nandData) && copyCardToNand(slot, nandData, "", attrs);
+		&& clearNandDir(nandData) && copyCardToNand(slot, nandData, "", attrs));
 	if(!ok)
 	{
 		/* put back the save that was there */
 		if(!current.empty())
 		{
-			string back = dir + "/" + slotName(current);
+			string user, was = current;
+			if(usb)
+				splitMarker(current, user, was);
+			string back = (usb ? usbTitleDir(userRoot(user) + "/Wii", id4.c_str(), hdr->title) : dir) + "/" + slotName(was);
 			u8 *bd = fsop_ReadFile((back + ".attr").c_str(), &attrSize);
 			string battrs = bd != NULL ? string((const char *)bd, attrSize) : string();
 			if(bd != NULL)
@@ -1106,9 +1182,9 @@ bool CMenu::_prepareSave(const dir_discHdr *hdr)
 		return false;
 	}
 	barEnd();
-	writeText(marker, owner);
+	writeText(marker, fullOwner);
 	addPending(pendingFile, PENDING_WII + id4);
-	gprintf("Saves: %s: %s's save put on the NAND\n", id4.c_str(), owner.c_str());
+	gprintf("Saves: %s: %s's save put on the NAND\n", id4.c_str(), fullOwner.c_str());
 	return true;
 }
 
@@ -1130,42 +1206,70 @@ string CMenu::_channelSaveDir(const dir_discHdr *hdr)
 /* The emulator plugins (magic) that save on the drive, by themselves (the user's forks, when
    started with a game): they need it there. */
 static const u32 emulatorSaves[] = {
-	/* folders named for the console (2026-12-16); the Tantric emulators' come from their
-	   settings.xml (saveFolder, cheatFolder) */
-	0x53454761,		// Genesis Plus GX: usb:/WII SAVES/Genesis/saves
-	0x4E4F3634,		// Not64 (the fork on devkitPro libogc): usb:/WII SAVES/N64/saves
-	0x534e4553,		// Snes9x GX: usb:/WII SAVES/SNES/saves and cheats
-	0x46434555,		// FCE Ultra GX: usb:/WII SAVES/NES/saves and cheats
-	0x56424188,		// VBA GX (GBA): usb:/WII SAVES/Game Boy/saves and cheats
+	0x53454761,		// Genesis Plus GX: Genesis/saves
+	0x4E4F3634,		// Not64: N64/saves
+	0x534e4553,		// Snes9x GX: SNES/saves and cheats
+	0x46434555,		// FCE Ultra GX: NES/saves and cheats
+	0x56424188,		// VBA GX (GBA): Game Boy/saves and cheats
 	0x56424178,		// VBA GX (GB/GBC)
-	0x57323434,		// WiiSXRX: usb:/WII SAVES/PS1/saves and savestates
+	0x57323434,		// WiiSXRX: PS1/saves and savestates
 };
 
-
-/* A folder about to be used on the SD (sd) from its master copy on the drive (usb): a copy back
-   still owed first, then the drive's copy (or, the first time, the SD's becomes the drive's).
-   0 = done, 1 = the copy back failed, 2 = the copy failed. */
-static int folderFromUsb(const string &pendingFile, const string &sd, const string &usb)
+/* the argument that gives them the user's folder (wfctl.h in the emulators), "" for other plugins */
+string CMenu::_savesArg(u32 magic)
 {
-	string line = sd + "|" + usb;
-	vector<string> pending = readPending(pendingFile);
-	vector<string>::iterator it = std::find(pending.begin(), pending.end(), line);
-	if(it != pending.end())
+	for(size_t i = 0; i < ARRAY_SIZE(emulatorSaves) && _usbSavesOn(); ++i)
+		if(emulatorSaves[i] == magic)
+			return "WFSAVES:" + _savesPath();
+	return string();
+}
+
+/* Does any profile have this title's folder? base: "/Wii" or "/Channels", sub: the slot in it, or "" */
+static bool anyProfileHas(const char *base, const char *id4, const string &sub)
+{
+	bool found = false;
+	DIR *dir = opendir(profilesRoot().c_str());
+	if(dir == NULL)
+		return true;// can't tell: nothing is taken for the Guest's
+	struct dirent *ent;
+	while(!found && (ent = readdir(dir)) != NULL)
 	{
-		/* last time's copy back didn't happen: do it first, or that save would be lost */
-		if(!folderToUsb(line))
-			return 1;
-		pending.erase(it);
+		if(ent->d_type != DT_DIR || ent->d_name[0] == '.')
+			continue;
+		const string title = usbTitleDir(userRoot(ent->d_name) + base, id4, NULL);
+		found = !title.empty() && fsop_FolderExist((title + sub).c_str());
 	}
-	bool ok;
-	if(fsop_FolderExist(usb.c_str()))
-		ok = mirrorCardDir(usb, sd);
-	else if(fsop_FolderExist(sd.c_str()))
-		ok = mirrorCardDir(sd, usb);// its first time: the SD's saves become the drive's
-	else
-		ok = true;// no save yet
+	closedir(dir);
+	return found;
+}
+
+/* A title's data folder on an emuNAND (nand), about to be used by the user, whose master copy is in
+   their folder (anyProfileHas): a copy back still owed (whoever's) first, then the user's save, or none.
+   0 = done, 1 = the copy back failed, 2 = the copy failed. */
+static int folderFromUsb(const string &pendingFile, const string &nand, const char *base, const dir_discHdr *hdr, const string &sub)
+{
+	const string usb = usbTitleDir(usbRoot() + base, hdr->id, hdr->title) + sub;
+	vector<string> pending = readPending(pendingFile);
+	for(size_t i = 0; i < pending.size();)
+	{
+		if(pending[i].compare(0, nand.size() + 1, nand + "|") != 0)
+			++i;
+		else if(!folderToUsb(pending[i]))
+			return 1;// it would be lost
+		else
+			pending.erase(pending.begin() + i);
+	}
+	bool ok = true;
+	if(!fsop_FolderExist(usb.c_str()))
+	{
+		/* a save that's on the emuNAND but in no profile is from before them */
+		if(cardDirBytes(nand) > 0 && !anyProfileHas(base, hdr->id, sub))
+			ok = mirrorCardDir(nand, usbTitleDir(userRoot(USERS_GUEST) + base, hdr->id, hdr->title) + sub);
+		ok = ok && fsop_MakeFolder(usb.c_str());
+	}
+	ok = ok && mirrorCardDir(usb, nand);
 	if(ok)
-		pending.push_back(line);
+		pending.push_back(nand + "|" + usb);
 	writePending(pendingFile, pending);
 	return ok ? 0 : 2;
 }
@@ -1177,7 +1281,7 @@ bool CMenu::_prepareUsbSaves(const dir_discHdr *hdr)
 	if(hdr == NULL || !_usbSavesOn())
 		return true;
 	bool needed = false;
-	vector<string> folders, usbFolders;// SD folders kept on the drive, and where on it
+	string nand;// a title's data folder on its emuNAND
 	if(hdr->type == TYPE_GC_GAME)
 	{
 		m_gcfg2.load(fmt("%s/" GAME_SETTINGS2_FILENAME, m_settingsDir.c_str()));
@@ -1194,18 +1298,18 @@ bool CMenu::_prepareUsbSaves(const dir_discHdr *hdr)
 	}
 	else
 	{
-		string nand = _channelSaveDir(hdr);
-		// an emuNAND on the saves drive keeps the channel's saves there itself: nothing to copy
-		if(!nand.empty() && nand.compare(0, usbRoot().size(), usbRoot()) == 0)
+		const GameAppEntry *app = _gameApp(hdr);
+		if(hdr->type == TYPE_WII_GAME && !_gameAppCodes(app).empty())// a game app on an emuNAND of its own (Project+)
+		{
+			const int part = m_cfg.getInt(WII_DOMAIN, "savepartition", 0);
+			if(part >= 0 && part < MAXDEVICES && DeviceHandle.IsInserted(part))
+				nand = emuTitleDir(sfmt("%s:%s", DeviceName[part], _nandPath(SAVES_NAND, _gameAppNand(hdr)).c_str()), hdr->id) + "/data";
 			needed = true;
+		}
 		else
 		{
-			if(!nand.empty())
-			{
-				folders.push_back(nand);
-				usbFolders.push_back(usbTitleDir(usbRoot() + "/Channels", hdr->id, hdr->title));
-			}
-			needed = !folders.empty();
+			nand = _channelSaveDir(hdr);
+			needed = !nand.empty();
 		}
 	}
 	if(!needed)
@@ -1215,22 +1319,16 @@ bool CMenu::_prepareUsbSaves(const dir_discHdr *hdr)
 		_error(_t("errsave3", L"The saves drive (USB) wasn't found, so this didn't start. Plug it in and try again."));
 		return false;
 	}
-	string pendingFile = m_settingsDir + "/" USB_PENDING_FILE;
-	for(size_t i = 0; i < folders.size(); ++i)
-	{
-		int ret = folderFromUsb(pendingFile, folders[i], usbFolders[i]);
-		if(ret == 1)
-		{
-			_error(_t("errsave4", L"The last saves couldn't be copied to the saves drive (USB), so this didn't start."));
-			return false;
-		}
-		if(ret == 2)
-		{
-			_error(_t("errsave5", L"The saves couldn't be copied from the saves drive (USB), so this didn't start."));
-			return false;
-		}
-	}
-	return true;
+	if(nand.empty())
+		return true;
+	const bool app = hdr->type == TYPE_WII_GAME;
+	const int ret = folderFromUsb(m_settingsDir + "/" USB_PENDING_FILE, nand, app ? "/Wii" : "/Channels", hdr,
+		app ? "/" + slotName("app:" + _gameApp(hdr)->folder) : string());
+	if(ret == 1)
+		_error(_t("errsave4", L"The last saves couldn't be copied to the saves drive (USB), so this didn't start."));
+	else if(ret == 2)
+		_error(_t("errsave5", L"The saves couldn't be copied from the saves drive (USB), so this didn't start."));
+	return ret == 0;
 }
 
 /* the Slot B cards in the drive's library (names, without .raw) */

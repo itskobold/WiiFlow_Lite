@@ -34,6 +34,7 @@ s16 m_homeBtnLogo;// wiiflow logo in the title bar - shows the credits
 
 s16 m_homeBtnShutdown;
 s16 m_homeBtnWiiMenu;
+s16 m_homeBtnLogOut;// Switch User: the login screen
 s16 m_homeBtnTheme;// opens the theme menu; where Exit To was (Exit To is in the settings now)
 
 s16 m_homeLblBattery;
@@ -162,6 +163,19 @@ bool CMenu::_Home(void)
 			{
 				_hideHome();
 				_about();
+				if(m_homeClose)
+				{
+					if(closeWithHome())
+						break;
+					continue;
+				}
+				_showHome();
+			}
+			else if(m_btnMgr.selected(m_homeBtnLogOut))
+			{
+				_hideHome();
+				if(_switchUser() || m_exit)
+					break;// back to where the Home menu was opened
 				if(m_homeClose)
 				{
 					if(closeWithHome())
@@ -326,6 +340,7 @@ void CMenu::_Shutdown(void)
 void CMenu::_showHome(void)
 {
 	_setBg("HOME/BG");
+	m_btnMgr.setText(m_homeLblTitle, _homeTitle());
 	m_btnMgr.show(m_homeLblTitle);
 
 	if(!m_locked)
@@ -333,12 +348,15 @@ void CMenu::_showHome(void)
 		m_btnMgr.show(m_homeBtnShutdown);
 		if(!isWiiVC)
 			m_btnMgr.show(m_homeBtnWiiMenu);
-		m_btnMgr.show(m_homeBtnTheme);
+		if(!m_user.empty())// it's the user's own
+			m_btnMgr.show(m_homeBtnTheme);
 		m_btnMgr.show(m_homeBtnReloadCache);
 		m_btnMgr.show(m_homeBtnLogo);
 	}
 	if(_streamsSet())
 		m_btnMgr.show(m_homeBtnStream);
+	if(!m_user.empty())
+		m_btnMgr.show(m_homeBtnLogOut);
 
 	m_btnMgr.show(m_homeLblBattery);
 
@@ -386,6 +404,7 @@ void CMenu::_hideHome(bool instant)
 	m_btnMgr.hide(m_homeBtnShutdown, instant);
 	m_btnMgr.hide(m_homeBtnWiiMenu, instant);
 	m_btnMgr.hide(m_homeBtnTheme, instant);
+	m_btnMgr.hide(m_homeBtnLogOut, instant);
 
 	m_btnMgr.hide(m_homeLblBattery, instant);
 
@@ -424,7 +443,7 @@ void CMenu::_initHomeAndExitToMenu()
 	_addUserLabels(m_homeLblUser, ARRAY_SIZE(m_homeLblUser), "HOME");
 	m_homeLblTitle = _addLabel("HOME/TITLE", theme.titleFont, L"", 0, 10, 640, 60, theme.titleFontColor, FTGX_JUSTIFY_CENTER | FTGX_ALIGN_MIDDLE);
 
-	/* one column, top to bottom: shutdown, stream, theme, reload cache. Wii Menu is the small button in
+	/* one column, top to bottom: shutdown, stream, theme, reload cache, log out. Wii Menu is the small button in
 	   the title bar, right of the title. Themes set the two places as HOME/WII_MENU (under Shutdown)
 	   and HOME/PLUGINS (title bar), from the buttons that were there before. Without a stream server
 	   there's no Stream button: Wii Menu takes the place under Shutdown */
@@ -439,6 +458,8 @@ void CMenu::_initHomeAndExitToMenu()
 	m_homeBtnTheme = _addButton("HOME/EXIT_TO", theme.btnFont, L"", 195, 262, 250, 48, theme.btnFontColor);// themes set its place as Exit To, which was there before
 	m_homeBtnReloadCache = _addButton("HOME/RELOAD_CACHE", theme.btnFont, L"", 195, 328, 250, 48, theme.btnFontColor);
 
+	m_homeBtnLogOut = _addButton("HOME/LOG_OUT", theme.btnFont, L"", 210, 345, 220, 48, theme.btnFontColor);
+
 	/* wiiflow logo at the left of the title bar; pointer only, shows the credits */
 	m_homeBtnLogo = _addPicButton("HOME/LOGO", "blank.png", "buttons/home_logo_s.png", 24, 20, 119, 38);
 	m_btnMgr.setPointerOnly(m_homeBtnLogo);
@@ -451,6 +472,8 @@ void CMenu::_initHomeAndExitToMenu()
 	_setHideAnim(streams ? m_homeBtnStream : m_homeBtnWiiMenu, "HOME/WII_MENU", -50, 0, 1.f, 0.f);
 	_setHideAnim(m_homeBtnTheme, "HOME/EXIT_TO", -50, 0, 1.f, 0.f);
 	_setHideAnim(m_homeBtnReloadCache, "HOME/RELOAD_CACHE", -50, 0, 1.f, 0.f);
+
+	_setHideAnim(m_homeBtnLogOut, "HOME/LOG_OUT", -50, 0, 1.f, 0.f);
 
 	_setHideAnim(streams ? m_homeBtnWiiMenu : m_homeBtnStream, "HOME/PLUGINS", 0, 0, -2.f, 0.f);
 	_setHideAnim(m_homeBtnLogo, "HOME/LOGO", 0, 0, -2.f, 0.f);
@@ -496,13 +519,18 @@ void CMenu::_initHomeAndExitToMenu()
 	_hideShutdown(true);
 }
 
+/* who is logged in (the version is in the credits) */
+wstringEx CMenu::_homeTitle(void)
+{
+	if(m_user.empty())
+		return wstringEx(APP_NAME);
+	return m_user == USERS_GUEST ? _t("users2", L"Guest") : wstringEx(m_user);
+}
+
 void CMenu::_textHome(void)
 {
-	#ifdef COMMITHASH
-	m_btnMgr.setText(m_homeLblTitle, wfmt(L"%s %s %s - Fork", APP_NAME, APP_VERSION, COMMITHASH));
-	#else
-	m_btnMgr.setText(m_homeLblTitle, wfmt(L"%s %s - Fork", APP_NAME, APP_VERSION));
-	#endif
+	m_btnMgr.setText(m_homeLblTitle, _homeTitle());
+	m_btnMgr.setText(m_homeBtnLogOut, _t("home19", L"Switch User"));
 	m_btnMgr.setText(m_homeBtnReloadCache, _t("home2", L"Reload Cache"));
 	m_btnMgr.setText(m_homeBtnStream, _t("home16", L"Stream"));
 

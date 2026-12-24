@@ -172,15 +172,25 @@ void CMenu::_showCF(bool refreshList)
 		m_reloadCacheReq = false;
 	_hideMain(true);
 
+	refreshList |= m_loginLoad;// another user: from whichever menu Log Out was chosen
 	if(refreshList)
 	{
-		if(!m_vid.showingWaitMessage())
-			_showWaitMessage();
-		
 		/* create gameList based on sources selected */
-		_loadList();
-
-		_hideWaitMessage();
+		if(m_loginLoad)// after the login: behind the bar, the background stays
+		{
+			CoverFlow.clear();// not while the other thread draws
+			_start_pThread();
+			_loadList();
+			_stop_pThread();
+			_endLoginLoad();
+		}
+		else
+		{
+			if(!m_vid.showingWaitMessage())
+				_showWaitMessage();
+			_loadList();
+			_hideWaitMessage();
+		}
 
 		/* if game list is empty display message letting user know */
 		wstringEx Msg;
@@ -413,9 +423,13 @@ int CMenu::main(void)
 	}
 	/* and the welcome message, on the very first start */
 	_welcome();
+	if(m_user.empty() && !isWiiVC && !m_exit)
+		_users();
 	_startStreams();
+	if(m_use_source && m_source_on_start)// no games yet
+		_endLoginLoad();
 
-	if(!m_use_source || !m_source_on_start)
+	if(!m_exit && (!m_use_source || !m_source_on_start))
 	{
 		m_source_on_start = false;
 		_getCustomBgTex();
@@ -473,7 +487,7 @@ int CMenu::main(void)
 						bUsed = true;
 					_getCustomBgTex();
 					_setMainBg();
-					_showCF(m_refreshGameList || m_source_on_start);//refresh coverflow list if new source selected
+					_showCF(m_refreshGameList || m_source_on_start || m_reloadCacheReq);//refresh coverflow list if new source selected
 					m_source_on_start = false;
 					continue;
 				}
@@ -624,15 +638,11 @@ int CMenu::main(void)
 		}
 		if(!BTN_B_HELD)
 		{
-			/* move coverflow: left/right only */
+			/* move coverflow: left/right only (+ and - do nothing) */
 			if(BTN_RIGHT_REPEAT || RIGHT_STICK_RIGHT)
 				CoverFlow.right();
 			else if(BTN_LEFT_REPEAT || RIGHT_STICK_LEFT)
 				CoverFlow.left();
-			else if(BTN_MINUS_PRESSED)
-				CoverFlow.pageUp();
-			else if(BTN_PLUS_PRESSED)
-				CoverFlow.pageDown();
 		}
 		else // Button B Held
 		{
@@ -649,45 +659,6 @@ int CMenu::main(void)
 				bUsed = true;
 				_shortcutClick();
 				MusicPlayer.Next();
-			}
-			/* b+minus = select random game or boot random game */ 
-			else if(BTN_MINUS_PRESSED && !CoverFlow.empty())
-			{
-				_shortcutClick();
-				_hideMain();
-				srand(time(NULL));
-				u16 place = (rand() + rand() + rand()) % CoverFlow.size();
-				
-				if(m_cfg.getBool("GENERAL", "random_select", false))// random select a game
-				{
-					CoverFlow.setSelected(place);
-					_game(false);
-					if(m_exit)
-						break;
-					if(BTN_B_HELD)
-					{
-						bheld = true;
-						bUsed = true;
-					}
-					else
-						bheld = false;
-					if(m_refreshGameList)
-					{
-						/* if changes were made to favorites or the parental lock */
-						_initCF();
-						m_refreshGameList = false;
-					}
-					else
-						CoverFlow.cancel();
-				}
-				else // boot a random game
-				{
-					gprintf("Lets boot the random game number %u\n", place);
-					const dir_discHdr *gameHdr = CoverFlow.getSpecificHdr(place);
-					if(gameHdr != NULL)
-						_launch(gameHdr);
-					_showCF(false);// this shouldn't happen
-				}
 			}
 		}
 		/* Hide Notice or Letter if times up */	

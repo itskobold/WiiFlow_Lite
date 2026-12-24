@@ -46,6 +46,7 @@ public:
 	void setText(const SFont &font, const wstringEx &t);
 	void setText(const SFont &font, const wstringEx &t, u32 startline);
 	void setColor(const CColor &c);
+	void setFirstFont(const SFont &font) { m_firstFont = font; }// the first line's own font
 	void setFrame(float width, u16 style, bool ignoreNewlines = false, bool instant = false);
 	void tick(void);
 	void draw(void);
@@ -57,6 +58,8 @@ private:
 	SFont m_font;
 	CColor m_color;
 	u32 firstLine;
+	SFont m_firstFont;// no font: the first line is as the others
+	const SFont &_lineFont(u32 k) const { return k == firstLine && m_firstFont.font != NULL ? m_firstFont : m_font; }
 	u32 totalHeight;
 };
 

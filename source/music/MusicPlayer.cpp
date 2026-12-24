@@ -68,7 +68,6 @@ void Musicplayer::Init(Config &cfg, const string& musicDir, const string& themeM
 	}
 	CleanupMusic();
 	FadeRate = cfg.getInt("GENERAL", "music_fade_rate", 8);
-	Volume = cfg.getInt("GENERAL", "sound_volume_music", 255);
 
 	MusicFile.SetVoice(0);
 	SetVolume(0);

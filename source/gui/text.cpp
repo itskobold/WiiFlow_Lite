@@ -333,6 +333,7 @@ void CText::setFrame(float width, u16 style, bool ignoreNewlines, bool instant)
 	float posX = 0.f;
 	float posY = 0.f;
 	u32 lineBeg = 0;
+	bool newLine = false;// the line before ended with a line break
 
 	if(firstLine > m_lines.size()) firstLine = 0;
 
@@ -344,10 +345,17 @@ void CText::setFrame(float width, u16 style, bool ignoreNewlines, bool instant)
 			posY += (float)m_font.lineSpacing;
 			continue;
 		}
+		if(newLine)
+		{
+			posY += (float)m_font.lineSpacing;
+			posX = 0.f;
+			lineBeg = 0;
+			newLine = false;
+		}
 
 		for (u32 i = 0; i < words.size(); ++i)
 		{
-			float wordWidth = m_font.font->getWidth(words[i].text.c_str(), m_font.fSize);//
+			float wordWidth = _lineFont(k).font->getWidth(words[i].text.c_str(), _lineFont(k).fSize);//
 			if (posX == 0.f || posX + (float)wordWidth + space * 2 <= width)
 			{
 				words[i].targetPos = Vector3D(posX, posY, 0.f);
@@ -370,9 +378,19 @@ void CText::setFrame(float width, u16 style, bool ignoreNewlines, bool instant)
 				lineBeg = i;
 			}
 		}
-		// Quick patch for newline support
+		/* a line break: this line is done, and has its own width to be centred by */
 		if (!ignoreNewlines && k + 1 < m_lines.size())
-			posX = 9999999.f;
+		{
+			if (posX - space > m_width)
+				m_width = posX - space;
+			if ((style & (FTGX_JUSTIFY_CENTER | FTGX_JUSTIFY_RIGHT)) != 0)
+			{
+				shift = (style & FTGX_JUSTIFY_CENTER) != 0 ? -(posX - space) * 0.5f : space - posX;
+				for (u32 j = lineBeg; j < words.size(); ++j)
+					words[j].targetPos.x += shift;
+			}
+			newLine = true;
+		}
 	}
 	totalHeight = posY + m_font.lineSpacing;
 	if (posX - space > m_width)
@@ -382,7 +400,7 @@ void CText::setFrame(float width, u16 style, bool ignoreNewlines, bool instant)
 	{
 		posX -= space;
 		shift = (style & FTGX_JUSTIFY_CENTER) != 0 ? -posX * 0.5f : -posX;
-		for (u32 k = firstLine; k < m_lines.size(); ++k)
+		for (u32 k = ignoreNewlines || m_lines.empty() ? firstLine : std::max(firstLine, (u32)m_lines.size() - 1); k < m_lines.size(); ++k)// the last line
 			for (u32 j = lineBeg; j < m_lines[k].size(); ++j)
 				m_lines[k][j].targetPos.x += shift;
 	}
@@ -421,9 +439,10 @@ void CText::draw(void)
 	for (u32 k = firstLine; k < m_lines.size(); ++k)
 		for (u32 i = 0; i < m_lines[k].size(); ++i)
 		{
-			m_font.font->setX(m_lines[k][i].pos.x);
-			m_font.font->setY(m_lines[k][i].pos.y);
-			m_font.font->drawText(0, m_font.lineSpacing, m_lines[k][i].text.c_str(), m_font.fSize, m_color);
+			const SFont &font = _lineFont(k);
+			font.font->setX(m_lines[k][i].pos.x);
+			font.font->setY(m_lines[k][i].pos.y);
+			font.font->drawText(0, m_font.lineSpacing, m_lines[k][i].text.c_str(), font.fSize, m_color);
 		}
 }
 

@@ -834,10 +834,9 @@ void DrawTexturePos(const TexData *tex)
 	GX_End();
 }
 
-/* tex drawn into x, y, w, h (2D, 640x480) with alpha, at depth z of the 2D projection (0 near,
-   -999 the far plane). With depthTest it stays behind what was drawn nearer before it, as the
-   coverflow's covers are: the game menu's preview sits behind the selected box this way. */
-void DrawTextureRect(const TexData &tex, float x, float y, float w, float h, u8 alpha, float z, bool depthTest)
+/* tex drawn into x, y, w, h (2D, 640x480) with alpha. feather: how many lines inside its edges it
+   fades out over (as much at the sides, where a column of a wide screen is wider than a line is high) */
+void DrawTextureRect(const TexData &tex, float x, float y, float w, float h, u8 alpha, float feather)
 {
 	if(tex.data == NULL || w <= 0.f || h <= 0.f)
 		return;
@@ -860,24 +859,29 @@ void DrawTextureRect(const TexData &tex, float x, float y, float w, float h, u8 
 	GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
 	GX_SetAlphaUpdate(GX_FALSE);
 	GX_SetCullMode(GX_CULL_NONE);
-	GX_SetZMode(depthTest ? GX_ENABLE : GX_DISABLE, GX_LEQUAL, GX_FALSE);
+	GX_SetZMode(GX_DISABLE, GX_LEQUAL, GX_FALSE);
 	guMtxIdentity(modelViewMtx);
 	GX_LoadPosMtxImm(modelViewMtx, GX_PNMTX0);
 	GX_InitTexObj(&texObj, tex.data, tex.width, tex.height, tex.format, GX_CLAMP, GX_CLAMP, GX_FALSE);
 	GX_LoadTexObj(&texObj, GX_TEXMAP0);
-	GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-	GX_Position3f32(x, y, z);
-	GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
-	GX_TexCoord2f32(0.f, 0.f);
-	GX_Position3f32(x + w, y, z);
-	GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
-	GX_TexCoord2f32(1.f, 0.f);
-	GX_Position3f32(x + w, y + h, z);
-	GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
-	GX_TexCoord2f32(1.f, 1.f);
-	GX_Position3f32(x, y + h, z);
-	GX_Color4u8(0xFF, 0xFF, 0xFF, alpha);
-	GX_TexCoord2f32(0.f, 1.f);
+	const float fy = std::min(feather, h / 2.f), fx = std::min(m_vid.wide() ? feather * .75f : feather, w / 2.f);
+	const float px[4] = { x, x + fx, x + w - fx, x + w }, py[4] = { y, y + fy, y + h - fy, y + h };
+	const int first = feather > 0.f ? 0 : 1, last = feather > 0.f ? 3 : 2;// without: the middle alone, which is all of it
+	GX_Begin(GX_QUADS, GX_VTXFMT0, 4 * (last - first) * (last - first));
+	for(int r = first; r < last; ++r)
+		for(int c = first; c < last; ++c)
+		{
+			/* from the outside in: a quad is drawn as two triangles along its first corner's diagonal */
+			const int c0 = c == 2 ? 3 : c, c1 = c == 2 ? 2 : c + 1, r0 = r == 2 ? 3 : r, r1 = r == 2 ? 2 : r + 1;
+			const int cs[4] = { c0, c1, c1, c0 }, rs[4] = { r0, r0, r1, r1 };
+			for(int i = 0; i < 4; ++i)
+			{
+				const bool edge = feather > 0.f && (cs[i] == 0 || cs[i] == 3 || rs[i] == 0 || rs[i] == 3);
+				GX_Position3f32(px[cs[i]], py[rs[i]], 0.f);
+				GX_Color4u8(0xFF, 0xFF, 0xFF, edge ? 0 : alpha);
+				GX_TexCoord2f32((px[cs[i]] - x) / w, (py[rs[i]] - y) / h);
+			}
+		}
 	GX_End();
 	GX_SetZMode(GX_DISABLE, GX_LEQUAL, GX_FALSE);
 }

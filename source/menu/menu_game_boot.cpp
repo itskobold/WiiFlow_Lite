@@ -696,6 +696,10 @@ void CMenu::_launchPlugin(dir_discHdr *hdr)
 	/* after the plugin's own: the emulators read them by position */
 	if(ctrlSaved)
 		arguments.push_back(ctrlArg);
+	/* and the user's folder, for those that save on the drive */
+	const string savesArg = _savesArg(hdr->settings[0]);
+	if(!savesArg.empty())
+		arguments.push_back(savesArg);
 	
 	/* find plugin dol - it does not have to be in dev:/wiiflow/plugins */
 	const char *plugin_file = plugin_dol_name; // try full path
@@ -1163,7 +1167,7 @@ void CMenu::_launchGC(dir_discHdr *hdr, bool disc)
 		}
 
 		Nintendont_SetOptions(path, id, CheatPath, GClanguage, n_config, n_videomode, vidscale, vidoffset, netprofile,
-			slotBCard.c_str(), slotACard.c_str());
+			slotBCard.c_str(), slotACard.c_str(), (_savesPath() + "/GameCube").c_str());
 		ShutdownBeforeExit();// before launching nintendont
 		NandHandle.Patch_AHB();
 		IOS_ReloadIOS(58);

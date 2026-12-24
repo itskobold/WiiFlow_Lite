@@ -43,6 +43,9 @@ struct FakemoteMaps;
 
 /* [GENERAL] theme when every start, and every time it's chosen, gets one of the themes */
 #define RANDOM_THEME	"Random"
+/* the users (menu_users.cpp) and their saves (menu_saves.cpp), on the USB drive */
+#define USB_PROFILES_DIR	"WIIFLOW PROFILES"
+#define USERS_GUEST			"Guest"
 
 class CMenu
 {
@@ -374,6 +377,9 @@ private:
 	s16 m_gameBtnPlay;
 	s16 m_gameBtnBack;
 	s16 m_gameLblUser[5];
+	s16 m_gameLblPlayingAs;// the plate behind it
+	s16 m_gameBtnPlayingAs;// who is logged in, above the preview; opens the login screen
+	void _showPlayingAs(void);
 	int snapbg_x, snapbg_y, snapbg_w, snapbg_h;
 	/* the game menu's preview (screenshot, boot screen, trailer): twice the theme's snapshot
 	   area, no frame, drawn behind the selected box (_drawPreview) */
@@ -657,6 +663,7 @@ private:
 	void _buildMenus(void);
 	SFont _dfltFont(u32 fontSize, u32 lineSpacing, u32 weight, u32 index, const char *genKey);
 	SFont _font(const char *domain, const char *key, SFont def_font);
+	SFont _boldFont(const SFont &like);
 	/* the theme's files: <theme folder>/<name>, else the shared <app folder>/imgs/<name> */
 	string _themePath(const string &name);
 	TexData _img(const string &name);
@@ -838,7 +845,36 @@ private:
 	bool _wbfsOp(WBFS_OP op);
 	bool _Home();
 	bool _homeFromMenu(void);
+	wstringEx _homeTitle(void);
 	string _soundscapePath(void);
+	void _applyThemeCfg(void);
+	string _cfgTheme(void);
+	void _newRandomTheme(void);
+	/* menu_users.cpp */
+	Config m_profiles;// who there is, and who is logged in
+	Config m_profile;// the logged in user's own settings
+	string m_user;// logged in; empty: nobody
+	bool m_loginLoad = false;// from the login to the games: loading behind a bar, over the background
+	volatile float m_loginProgress = 0.f;
+	void _setLoginProgress(float progress);
+	void _endLoginLoad(void);
+	void _loadProfiles(void);
+	void _openProfile(const string &name);
+	Config &_themeCfg(void);
+	void _login(const string &name);
+	void _users(bool switching = false);
+	bool _switchUser(void);
+	bool m_switchingUser = false;// from another menu, which goes on afterwards
+	wstringEx _userLabel(void);
+	void _showUsers(const string &selected);
+	void _hideUsers(bool instant = false);
+	string _addProfile(void);
+	bool _keyboard(const wstringEx &title, string &text, u32 maxLength);
+	void _showKeyboard(const wstringEx &title);
+	void _hideKeyboard(bool instant = false);
+	void _updateKeyboard(const string &text, u32 maxLength);
+	void _initUsersMenu(void);
+	void _textUsers(void);
 	void _ThemeMenu(void);
 	void _themeSpin(int i, int direction);
 	void _themeLook(void);
@@ -1081,6 +1117,7 @@ private:
 	string m_appCard;// its virtual SD card's folder
 	string m_appNand;// its own saves emuNAND's name
 	string _gameAppCodes(const GameAppEntry *app);
+	string _gameAppNand(const dir_discHdr *hdr);
 	string _ctgprConfigFile(const GameAppEntry *app);
 	void _showConfigCtgpr(const string &conf, const GameKeys &keys);
 	void _configCtgpr(const dir_discHdr *hdr);
@@ -1105,6 +1142,10 @@ private:
 
 	bool _prepareUsbSaves(const dir_discHdr *hdr);
 	vector<string> _slotBCards(void);
+	void _setSavesUser(const string &user);
+	const string &_savesUser(void);
+	string _savesPath(void);
+	string _savesArg(u32 magic);
 	wstringEx _slotBCardText(const string &card);
 	void _cycleSlotBCard(const string &id, s8 direction);
 	void _launchGameApp(dir_discHdr *hdr);

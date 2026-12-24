@@ -134,7 +134,7 @@ void CMenu::_showConfigMain()
 		m_btnMgr.show(m_configLbl1);
 		if(mainCfg_curPage != 5)// page 5 has two lines
 			m_btnMgr.show(m_configLbl3);
-		if(mainCfg_curPage != 5 && mainCfg_curPage != 14)// page 14 has three
+		if(mainCfg_curPage != 5 && mainCfg_curPage != 10 && mainCfg_curPage != 14)// pages 10 and 14 have three
 			m_btnMgr.show(m_configLbl4);
 	}
 
@@ -349,15 +349,12 @@ void CMenu::_showConfigMain()
 		m_btnMgr.show(m_configBtn1);
 		m_btnMgr.show(m_configBtn2);
 		m_btnMgr.show(m_configBtn3);
-		m_btnMgr.show(m_configBtn4);
-		m_btnMgr.setText(m_configLbl1, _t("cfg717", L"Random game boot or select"));
-		m_btnMgr.setText(m_configBtn1, m_cfg.getBool("GENERAL", "random_select") ? _t("select", L"Select") : _t("boot", L"Boot"));
-		m_btnMgr.setText(m_configLbl2, _t("cfg725", L"Shutdown to idle standby"));
-		m_btnMgr.setText(m_configBtn2, m_cfg.getBool("general", "idle_standby", false) ? _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.setText(m_configLbl3, _t("cfg720", L"Play GC banner sound"));
-		m_btnMgr.setText(m_configBtn3, m_cfg.getBool(GC_DOMAIN, "play_banner_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
-		m_btnMgr.setText(m_configLbl4, _t("cfg721", L"Play GC default sound"));
-		m_btnMgr.setText(m_configBtn4, m_cfg.getBool(GC_DOMAIN, "play_default_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
+		m_btnMgr.setText(m_configLbl1, _t("cfg725", L"Shutdown to idle standby"));
+		m_btnMgr.setText(m_configBtn1, m_cfg.getBool("general", "idle_standby", false) ? _t("yes", L"Yes") : _t("no", L"No"));
+		m_btnMgr.setText(m_configLbl2, _t("cfg720", L"Play GC banner sound"));
+		m_btnMgr.setText(m_configBtn2, m_cfg.getBool(GC_DOMAIN, "play_banner_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
+		m_btnMgr.setText(m_configLbl3, _t("cfg721", L"Play GC default sound"));
+		m_btnMgr.setText(m_configBtn3, m_cfg.getBool(GC_DOMAIN, "play_default_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
 	}
 	else if(mainCfg_curPage == 11)
 	{
@@ -834,25 +831,20 @@ void CMenu::_configMain(void)
 			{
 				if(m_btnMgr.selected(m_configBtn1))
 				{
-					m_cfg.setBool("GENERAL", "random_select", !m_cfg.getBool("GENERAL", "random_select"));
-					m_btnMgr.setText(m_configBtn1, m_cfg.getBool("GENERAL", "random_select") ? _t("select", L"Select") : _t("boot", L"Boot"));
+					bool val = !m_cfg.getBool("general", "idle_standby");
+					m_cfg.setBool("general", "idle_standby", val);
+					m_btnMgr.setText(m_configBtn1, val ?  _t("yes", L"Yes") : _t("no", L"No"));
 				}
 				else if(m_btnMgr.selected(m_configBtn2))
 				{
-					bool val = !m_cfg.getBool("general", "idle_standby");
-					m_cfg.setBool("general", "idle_standby", val);
-					m_btnMgr.setText(m_configBtn2, val ?  _t("yes", L"Yes") : _t("no", L"No"));
+					m_cfg.setBool(GC_DOMAIN, "play_banner_sound", !m_cfg.getBool(GC_DOMAIN, "play_banner_sound"));
+					m_btnMgr.setText(m_configBtn2, m_cfg.getBool(GC_DOMAIN, "play_banner_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
+					m_gc_play_banner_sound = m_cfg.getBool(GC_DOMAIN, "play_banner_sound", true);
 				}
 				else if(m_btnMgr.selected(m_configBtn3))
 				{
-					m_cfg.setBool(GC_DOMAIN, "play_banner_sound", !m_cfg.getBool(GC_DOMAIN, "play_banner_sound"));
-					m_btnMgr.setText(m_configBtn3, m_cfg.getBool(GC_DOMAIN, "play_banner_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
-					m_gc_play_banner_sound = m_cfg.getBool(GC_DOMAIN, "play_banner_sound", true);
-				}
-				else if(m_btnMgr.selected(m_configBtn4))
-				{
 					m_cfg.setBool(GC_DOMAIN, "play_default_sound", !m_cfg.getBool(GC_DOMAIN, "play_default_sound"));
-					m_btnMgr.setText(m_configBtn4, m_cfg.getBool(GC_DOMAIN, "play_default_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
+					m_btnMgr.setText(m_configBtn3, m_cfg.getBool(GC_DOMAIN, "play_default_sound") ?  _t("yes", L"Yes") : _t("no", L"No"));
 					m_gc_play_default_sound = m_cfg.getBool(GC_DOMAIN, "play_default_sound", true);
 				}
 			}
